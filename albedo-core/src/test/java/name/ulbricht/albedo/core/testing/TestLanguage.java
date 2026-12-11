@@ -1,24 +1,48 @@
 package name.ulbricht.albedo.core.testing;
 
 import java.nio.charset.Charset;
+import java.nio.charset.CharsetEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
+import name.ulbricht.albedo.spi.CharacterEscaper;
+import name.ulbricht.albedo.spi.Diagnostic;
+import name.ulbricht.albedo.spi.FormatException;
+import name.ulbricht.albedo.spi.FormatOption;
+import name.ulbricht.albedo.spi.FormatSettings;
+import name.ulbricht.albedo.spi.Formatter;
 import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.Language;
+import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Match;
+import name.ulbricht.albedo.spi.Severity;
+import name.ulbricht.albedo.spi.Validator;
 
 /// A language for tests, so that the tests of core and application never depend on a real language
 /// module.
 ///
 /// A text that starts with a line `!<id>` is detected as this language; it is highlighted by
-/// [TestHighlighter].
+/// [TestHighlighter]. Its validator marks the word `bad` as an error and `odd` as a warning; its formatter removes
+/// white space at the end of lines, writes upper case if [#UPPER] is set, and fails at `!!`; its escaper writes
+/// `\x{HEX}`, and its only command reverses the order of the lines.
 ///
 /// @param id the identifier
 /// @param displayName the display name
 /// @param extensions the extensions
 public record TestLanguage(String id, String displayName, Set<String> extensions) implements Language {
+
+    /// The option of the formatter that writes upper case.
+    public static final FormatOption<Boolean> UPPER = FormatOption.flag("upper", "Upper case", false);
+
+    /// An option of the formatter that has no effect, to have a number.
+    public static final FormatOption<Integer> WIDTH = FormatOption.number("width", "Width", 80, 10, 200);
+
+    private static final Pattern WORD = Pattern.compile("\\b(?:bad|odd)\\b");
 
     /// Creates a language whose display name and only extension are derived from the identifier.
     ///
@@ -47,6 +71,66 @@ public record TestLanguage(String id, String displayName, Set<String> extensions
     @Override
     public Charset defaultCharset() {
         return StandardCharsets.ISO_8859_1;
+    }
+
+    @Override
+    public Optional<Validator> validator() {
+        return Optional.of(text -> WORD.matcher(text).results()
+                .map(match -> new Diagnostic(match.start(), match.end() - match.start(),
+                        match.group().equals("bad") ? Severity.ERROR : Severity.WARNING, "Word " + match.group()))
+                .toList());
+    }
+
+    @Override
+    public Optional<Formatter> formatter() {
+        return Optional.of(new Formatter() {
+
+            @Override
+            public List<FormatOption<?>> options() {
+                return List.of(UPPER, WIDTH);
+            }
+
+            @Override
+            public String format(final String text, final FormatSettings settings) throws FormatException {
+                final var failure = text.indexOf("!!");
+                if (failure >= 0) {
+                    throw new FormatException("Cannot format", failure);
+                }
+                final var formatted = text.lines().map(String::stripTrailing).collect(Collectors.joining("\n"))
+                        + (text.endsWith("\n") ? "\n" : "");
+                return settings.get(UPPER) ? formatted.toUpperCase(Locale.ROOT) : formatted;
+            }
+        });
+    }
+
+    @Override
+    public Optional<CharacterEscaper> escaper() {
+        return Optional.of(new CharacterEscaper() {
+
+            @Override
+            public String actionName() {
+                return "Escape";
+            }
+
+            @Override
+            public String escape(final String text, final CharsetEncoder encoder) {
+                final var result = new StringBuilder();
+                text.codePoints().forEach(codePoint -> {
+                    if (encoder.canEncode(Character.toString(codePoint))) {
+                        result.appendCodePoint(codePoint);
+                    } else {
+                        result.append("\\x{").append(Integer.toHexString(codePoint)).append('}');
+                    }
+                });
+                return result.toString();
+            }
+        });
+    }
+
+    @Override
+    public List<LanguageCommand> commands() {
+        return List.of(new LanguageCommand("reverse", "Reverse Lines",
+                text -> String.join("\n", text.lines().toList().reversed())));
     }
 
     @Override

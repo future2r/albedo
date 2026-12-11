@@ -22,6 +22,8 @@
     -a-token-operator: #1f1f1f;
     -a-token-punctuation: #555555;
     -a-token-error: #d32f2f;
+    -a-mark-error: #e53935;
+    -a-mark-warning: #c79100;
     -fx-accent: #2b6cb0;
     -fx-focus-color: #2b6cb0;
 }
@@ -48,6 +50,8 @@
     -a-token-operator: #e4e4e4;
     -a-token-punctuation: #a9b7c6;
     -a-token-error: #f75464;
+    -a-mark-error: #ff6b6b;
+    -a-mark-warning: #e0b341;
     -fx-base: #2b2b2b;
     -fx-background: #2b2b2b;
     -fx-control-inner-background: #1e1e1e;
@@ -323,6 +327,24 @@
 
 .status-field.detected {
     -fx-font-style: italic;
+}
+
+.status-field.has-errors {
+    -fx-text-fill: -a-mark-error;
+}
+
+/* the wavy lines below problems in the editor */
+.editor .mark-error {
+    -fx-stroke: -a-mark-error;
+}
+
+.editor .mark-warning {
+    -fx-stroke: -a-mark-warning;
+}
+
+.format-options {
+    -fx-hgap: 10;
+    -fx-vgap: 10;
 }
 
 .task-field {

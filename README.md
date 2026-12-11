@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-Milestone 6 of 12: the language contract. Albedo creates, opens, edits, saves and closes text files; each open
+Milestone 7 of 12: Properties files. Albedo creates, opens, edits, saves and closes text files; each open
 file is a tab that marks unsaved changes and asks before they are lost. The charset of a file comes from its byte
 order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language finds in the file, otherwise it is
 UTF-8 if the bytes are valid UTF-8, otherwise the fallback of the language or the charset of the system. The status
@@ -34,8 +34,20 @@ that brings a highlighter colours its text line by line: the state at each line 
 only the lines up to the first one that starts as before are highlighted again, at most 2000 at once. A line far below
 the highlighted ones is shown plain until the lines above it are highlighted in pieces, so the window keeps
 responding. A new file takes the charset of its language. The colours belong to generic token
-types, so every language looks alike in both themes. The language modules themselves (Properties, JSON, XML) gain
-their highlighting and validation in the next milestones.
+types, so every language looks alike in both themes.
+
+A language may also check a text, lay it out, escape characters and bring commands. Its validator runs in the
+background when typing pauses; problems get a wavy line, red for errors and yellow for warnings, and the status bar
+counts them and lists them in its menu. The Code menu formats the document with the options the user chose for its
+language (Format Options…) and lists the commands of the language; both replace the text as one edit that can be
+undone. When a charset cannot hold some characters, the language can write them as escapes instead of substitutes.
+
+Properties files are the first language: keys, separators, values, escapes, comments and continued lines are
+coloured; malformed Unicode escapes are errors and duplicate keys warnings. Formatting writes every entry as
+`key = value`, removes white space at the start of lines, indents continued lines evenly and can align the separators
+of a block; what a program reads never changes, which a test checks with `java.util.Properties`. Commands convert
+non-ASCII characters to Unicode escapes and back. New files are UTF-8, files that are not valid UTF-8 are read as
+ISO-8859-1. JSON and XML follow in the next milestones.
 
 ## Design
 

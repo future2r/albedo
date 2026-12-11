@@ -2,6 +2,7 @@ package name.ulbricht.albedo.spi;
 
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -73,5 +74,33 @@ public interface Language {
     /// @return the highlighter; empty by default, then the text stays plain
     default Optional<Highlighter> highlighter() {
         return Optional.empty();
+    }
+
+    /// Returns the validator that marks problems in the text.
+    ///
+    /// @return the validator; empty by default, then nothing is marked
+    default Optional<Validator> validator() {
+        return Optional.empty();
+    }
+
+    /// Returns the formatter that lays the text out.
+    ///
+    /// @return the formatter; empty by default, then the text cannot be formatted
+    default Optional<Formatter> formatter() {
+        return Optional.empty();
+    }
+
+    /// Returns the escaper that writes characters a charset cannot hold in the way of the format.
+    ///
+    /// @return the escaper; empty by default, then such characters can only be replaced by substitutes
+    default Optional<CharacterEscaper> escaper() {
+        return Optional.empty();
+    }
+
+    /// Returns the commands that change a text of this language.
+    ///
+    /// @return the commands, in the order of the menu; none by default
+    default List<LanguageCommand> commands() {
+        return List.of();
     }
 }

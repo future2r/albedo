@@ -3,6 +3,7 @@ package name.ulbricht.albedo.status;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
@@ -10,6 +11,8 @@ import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
+import name.ulbricht.albedo.editor.Mark;
+import name.ulbricht.albedo.spi.Severity;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +45,13 @@ final class StatusFieldsTest {
         assertEquals("Plain Text", LanguageField.text(new LanguageChoice.Fallback()));
         assertEquals("Plain Text", LanguageField.text(new LanguageChoice.ByUser(Optional.empty())));
         assertEquals("Test alpha", LanguageField.text(new LanguageChoice.ByContent(alpha)));
+    }
+
+    @Test
+    void marks() {
+        assertEquals("1 error, no warnings", MarksField.text(List.of(new Mark(0, 0, 1, Severity.ERROR, "e"))));
+        assertEquals("2 errors, 1 warning", MarksField.text(List.of(new Mark(0, 0, 1, Severity.ERROR, "e"),
+                new Mark(1, 0, 1, Severity.ERROR, "e"), new Mark(2, 0, 1, Severity.WARNING, "w"))));
     }
 
     @Test

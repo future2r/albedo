@@ -1,5 +1,8 @@
 package name.ulbricht.albedo.tabs;
 
+import java.nio.file.Path;
+import java.util.Optional;
+
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyObjectProperty;
@@ -38,6 +41,8 @@ public final class EditorTab {
     private final ReadOnlyBooleanWrapper mixedSeparators = new ReadOnlyBooleanWrapper(this, "mixedSeparators");
     private final ReadOnlyStringWrapper displayName = new ReadOnlyStringWrapper(this, "displayName");
     private final ReadOnlyObjectWrapper<LanguageChoice> language = new ReadOnlyObjectWrapper<>(this, "language");
+    private final ReadOnlyObjectWrapper<Optional<Path>> path =
+            new ReadOnlyObjectWrapper<>(this, "path", Optional.empty());
     private final BorderPane content = new BorderPane();
     private int writing;
 
@@ -87,6 +92,13 @@ public final class EditorTab {
     /// @return the property
     public ReadOnlyObjectProperty<LanguageChoice> languageProperty() {
         return this.language.getReadOnlyProperty();
+    }
+
+    /// The file of the document, which changes when it is saved under another name.
+    ///
+    /// @return the property; empty while the document was never saved
+    public ReadOnlyObjectProperty<Optional<Path>> pathProperty() {
+        return this.path.getReadOnlyProperty();
     }
 
     /// Tells whether the file of the document has more than one kind of line separator.
@@ -164,6 +176,7 @@ public final class EditorTab {
     /// Shows the current state of the document; to be called after the document changed.
     void update() {
         this.displayName.set(name());
+        this.path.set(this.document.path());
         this.tab.setText(this.editor.isModified() ? name() + " ●" : name());
         this.tab.getTooltip().setText(this.document.path().map(String::valueOf).orElse(name()));
         this.encoding.set(this.document.encoding());

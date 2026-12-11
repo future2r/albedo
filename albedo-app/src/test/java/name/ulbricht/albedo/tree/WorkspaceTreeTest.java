@@ -81,6 +81,23 @@ final class WorkspaceTreeTest {
     }
 
     @Test
+    void aFileOutsideOfTheFolderSelectsNothing() throws Exception {
+        await(onFx(() -> this.tree.open(this.directory)));
+        assertTrue(await(onFx(() -> this.tree.reveal(this.directory.resolve("README.txt")))));
+        assertFalse(await(onFx(() -> this.tree.reveal(this.directory.resolveSibling("elsewhere.txt")))));
+        assertNull(onFx(() -> this.tree.view().getSelectionModel().getSelectedItem()), "the file before is unselected");
+
+        final var deep = this.directory.resolve("src").resolve("main").resolve("App.txt");
+        final var pending = onFx(() -> {
+            final var reveal = this.tree.reveal(deep);
+            this.tree.unselect();
+            return reveal;
+        });
+        assertFalse(await(pending), "unselecting stops a reveal under way");
+        assertNull(onFx(() -> this.tree.view().getSelectionModel().getSelectedItem()));
+    }
+
+    @Test
     void revealExpandsTheFoldersDownToAFile() throws Exception {
         await(onFx(() -> this.tree.open(this.directory)));
         final var file = this.directory.resolve("src").resolve("main").resolve("App.txt");

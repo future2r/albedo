@@ -45,6 +45,7 @@ import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.core.workspace.Workspace;
 import name.ulbricht.albedo.dialog.FileDialogs;
+import name.ulbricht.albedo.dialog.FormatOptionsDialog;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.status.StatusBar;
 import name.ulbricht.albedo.tabs.EditorTab;
@@ -99,7 +100,7 @@ public final class MainWindow {
         // the tree shows the selected document, also after it was saved under another name; two tabs may have the
         // same name, so a new selection counts on its own
         this.tabs.selectedProperty().subscribe(_ -> revealSelected());
-        this.tabs.selectedProperty().flatMap(EditorTab::nameProperty).subscribe((_, _) -> revealSelected());
+        this.tabs.selectedProperty().flatMap(EditorTab::pathProperty).subscribe((_, _) -> revealSelected());
 
         this.root.getStyleClass().add("main-window");
         this.root.setTop(menuBar());
@@ -230,10 +231,11 @@ public final class MainWindow {
         this.tree.open(folder).thenRun(this::revealSelected);
     }
 
+    /// Selects the file of the current document in the tree, or nothing if it has none in the tree.
     private void revealSelected() {
         Optional.ofNullable(this.tabs.selectedProperty().get())
                 .flatMap(tab -> tab.document().path())
-                .ifPresent(this.tree::reveal);
+                .ifPresentOrElse(this.tree::reveal, this.tree::unselect);
     }
 
     /// Closes the window once every document is closed; the user may keep a document with unsaved changes.
@@ -298,11 +300,72 @@ public final class MainWindow {
         });
         final var view = new Menu(Messages.get("menu.view"), null, themeMenu);
 
+        final var code = codeMenu();
+
         final var about = new MenuItem(Messages.get("menu.help.about"));
         about.setOnAction(_ -> AboutDialog.show(this.root.getScene().getWindow(), this.themes, this.languages));
         final var help = new Menu(Messages.get("menu.help"), null, about);
 
-        return new MenuBar(file, edit, view, help);
+        return new MenuBar(file, edit, code, view, help);
+    }
+
+    /// The Code menu: formatting and the commands of the language of the selected document, which are found anew
+    /// whenever the menu opens.
+    private Menu codeMenu() {
+        final var format = item("menu.code.format", "Shortcut+Shift+F", this::formatSelected);
+        final var options = item("menu.code.formatOptions", null, this::formatOptions);
+        // bound to the language of the selected document, so the shortcut works whether the menu was opened or not
+        final var formatter = this.tabs.selectedProperty().flatMap(EditorTab::languageProperty)
+                .map(choice -> choice.language().flatMap(Language::formatter));
+        format.disableProperty().bind(formatter.map(Optional::isEmpty).orElse(true));
+        options.disableProperty().bind(formatter
+                .map(known -> known.map(found -> found.options().isEmpty()).orElse(true)).orElse(true));
+        final var code = new Menu(Messages.get("menu.code"), null, format, options);
+        code.setOnShowing(_ -> {
+            final var language = selectedLanguage();
+            code.getItems().setAll(format, options);
+            final var commands = language.map(Language::commands).orElse(List.of());
+            if (!commands.isEmpty()) {
+                code.getItems().add(new SeparatorMenuItem());
+            }
+            for (final var command : commands) {
+                final var item = new MenuItem(command.displayName());
+                item.setMnemonicParsing(false);
+                item.setOnAction(_ -> Optional.ofNullable(this.tabs.selectedProperty().get())
+                        .ifPresent(tab -> this.tabs.run(tab, command)));
+                code.getItems().add(item);
+            }
+        });
+        return code;
+    }
+
+    private Optional<Language> selectedLanguage() {
+        return Optional.ofNullable(this.tabs.selectedProperty().get())
+                .flatMap(tab -> tab.document().language().language());
+    }
+
+    /// Formats the selected document with the options the user chose for its language.
+    private void formatSelected() {
+        final var tab = this.tabs.selectedProperty().get();
+        final var language = selectedLanguage();
+        final var formatter = language.flatMap(Language::formatter);
+        if (tab != null && formatter.isPresent()) {
+            this.tabs.format(tab, this.settings.formatSettings(language.get().id(), formatter.get().options()));
+        }
+    }
+
+    /// Asks for the options of the formatter of the language of the selected document and stores them.
+    private void formatOptions() {
+        final var language = selectedLanguage();
+        final var formatter = language.flatMap(Language::formatter);
+        if (formatter.isEmpty()) {
+            return;
+        }
+        final var id = language.get().id();
+        final var options = formatter.get().options();
+        FormatOptionsDialog.choose(this.root.getScene().getWindow(), this.themes, language.get().displayName(),
+                options, this.settings.formatSettings(id, options))
+                .ifPresent(chosen -> this.settings.formatSettings(id, options, chosen));
     }
 
     private static MenuItem item(final String key, final String shortcut, final Runnable action) {

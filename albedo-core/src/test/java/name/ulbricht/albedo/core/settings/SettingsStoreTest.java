@@ -11,6 +11,9 @@ import java.util.Map;
 import java.util.Optional;
 
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
+import name.ulbricht.albedo.core.testing.TestLanguage;
+import name.ulbricht.albedo.spi.FormatOption;
+import name.ulbricht.albedo.spi.FormatSettings;
 
 import org.junit.jupiter.api.Test;
 
@@ -41,6 +44,22 @@ final class SettingsStoreTest {
         final var fewer = new Session(Optional.empty(), List.of(second), Optional.empty());
         this.store.session(fewer);
         assertEquals(fewer, this.store.session(), "files of the last session are forgotten");
+    }
+
+    @Test
+    void formatSettingsAreKeptPerLanguage() {
+        final var options = List.<FormatOption<?>>of(TestLanguage.UPPER, TestLanguage.WIDTH);
+        assertEquals(FormatSettings.defaults(), this.store.formatSettings("alpha", options));
+        final var chosen = FormatSettings.defaults().with(TestLanguage.UPPER, true).with(TestLanguage.WIDTH, 120);
+        this.store.formatSettings("alpha", options, chosen);
+        assertEquals(chosen, this.store.formatSettings("alpha", options));
+        assertEquals(FormatSettings.defaults(), this.store.formatSettings("beta", options));
+
+        this.node.node("format").node("alpha").put("width", "5");
+        this.node.node("format").node("alpha").put("upper", "maybe");
+        final var invalid = this.store.formatSettings("alpha", options);
+        assertEquals(80, invalid.get(TestLanguage.WIDTH), "out of range");
+        assertEquals(false, invalid.get(TestLanguage.UPPER));
     }
 
     @Test

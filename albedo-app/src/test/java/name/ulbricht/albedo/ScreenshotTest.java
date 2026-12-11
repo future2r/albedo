@@ -112,8 +112,8 @@ final class ScreenshotTest {
             Files.writeString(folder.resolve("src").resolve("notes").resolve("todo.txt"), "");
             Files.writeString(folder.resolve("README.txt"), "Albedo\n");
             highlighted = Files.writeString(folder.resolve("src").resolve("plan.one"),
-                    "/* Milestone 6: languages */\nLANGUAGE first\nTOKENS 11 types\nSTATE carried /* over\n"
-                    + "two lines */ DONE\n");
+                    "/* Milestone 7: validation */\nLANGUAGE first\nTOKENS 11 types\nSTATE carried /* over\n"
+                    + "two lines */ DONE\nMARKS a bad word and an odd one\n");
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }

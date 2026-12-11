@@ -9,6 +9,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -51,7 +52,15 @@ import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.dialog.UnmappableDialog;
 import name.ulbricht.albedo.dialog.UnsavedChangesDialog;
 import name.ulbricht.albedo.editor.EditorView;
+import name.ulbricht.albedo.editor.Mark;
+import name.ulbricht.albedo.editor.TextEdit;
+import name.ulbricht.albedo.spi.CharacterEscaper;
+import name.ulbricht.albedo.spi.Diagnostic;
+import name.ulbricht.albedo.spi.FormatException;
+import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.spi.Language;
+import name.ulbricht.albedo.spi.LanguageCommand;
+import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.theme.ThemeManager;
 
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
@@ -69,6 +78,9 @@ public final class EditorTabs {
     private static final Duration DETECT_DELAY = Duration.millis(500);
 
     private final TabPane pane = new TabPane();
+    // the documents being checked in the background, and those to check again once that is done
+    private final Set<EditorTab> validating = new HashSet<>();
+    private final Set<EditorTab> validateAgain = new HashSet<>();
     private final ReadOnlyObjectWrapper<EditorTab> selected = new ReadOnlyObjectWrapper<>(this, "selected");
     private final TaskService tasks;
     private final DocumentReader reader;
@@ -214,8 +226,8 @@ public final class EditorTabs {
                 } else {
                     final var tab = new EditorTab(Document.of(file, loaded.content()));
                     tab.document().modifiedTime(loaded.time());
-                    language(tab, loaded.language());
                     tab.editor().load(loaded.model());
+                    language(tab, loaded.language());
                     add(tab);
                 }
                 return CompletableFuture.<Void>completedFuture(null);
@@ -265,6 +277,7 @@ public final class EditorTabs {
                 tab.document().reloaded(loaded.content());
                 tab.document().modifiedTime(loaded.time());
                 tab.editor().showFile(loaded.model());
+                validate(tab);
                 tab.hideChanged();
                 tab.update();
             }
@@ -488,6 +501,7 @@ public final class EditorTabs {
                     this.tasks.submit(() -> EditorView.model(written.substitutes())).thenAcceptAsync(model -> {
                         if (editor.version() == version) {
                             editor.showFile(model);
+                            validate(tab);
                             tab.update();
                         }
                     }, FX);
@@ -497,9 +511,15 @@ public final class EditorTabs {
                 return CompletableFuture.completedFuture(true);
             }
             if (cause(error) instanceof final UnmappableException unmappable) {
-                return UnmappableDialog.ask(window(), this.themes, tab.name(), unmappable)
-                        ? write(tab, file, true)
-                        : CompletableFuture.completedFuture(false);
+                final var escaper = document.language().language().flatMap(Language::escaper);
+                return switch (UnmappableDialog.ask(window(), this.themes, tab.name(), unmappable,
+                        escaper.map(CharacterEscaper::actionName))) {
+                    case SUBSTITUTE -> write(tab, file, true);
+                    case ESCAPE -> escape(tab, escaper.orElseThrow(), unmappable.charset())
+                            .thenCompose(escaped -> escaped ? write(tab, file, false)
+                                    : CompletableFuture.completedFuture(false));
+                    case CANCEL -> CompletableFuture.completedFuture(false);
+                };
             }
             failed(Messages.format("error.save", file), cause(error));
             return CompletableFuture.completedFuture(false);
@@ -528,6 +548,7 @@ public final class EditorTabs {
         document.language(choice);
         tab.editor().highlighter(choice.language().flatMap(Language::highlighter));
         tab.update();
+        validate(tab);
     }
 
     private static Encoding defaultEncoding(final LanguageChoice choice) {
@@ -540,16 +561,121 @@ public final class EditorTabs {
         final var pause = new PauseTransition(DETECT_DELAY);
         pause.setOnFinished(_ -> {
             final var current = tab.document().language();
-            final var detected = this.resolver.changed(current, tab.editor().head(LanguageResolver.HEAD));
-            if (!detected.equals(current)) {
+            final var detected = current.followsContent()
+                    ? this.resolver.changed(current, tab.editor().head(LanguageResolver.HEAD))
+                    : current;
+            if (detected.equals(current)) {
+                validate(tab);
+            } else {
                 language(tab, detected);
             }
         });
-        tab.editor().addEditListener(() -> {
-            if (tab.document().language().followsContent()) {
-                pause.playFromStart();
-            }
-        });
+        tab.editor().addEditListener(pause::playFromStart);
+    }
+
+    /// Checks the text of a document in the background with the validator of its language and marks the
+    /// problems, unless the text was edited meanwhile.
+    private void validate(final EditorTab tab) {
+        final var editor = tab.editor();
+        final var language = tab.document().language();
+        final var validator = language.language().flatMap(Language::validator);
+        if (validator.isEmpty()) {
+            editor.marks(List.of());
+            return;
+        }
+        if (!this.validating.add(tab)) {
+            // one check of a document at a time: the next one starts when the running one is done
+            this.validateAgain.add(tab);
+            return;
+        }
+        final var version = editor.version();
+        final var lines = editor.lines();
+        this.tasks.submit(() -> Mark.of(validator.get().validate(String.join("\n", lines)), lines))
+                .whenCompleteAsync((marks, error) -> {
+                    this.validating.remove(tab);
+                    if (marks != null && editor.version() == version && language.equals(tab.document().language())
+                            && tabs().contains(tab)) {
+                        editor.marks(marks);
+                    }
+                    if (this.validateAgain.remove(tab) && tabs().contains(tab)) {
+                        validate(tab);
+                    }
+                }, FX);
+    }
+
+    /// Formats the text of a document with the formatter of its language, in the background; the result
+    /// replaces the text as one edit that can be undone, unless the text was edited meanwhile.
+    ///
+    /// @param tab the document
+    /// @param settings the values of the options of the formatter
+    /// @return completes with `true` once the text is formatted, `false` if the language has no formatter or
+    ///     the text could not be formatted
+    public CompletableFuture<Boolean> format(final EditorTab tab, final FormatSettings settings) {
+        final var formatter = tab.document().language().language().flatMap(Language::formatter);
+        if (formatter.isEmpty()) {
+            return CompletableFuture.completedFuture(false);
+        }
+        return transform(tab, Messages.format("task.format", tab.name()),
+                text -> formatter.get().format(text, settings));
+    }
+
+    /// Runs a command of the language of a document on its text, in the background; the result replaces the
+    /// text as one edit that can be undone, unless the text was edited meanwhile.
+    ///
+    /// @param tab the document
+    /// @param command the command
+    /// @return completes with `true` once the text is changed
+    public CompletableFuture<Boolean> run(final EditorTab tab, final LanguageCommand command) {
+        return transform(tab, command.displayName(), command.transform()::apply);
+    }
+
+    private CompletableFuture<Boolean> transform(final EditorTab tab, final String title,
+            final Change change) {
+        final var editor = tab.editor();
+        final var version = editor.version();
+        final var lines = editor.lines();
+        // the lines are compared in the background, so only the lines that differ reach the editor
+        return this.tasks.run(title, () -> TextEdit.of(lines, change.apply(String.join("\n", lines)))).result()
+                .handleAsync((edit, error) -> {
+                    if (error != null) {
+                        if (cause(error) instanceof final FormatException problem) {
+                            showProblem(tab, lines, problem);
+                        } else {
+                            failed(Messages.format("error.transform", tab.name()), cause(error));
+                        }
+                        return false;
+                    }
+                    if (editor.version() != version) {
+                        return false;
+                    }
+                    edit.ifPresent(editor::apply);
+                    return true;
+                }, FX);
+    }
+
+    /// Escapes the characters a charset cannot hold, as one edit that can be undone.
+    private CompletableFuture<Boolean> escape(final EditorTab tab, final CharacterEscaper escaper,
+            final Charset charset) {
+        return transform(tab, Messages.format("task.escape", tab.name()),
+                text -> escaper.escape(text, charset.newEncoder()));
+    }
+
+    /// A change of a whole text that may fail.
+    @FunctionalInterface
+    private interface Change {
+
+        String apply(String text) throws Exception;
+    }
+
+    /// Tells why a text could not be formatted and moves the caret to where it failed.
+    private void showProblem(final EditorTab tab, final List<String> lines, final FormatException problem) {
+        if (problem.offset() >= 0) {
+            Mark.of(List.of(new Diagnostic(problem.offset(), 0, Severity.ERROR, problem.getMessage())), lines)
+                    .stream().findFirst()
+                    .ifPresent(mark -> tab.editor().moveTo(mark.line(), mark.start()));
+        }
+        ErrorDialog.show(window(), this.themes, Messages.format("error.format", tab.name()),
+                String.valueOf(problem.getLocalizedMessage()));
     }
 
     private void select(final EditorTab tab) {

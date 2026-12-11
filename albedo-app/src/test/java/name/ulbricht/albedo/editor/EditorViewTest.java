@@ -11,6 +11,7 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 
 import name.ulbricht.albedo.core.testing.TestHighlighter;
+import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.spi.TokenType;
 
 import org.junit.jupiter.api.Test;
@@ -88,6 +89,51 @@ final class EditorViewTest {
         assertEquals(List.of("KEY x"), onFx(() -> segments(editor, last)), "plain at first");
         eventually("shown again once the lines above are known", () -> repainted.contains(last));
         assertEquals(List.of("KEY", " x"), onFx(() -> segments(editor, last)));
+    }
+
+    @Test
+    void marksMoveWithTheirLinesAndVanishWithAnEditOfTheirLine() throws Exception {
+        final var marks = onFx(() -> {
+            final var editor = new EditorView();
+            editor.load("one\ntwo\nthree");
+            editor.marks(List.of(new Mark(0, 0, 3, Severity.ERROR, "a"), new Mark(2, 0, 5, Severity.WARNING, "b")));
+            editor.area().insertText(TextPos.ofLeading(1, 0), "new\n", StyleAttributeMap.EMPTY);
+            final var moved = editor.marksProperty().get();
+            editor.area().insertText(TextPos.ofLeading(3, 1), "x", StyleAttributeMap.EMPTY);
+            return List.of(moved, editor.marksProperty().get());
+        });
+        assertEquals(List.of(new Mark(0, 0, 3, Severity.ERROR, "a"), new Mark(3, 0, 5, Severity.WARNING, "b")),
+                marks.get(0), "the mark above the edit stays, the one below moves down");
+        assertEquals(List.of(new Mark(0, 0, 3, Severity.ERROR, "a")), marks.get(1), "its line was edited");
+    }
+
+    @Test
+    void aLargeEditShowsItsModelAndCountsAsModified() throws Exception {
+        final var state = onFx(() -> {
+            final var editor = new EditorView();
+            editor.load("one\ntwo");
+            final var text = "x".repeat(TextEdit.LARGE + 1);
+            editor.apply(TextEdit.of(editor.lines(), text).orElseThrow());
+            return List.of(editor.text().length() == text.length(), editor.isModified(),
+                    editor.area().getModel().isUndoable());
+        });
+        assertEquals(List.of(true, true, false), state);
+    }
+
+    @Test
+    void replacingTheTextCanBeUndone() throws Exception {
+        final var texts = onFx(() -> {
+            final var editor = new EditorView();
+            editor.load("one\ntwo");
+            editor.moveTo(1, 2);
+            editor.apply(TextEdit.of(editor.lines(), "ONE\nTWO\nTHREE").orElseThrow());
+            final var replaced = editor.text();
+            final var caret = editor.area().getCaretPosition();
+            // the area undoes through its skin, which it has only in a window
+            editor.area().getModel().undo(null);
+            return List.of(replaced, caret.index() + ":" + caret.offset(), editor.text());
+        });
+        assertEquals(List.of("ONE\nTWO\nTHREE", "1:2", "one\ntwo"), texts);
     }
 
     @Test

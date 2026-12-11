@@ -19,7 +19,8 @@ public final class StatusBar extends HBox {
         getStyleClass().add("status-bar");
         final var space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);
-        getChildren().addAll(new TaskField(tasks), space, new PositionField(tabs.selectedProperty()),
-                new SeparatorField(tabs), new EncodingField(tabs), new LanguageField(tabs));
+        getChildren().addAll(new TaskField(tasks), space, new MarksField(tabs),
+                new PositionField(tabs.selectedProperty()), new SeparatorField(tabs), new EncodingField(tabs),
+                new LanguageField(tabs));
     }
 }

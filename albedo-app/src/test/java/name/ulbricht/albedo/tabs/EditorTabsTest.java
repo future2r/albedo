@@ -38,6 +38,9 @@ import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.editor.EditorView;
+import name.ulbricht.albedo.editor.Mark;
+import name.ulbricht.albedo.spi.FormatSettings;
+import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
 
@@ -323,6 +326,42 @@ final class EditorTabsTest {
         assertEquals(new LanguageChoice.ByUser(Optional.empty()), onFx(() -> tab.languageProperty().get()),
                 "the user's choice stays");
         assertEquals(Encoding.UTF_8, onFx(() -> tab.document().encoding()), "plain text is UTF-8");
+    }
+
+    @Test
+    void problemsAreMarkedWhenAFileIsOpenedAndWhenTypingPauses() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("marked.alpha"), "a bad word\nodd"));
+        eventually("marked after opening", () -> tab.editor().marksProperty().get().size() == 2);
+        assertEquals(List.of(new Mark(0, 2, 5, Severity.ERROR, "Word bad"),
+                new Mark(1, 0, 3, Severity.WARNING, "Word odd")),
+                onFx(() -> tab.editor().marksProperty().get()));
+        onFx(() -> tab.editor().area().insertText(TextPos.ofLeading(1, 3), " bad", StyleAttributeMap.EMPTY));
+        eventually("marked again after typing", () -> tab.editor().marksProperty().get().size() == 3);
+        onFx(() -> {
+            this.tabs.chooseLanguage(tab, Optional.empty());
+            return null;
+        });
+        assertEquals(List.of(), onFx(() -> tab.editor().marksProperty().get()), "plain text has no validator");
+    }
+
+    @Test
+    void formattingAndCommandsReplaceTheTextAsOneEdit() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("format.alpha"), "first  \nsecond \n"));
+        assertTrue(await(onFx(() -> this.tabs.format(tab, FormatSettings.defaults().with(TestLanguage.UPPER, true)))));
+        assertEquals("FIRST\nSECOND\n", onFx(() -> tab.editor().text()));
+        assertTrue(onFx(() -> tab.editor().isModified()));
+        assertTrue(await(onFx(() -> this.tabs.run(tab, ALPHA.commands().getFirst()))));
+        assertEquals("SECOND\nFIRST", onFx(() -> tab.editor().text()));
+        onFx(() -> {
+            // the area undoes through its skin, which it has only in a window
+            tab.editor().area().getModel().undo(null);
+            tab.editor().area().getModel().undo(null);
+            return null;
+        });
+        assertEquals("first  \nsecond \n", onFx(() -> tab.editor().text()));
+
+        final var plain = open(Files.writeString(this.directory.resolve("plain.txt"), "text  "));
+        assertFalse(await(onFx(() -> this.tabs.format(plain, FormatSettings.defaults()))), "no formatter");
     }
 
     @Test

@@ -105,14 +105,24 @@ public final class WorkspaceTree {
     /// Expands the folders down to a file and selects it, if it lies in the opened folder.
     ///
     /// @param file the file
+    /// A file outside of the opened folder selects nothing, so no other file stays selected.
+    ///
     /// @return `true` once the file is selected, `false` if it is not in the tree or a later call came first
     public CompletableFuture<Boolean> reveal(final Path file) {
         final var call = ++this.revealing;
         final var opened = this.workspace.get();
         if (opened == null || !opened.contains(file) || !(this.view.getRoot() instanceof final PathItem root)) {
+            this.view.getSelectionModel().clearSelection();
             return CompletableFuture.completedFuture(false);
         }
         return reveal(root, file.toAbsolutePath().normalize(), call);
+    }
+
+    /// Selects nothing, for a document that is not in the tree; a reveal that is still under way no longer selects
+    /// its file.
+    public void unselect() {
+        this.revealing++;
+        this.view.getSelectionModel().clearSelection();
     }
 
     /// Lists the folders again whose content changed on the disk.

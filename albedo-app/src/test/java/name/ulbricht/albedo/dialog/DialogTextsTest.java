@@ -1,13 +1,20 @@
 package name.ulbricht.albedo.dialog;
 
+import static name.ulbricht.albedo.FxTesting.onFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.Charset;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
 
+import javafx.scene.control.CheckBox;
+import javafx.scene.control.Spinner;
+
+import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.text.Unmappable;
+import name.ulbricht.albedo.spi.FormatSettings;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +41,27 @@ final class DialogTextsTest {
         assertEquals("UTF-8", names.getFirst());
         assertEquals(names.size(), new HashSet<>(names).size(), "no duplicates");
         assertTrue(names.containsAll(Charset.availableCharsets().keySet()));
+    }
+
+    @Test
+    void theOptionsOfAFormatterBecomeFields() throws Exception {
+        final var chosen = onFx(() -> {
+            final var form = FormatOptionsDialog.form(List.of(TestLanguage.UPPER, TestLanguage.WIDTH),
+                    FormatSettings.defaults().with(TestLanguage.WIDTH, 100));
+            final var box = (CheckBox) form.pane().getChildren().get(0);
+            final var spinner = (Spinner<?>) form.pane().getChildren().get(2);
+            assertEquals(100, spinner.getValue());
+            box.setSelected(true);
+            final var typed = form.values().apply(FormatSettings.defaults());
+            // typed without Enter, and not a number
+            spinner.getEditor().setText("120");
+            final var number = form.values().apply(FormatSettings.defaults());
+            spinner.getEditor().setText("many");
+            return List.of(typed, number, form.values().apply(FormatSettings.defaults()));
+        });
+        final var expected = FormatSettings.defaults().with(TestLanguage.UPPER, true);
+        assertEquals(List.of(expected.with(TestLanguage.WIDTH, 100), expected.with(TestLanguage.WIDTH, 120),
+                expected.with(TestLanguage.WIDTH, 120)), chosen);
     }
 
     @Test

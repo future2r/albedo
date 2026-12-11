@@ -4,9 +4,13 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Optional;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
+
+import name.ulbricht.albedo.spi.FormatOption;
+import name.ulbricht.albedo.spi.FormatSettings;
 
 /// Reads and writes the settings of Albedo in a preferences node.
 ///
@@ -27,6 +31,7 @@ public final class SettingsStore {
     private static final String FOLDER = "folder";
     private static final String SELECTED = "selected";
     private static final String LANGUAGES = "languages";
+    private static final String FORMAT = "format";
 
     private final Preferences node;
 
@@ -148,6 +153,52 @@ public final class SettingsStore {
         window.putDouble(WIDTH, bounds.width());
         window.putDouble(HEIGHT, bounds.height());
         window.putBoolean(MAXIMIZED, bounds.maximized());
+    }
+
+    /// Reads the values the user chose for the options of the formatter of a language.
+    ///
+    /// @param language the identifier of the language
+    /// @param options the options of its formatter
+    /// @return the settings; an option without a stored value has its default
+    public FormatSettings formatSettings(final String language, final List<FormatOption<?>> options) {
+        final var node = this.node.node(FORMAT).node(language);
+        final var values = new HashMap<String, Object>();
+        for (final var option : options) {
+            final var stored = node.get(option.id(), null);
+            if (stored == null) {
+                continue;
+            }
+            final Object value = switch (option.defaultValue()) {
+                case Boolean _ -> Boolean.parseBoolean(stored);
+                case Integer _ -> number(stored);
+                default -> null;
+            };
+            if (option.accepts(value)) {
+                values.put(option.id(), value);
+            }
+        }
+        return new FormatSettings(values);
+    }
+
+    /// Writes the values the user chose for the options of the formatter of a language.
+    ///
+    /// @param language the identifier of the language
+    /// @param options the options of its formatter
+    /// @param settings the values
+    public void formatSettings(final String language, final List<FormatOption<?>> options,
+            final FormatSettings settings) {
+        final var node = this.node.node(FORMAT).node(language);
+        for (final var option : options) {
+            node.put(option.id(), String.valueOf(settings.get(option)));
+        }
+    }
+
+    private static Integer number(final String value) {
+        try {
+            return Integer.valueOf(value);
+        } catch (NumberFormatException _) {
+            return null;
+        }
     }
 
     private static void put(final Preferences node, final String key, final Optional<Path> path) {
