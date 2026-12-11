@@ -23,6 +23,7 @@ import name.ulbricht.albedo.spi.Highlighter;
 
 import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.LineEnding;
+import jfx.incubator.scene.control.richtext.RichTextArea;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 import jfx.incubator.scene.control.richtext.model.ContentChange;
@@ -30,8 +31,9 @@ import jfx.incubator.scene.control.richtext.model.StyledTextModel;
 
 /// The editor of one document: a [CodeArea] with line numbers and the current line highlighted.
 ///
-/// It counts the edits of the text and knows the count at which the text was last loaded or saved, so it can
-/// tell whether the text was modified since. The text of a file is put into a model in the background (see
+/// It counts the edits of the text (see [#version()]) and follows the undo history through the states of the text
+/// (see [#state()]); it knows the state that was last loaded or saved, so the text counts as modified unless undo
+/// and redo lead back to it. The text of a file is put into a model in the background (see
 /// [#model(String)]); the editor only switches to it, so a large file does not stop the user interface.
 public final class EditorView {
 
@@ -39,13 +41,21 @@ public final class EditorView {
     private static final int CHUNK = 1 << 20;
     // how many backgrounds one line gets at most
     private static final int MAX_SPANS = 1000;
+    // no state: versions start at 0
+    private static final long NONE = -1;
 
     private final CodeArea area = new CodeArea();
     private final ReadOnlyBooleanWrapper modified = new ReadOnlyBooleanWrapper(this, "modified");
     private final StyledTextModel.Listener edits = change -> {
         if (change.isEdit()) {
             this.version++;
-            this.modified.set(this.version != this.savedVersion);
+            if (!this.stepping) {
+                // a new edit: the states that redo would lead to are gone
+                this.states.subList(this.position + 1, this.states.size()).clear();
+                this.states.add(this.version);
+                this.position++;
+            }
+            updateModified();
             shiftMarks(change);
             this.editListeners.forEach(Runnable::run);
         }
@@ -54,7 +64,13 @@ public final class EditorView {
     private Optional<Highlighter> highlighter = Optional.empty();
     private final ReadOnlyObjectWrapper<List<Mark>> marks = new ReadOnlyObjectWrapper<>(this, "marks", List.of());
     private long version;
-    private long savedVersion;
+    // the states of the text along the undo history, each named by the version that reached it, and where it is
+    private final List<Long> states = new ArrayList<>(List.of(0L));
+    private int position;
+    // the state that was loaded or saved, NONE if no state of the history is
+    private long savedState;
+    // whether undo or redo is changing the text, which moves through the states instead of adding one
+    private boolean stepping;
     private EditingRules rules = EditingRules.NONE;
     // the matches of the search, found in the background, in the order of the text
     private List<Match> matches = List.of();
@@ -78,6 +94,9 @@ public final class EditorView {
                 model.addListener(this.edits);
             }
         });
+        // undo and redo from the keyboard, the menu and the API all come here
+        this.area.getInputMap().registerFunction(RichTextArea.Tag.UNDO, () -> step(true));
+        this.area.getInputMap().registerFunction(RichTextArea.Tag.REDO, () -> step(false));
         this.area.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
         this.area.addEventFilter(KeyEvent.KEY_TYPED, this::keyTyped);
         this.area.caretPositionProperty().subscribe(_ -> matchBrackets());
@@ -130,7 +149,8 @@ public final class EditorView {
         decorate(model);
         this.area.clearUndoRedo();
         this.area.select(TextPos.ZERO);
-        saved(this.version);
+        newHistory();
+        saved(state());
     }
 
     /// Shows the text of the file again, when it differs from the text in the editor: after saving with
@@ -174,11 +194,20 @@ public final class EditorView {
         return lines;
     }
 
-    /// Returns the number of edits so far; pass it to [#saved(long)] when the text of that moment was saved.
+    /// Returns the number of edits so far, undo and redo included: work on the text that was taken at one version
+    /// counts only while the version is the same.
     ///
     /// @return the number of edits
     public long version() {
         return this.version;
+    }
+
+    /// Returns the state of the text in its undo history: undo and redo give back the state the text had before;
+    /// pass it to [#saved(long)] when the text of that moment was saved.
+    ///
+    /// @return the state
+    public long state() {
+        return this.states.get(this.position);
     }
 
     /// Colours the text with the highlighter of a language, or shows it plain.
@@ -217,15 +246,43 @@ public final class EditorView {
     /// separator was chosen.
     public void markModified() {
         this.version++;
-        this.modified.set(true);
+        // undo cannot take it back
+        this.savedState = NONE;
+        updateModified();
     }
 
-    /// Records that the text was saved as it was at the given number of edits.
+    /// Records that the text was saved as it was in the given state.
     ///
-    /// @param savedAt the number of edits when the saved text was taken
+    /// @param savedAt the [#state()] when the saved text was taken
     public void saved(final long savedAt) {
-        this.savedVersion = savedAt;
-        this.modified.set(this.version != this.savedVersion);
+        this.savedState = savedAt;
+        updateModified();
+    }
+
+    // undoes or redoes the last edit; the text goes back to a state it had
+    private void step(final boolean back) {
+        final var before = this.version;
+        this.stepping = true;
+        try {
+            this.area.executeDefault(back ? RichTextArea.Tag.UNDO : RichTextArea.Tag.REDO);
+        } finally {
+            this.stepping = false;
+        }
+        if (this.version != before) {
+            this.position = Math.clamp(this.position + (back ? -1L : 1L), 0, this.states.size() - 1);
+            updateModified();
+        }
+    }
+
+    // the undo history starts anew with the text as it is
+    private void newHistory() {
+        this.states.clear();
+        this.states.add(this.version);
+        this.position = 0;
+    }
+
+    private void updateModified() {
+        this.modified.set(state() != this.savedState);
     }
 
     /// Marks problems in the text, replacing the marks before.
@@ -270,6 +327,7 @@ public final class EditorView {
             decorate(model);
             this.area.clearUndoRedo();
             markModified();
+            newHistory();
             this.editListeners.forEach(Runnable::run);
         } else {
             final var end = TextPos.ofLeading(edit.last(), this.area.getPlainText(edit.last()).length());

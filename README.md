@@ -8,15 +8,17 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-All 12 milestones are done. Albedo creates, opens, edits, saves and closes text files; each open
-file is a tab that marks unsaved changes and asks before they are lost. The charset of a file comes from its byte
+All 12 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
+Ctrl+Shift+S, Ctrl+W); a window without documents shows the first shortcuts. Each open file is a tab that marks
+unsaved changes and asks before they are lost; undoing back to the saved text removes the mark. Save As onto a file
+that is open in another tab closes that tab, after asking if it has unsaved changes. The charset of a file comes from its byte
 order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language finds in the file, otherwise it is
 UTF-8 if the bytes are valid UTF-8, otherwise the fallback of the language or the charset of the system. The status
 bar shows the caret position, the line separator, the charset and the language; their menus convert the line
 separators, switch the byte order mark, reopen or save the file in any charset of the JDK, and choose the language.
 Characters a charset cannot hold are listed before saving.
 
-An opened folder is shown as a tree on the left; its folders are listed when they are expanded, and a double click
+A folder opened with Ctrl+Shift+O is shown as a tree on the left until File > Close Folder; its folders are listed when they are expanded, and a double click
 opens a file. The tree selects the file of the current tab and follows changes on the disk. A file that someone else
 changed is read again; if it has unsaved changes, a bar above the editor asks first. The folder, the open files and
 the window are restored on the next start.
@@ -28,7 +30,8 @@ document unless it has unsaved changes. A file that is being saved is neither re
 
 The editor finds and replaces text in a bar below it (Ctrl+F, Ctrl+H, F3 and Shift+F3), with switches for case, whole
 words and regular expressions (`$1` in the replacement); it searches in the background, counts the matches and
-gives each one in view a background. Replace All is one edit that can be undone. Ctrl+G or a click on the position
+gives each one a background, also found in the background, again after every edit. Replace All is one edit that can
+be undone, unless it changes more than a million characters. Ctrl+G or a click on the position
 in the status bar goes to a line. The rules of the language add more: the bracket at the caret and its partner are
 shown, Ctrl+/ comments the selected lines out and in again, Enter keeps the indentation and goes one level deeper
 after an opening bracket or a start tag, Tab and Shift+Tab move the selected lines, and a closing bracket typed on
@@ -47,11 +50,12 @@ that brings a highlighter colours its text line by line: the state at each line 
 only the lines up to the first one that starts as before are highlighted again, at most 2000 at once. A line far below
 the highlighted ones is shown plain until the lines above it are highlighted in pieces, so the window keeps
 responding. A new file takes the charset of its language. The colours belong to generic token
-types, so every language looks alike in both themes.
+types, so every language looks alike in both themes; View > Theme chooses the light or the dark one, or follows the
+system, also when it changes. The user interface speaks English and German, after the language of the system.
 
 A language may also check a text, lay it out, escape characters and bring commands. Its validator runs in the
 background when typing pauses; problems get a wavy line, red for errors and yellow for warnings, and the status bar
-counts them and lists them in its menu. The Code menu formats the document with the options the user chose for its
+counts them and lists them in its menu. The Code menu formats the document (Ctrl+Shift+F) with the options the user chose for its
 language (Format Options…) and lists the commands of the language; both replace only the lines that change, as one
 edit that can be undone; a change of more than a million characters starts the undo history anew. When a charset
 cannot hold some characters, the language can write them as escapes instead of substitutes.
@@ -80,7 +84,8 @@ comment and instruction on a line of its own, indented by its depth; an element 
 `xml:space="preserve"`, keeps its content as it is, and references and the document type stay as written. Characters
 a charset cannot hold become character references such as `&#x20AC;` in text and attribute values. Saving in another
 charset names it in the XML declaration, so the file is read back in the same charset. A file that starts
-with an XML declaration is XML; one that starts with a tag is likely XML.
+with an XML declaration is XML; one that starts with a tag, a comment or a document type is likely XML, unless it is
+HTML.
 
 ## Design
 
@@ -90,8 +95,8 @@ lives in its module only, and the build checks that.
 
 ## Plugins
 
-Albedo loads its languages at start from the folder `plugins` next to its launcher (`Albedo.exe`); Properties, JSON
-and XML come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
+Albedo loads its languages at start from the folder `plugins` next to its launcher (`Albedo.exe` on Windows), or from
+the folder the system property `albedo.plugins` names; Properties, JSON and XML come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
 together, which provides `name.ulbricht.albedo.spi.Language` as a service; it needs no rebuild of Albedo, only a
 restart. Each plugin gets a module layer of its own, so a broken one harms no other. A plugin may use the SPI and
 the modules the application loads itself, among them `java.xml`; it cannot use another plugin or bring a module of
@@ -99,8 +104,8 @@ the JDK. A plugin is not loaded if it is not a module, if a module it needs is m
 a language has an identifier other than lower case letters, digits and hyphens or an extension that is not in lower
 case, or if another plugin has a module of the same name or a language of the same identifier; then both are left
 out. A language that fails while the user works (detecting a language, colouring a line) counts as giving no result
-there, and the error goes to the standard error stream. The status bar says how many plugins were not loaded, and Help > About lists them with the reason, next to
-every language and the plugin it comes from. Help > Open Plugin Folder shows the folder.
+there, and the error goes to the standard error stream. The status bar says how many plugins were not loaded, and
+Help > About lists them with the reason, next to every language and the plugin it comes from. Help > Open Plugin Folder shows the folder.
 
 ## Requirements
 
@@ -129,7 +134,7 @@ Maven itself is provided by the Maven Wrapper.
 |---|---|
 | `./mvnw verify` | Compiles every module (warnings are errors), checks the code style with Checkstyle, runs the tests, checks the Javadoc for completeness |
 | `./mvnw -pl albedo-dist -am package -DskipTests exec:exec` | Starts Albedo with the language plugins of `albedo-dist/target/plugins` |
-| `./mvnw -Ppackage package` | Runtime image (`albedo-dist/target/image`), application folder with `Albedo.exe` and the folder `plugins` (`albedo-dist/target/dist/Albedo`) and its ZIP |
+| `./mvnw -Ppackage package` | Runtime image (`albedo-dist/target/image`), application in `albedo-dist/target/dist` and its ZIP: on Windows the folder `Albedo` with `Albedo.exe`, on Linux `Albedo/bin`, on macOS `Albedo.app/Contents/MacOS`, each with the launcher and the folder `plugins` |
 
 On Windows use `mvnw.cmd` instead of `./mvnw`.
 

@@ -585,7 +585,8 @@ public final class EditorTabs {
     }
 
     /// Saves a document in a charset. Its language first adjusts the text to the charset, such as a declaration of
-    /// the charset in the text, as one edit that can be undone. If the document is not saved, it keeps its encoding,
+    /// the charset in the text, as one edit; it can be undone unless it changes more than a million characters. If
+    /// the document is not saved, it keeps its encoding,
     /// and the adjustment is taken back unless the text was edited since.
     ///
     /// @param tab the tab of the document
@@ -645,6 +646,7 @@ public final class EditorTabs {
         final var document = tab.document();
         final var editor = tab.editor();
         final var version = editor.version();
+        final var state = editor.state();
         // only the lines are collected here; joining them takes long for a large text and is left to the task
         final var lines = editor.lines();
         final var encoding = document.encoding();
@@ -675,7 +677,10 @@ public final class EditorTabs {
                             editor.head(LanguageResolver.HEAD)));
                 }
                 if (written.substitutes() == null) {
-                    editor.saved(version);
+                    // a line separator or byte order mark chosen meanwhile is not in the file yet
+                    if (document.lineSeparator() == separator && document.encoding().equals(encoding)) {
+                        editor.saved(state);
+                    }
                 } else if (editor.version() == version) {
                     // the file holds substitutes: show them, so the editor shows what was saved; the model is built
                     // in the background, and only if the text was still not edited meanwhile
@@ -795,7 +800,8 @@ public final class EditorTabs {
     }
 
     /// Formats the text of a document with the formatter of its language, in the background; the result
-    /// replaces the text as one edit that can be undone, unless the text was edited meanwhile.
+    /// replaces the text as one edit, unless the text was edited meanwhile; it can be undone unless it changes more
+    /// than a million characters.
     ///
     /// @param tab the document
     /// @param settings the values of the options of the formatter
@@ -811,7 +817,8 @@ public final class EditorTabs {
     }
 
     /// Runs a command of the language of a document on its text, in the background; the result replaces the
-    /// text as one edit that can be undone, unless the text was edited meanwhile.
+    /// text as one edit, unless the text was edited meanwhile; it can be undone unless it changes more than a million
+    /// characters.
     ///
     /// @param tab the document
     /// @param command the command
@@ -844,7 +851,8 @@ public final class EditorTabs {
                 }, FX);
     }
 
-    /// Escapes the characters a charset cannot hold, as one edit that can be undone.
+    /// Escapes the characters a charset cannot hold, as one edit; it can be undone unless it changes more than a
+    /// million characters.
     private CompletableFuture<Boolean> escape(final EditorTab tab, final CharacterEscaper escaper,
             final Charset charset) {
         return transform(tab, Messages.format("task.escape", tab.name()),

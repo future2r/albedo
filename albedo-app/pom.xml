@@ -16,8 +16,8 @@
     <description>The JavaFX user interface of Albedo</description>
 
     <properties>
-        <!-- ImageIO for the icon tests; java.desktop is not needed by the application itself -->
-        <test.jvm.options>${jvm.options} --add-reads ${main.module}=java.desktop</test.jvm.options>
+        <!-- the tests run JavaFX -->
+        <test.jvm.options>${jvm.options}</test.jvm.options>
     </properties>
 
     <dependencies>

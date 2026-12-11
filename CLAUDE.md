@@ -12,8 +12,8 @@ commands: `README.md`.
   protected element needs a complete doc comment; warnings fail the build).
 - `mvnw -pl albedo-dist -am package -DskipTests exec:exec`: starts the application with every language module as a
   plugin from `albedo-dist/target/plugins`.
-- `mvnw -Ppackage package`: runtime image `albedo-dist/target/image` (jlink), application folder
-  `albedo-dist/target/dist/Albedo` with `Albedo.exe` (jpackage) and a ZIP of it.
+- `mvnw -Ppackage package`: runtime image `albedo-dist/target/image` (jlink), application in
+  `albedo-dist/target/dist` (jpackage; on Windows the folder `Albedo` with `Albedo.exe`) and a ZIP of it.
 - Project-specific values go into the parent POM's "Project" properties and the dependencies. All plugin
   and library versions are pinned as properties ("Libraries", "Plugins"); check for updates with `mvnw versions:display-plugin-updates versions:display-property-updates`.
 

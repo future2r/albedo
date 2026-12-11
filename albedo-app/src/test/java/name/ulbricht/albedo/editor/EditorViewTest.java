@@ -10,6 +10,9 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
+import javafx.scene.Scene;
+import javafx.scene.layout.StackPane;
+
 import name.ulbricht.albedo.core.testing.TestHighlighter;
 import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.spi.TokenType;
@@ -134,6 +137,48 @@ final class EditorViewTest {
             return List.of(replaced, caret.index() + ":" + caret.offset(), editor.text());
         });
         assertEquals(List.of("ONE\nTWO\nTHREE", "1:2", "one\ntwo"), texts);
+    }
+
+    @Test
+    void undoAndRedoBackToTheSavedTextIsNoModification() throws Exception {
+        final var states = onFx(() -> {
+            final var editor = new EditorView();
+            // the area undoes through its skin, which it gets with the style sheets of a scene
+            new Scene(new StackPane(editor.area())).getRoot().applyCss();
+            editor.load("one");
+            final var modified = new ArrayList<String>();
+            final Runnable note = () -> modified.add(editor.text() + ":" + editor.isModified());
+            type(editor, "1");
+            editor.saved(editor.state());
+            type(editor, "2");
+            note.run();
+            editor.area().undo();
+            note.run();
+            editor.area().undo();
+            note.run();
+            editor.area().redo();
+            note.run();
+            editor.area().redo();
+            note.run();
+            editor.area().undo();
+            type(editor, "3");
+            note.run();
+            editor.area().undo();
+            note.run();
+            editor.markModified();
+            note.run();
+            editor.area().undo();
+            editor.area().redo();
+            note.run();
+            return modified;
+        });
+        assertEquals(List.of("one12:true", "one1:false", "one:true", "one1:false", "one12:true", "one13:true",
+                "one1:false", "one1:true", "one1:true"), states);
+    }
+
+    private static void type(final EditorView editor, final String text) {
+        final var end = editor.area().getDocumentEnd();
+        editor.area().replaceText(end, end, text);
     }
 
     @Test

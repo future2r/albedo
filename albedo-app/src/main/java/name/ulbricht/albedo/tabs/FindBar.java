@@ -40,7 +40,8 @@ import jfx.incubator.scene.control.richtext.TextPos;
 /// regular expressions, the number of matches, and on a second row the replacement.
 ///
 /// The text is searched in the background; a result counts only if the text was not edited meanwhile and no later
-/// search was started. Replacing all changes the text in the background too, as one edit that can be undone.
+/// search was started. Replacing all changes the text in the background too, as one edit; it can be undone unless it
+/// changes more than a million characters.
 final class FindBar {
 
     private static final Executor FX = Platform::runLater;
