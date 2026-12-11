@@ -21,6 +21,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javafx.application.Platform;
 
@@ -201,6 +202,54 @@ final class EditorTabsTest {
         changeOnDisk(file, "theirs\n");
         assertTrue(onFx(tab::isChangedShown), "asked");
         assertEquals("one\nmine", onFx(() -> tab.editor().text()));
+    }
+
+    @Test
+    void textTypedWhileTheFileIsReadAgainIsKept() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
+        final var tab = open(file);
+        final var typed = new AtomicBoolean();
+        // the reading starts on the FX thread; typing right then comes before its result
+        this.tasks.addListener(() -> {
+            if (Platform.isFxApplicationThread() && !this.tasks.running().isEmpty() && typed.compareAndSet(false,
+                    true)) {
+                tab.editor().area().appendText("mine");
+            }
+        });
+        changeOnDisk(file, "theirs\n");
+        assertTrue(typed.get(), "typed while reading");
+        assertEquals("one\nmine", onFx(() -> tab.editor().text()));
+        assertTrue(onFx(tab::isChangedShown), "asked instead of replaced");
+    }
+
+    @Test
+    void savingHidesTheQuestionAboutAChangeOnTheDisk() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
+        final var tab = open(file);
+        onFx(() -> {
+            tab.editor().area().appendText("mine");
+            return null;
+        });
+        changeOnDisk(file, "theirs\n");
+        assertTrue(onFx(tab::isChangedShown));
+        assertTrue(save(tab));
+        assertFalse(onFx(tab::isChangedShown), "the file holds the document now");
+        assertEquals("one\nmine", Files.readString(file));
+    }
+
+    @Test
+    void savingAsAnOpenFileClosesItsOtherTab() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "old");
+        final var other = open(file);
+        final var saved = onFx(() -> {
+            final var tab = this.tabs.newFile();
+            tab.editor().area().appendText("new");
+            return this.tabs.saveAs(tab, file);
+        });
+        assertTrue(await(saved));
+        assertEquals("new", Files.readString(file));
+        assertFalse(onFx(() -> this.tabs.tabs().contains(other)), "one tab for one file");
+        assertEquals(List.of("a.txt"), onFx(() -> this.tabs.tabs().stream().map(EditorTab::name).toList()));
     }
 
     @Test

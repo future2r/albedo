@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -42,6 +43,25 @@ final class DiskWatcherTest {
         this.watcher.watch(this.directory);
         Files.writeString(this.directory.resolve("a.txt"), "a");
         assertEquals(Set.of(this.directory.toAbsolutePath()), this.changes.poll(TIMEOUT, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void aFailingListenerDoesNotStopTheWatcher() throws Exception {
+        final var failed = new CountDownLatch(1);
+        try (var failing = new DiskWatcher(changed -> {
+            if (failed.getCount() > 0) {
+                failed.countDown();
+                throw new IllegalStateException("broken listener (expected by the test)");
+            }
+            this.changes.add(changed);
+        })) {
+            failing.watch(this.directory);
+            Files.writeString(this.directory.resolve("a.txt"), "a");
+            assertTrue(failed.await(TIMEOUT, TimeUnit.SECONDS));
+            // the first report failed; a later change still arrives
+            Files.writeString(this.directory.resolve("b.txt"), "b");
+            assertEquals(Set.of(this.directory.toAbsolutePath()), this.changes.poll(TIMEOUT, TimeUnit.SECONDS));
+        }
     }
 
     @Test

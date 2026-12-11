@@ -88,16 +88,27 @@ public final class FileOperations {
         if (String.valueOf(source.getFileName()).equals(name)) {
             return source;
         }
-        if (Files.exists(target) && !Files.isSameFile(source, target)) {
+        if (!Files.exists(target)) {
+            return Files.move(source, target);
+        }
+        // the same file under another name, such as a hard link, is another file for the user
+        if (!String.valueOf(source.getFileName()).equalsIgnoreCase(name) || !Files.isSameFile(source, target)) {
             throw new FileAlreadyExistsException(target.toString());
         }
-        if (Files.exists(target)) {
-            // only the case differs, and the file system ignores it: the move goes through a name of its own
-            final var between = source.resolveSibling(name + ".albedo-" + System.nanoTime());
-            Files.move(source, between);
+        // only the case differs, and the file system ignores it: the move goes through a name of its own
+        final var between = source.resolveSibling(name + ".albedo-" + System.nanoTime());
+        Files.move(source, between);
+        try {
             return Files.move(between, target);
+        } catch (final IOException e) {
+            // the file keeps its old name rather than the one in between
+            try {
+                Files.move(between, source);
+            } catch (final IOException undo) {
+                e.addSuppressed(undo);
+            }
+            throw e;
         }
-        return Files.move(source, target);
     }
 
     /// Deletes a file, or a folder with everything in it, for good. Links are deleted, not followed.

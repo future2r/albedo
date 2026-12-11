@@ -3,6 +3,7 @@ package name.ulbricht.albedo.core.io;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -10,6 +11,9 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.DosFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -23,6 +27,7 @@ import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.core.text.Unmappable;
 import name.ulbricht.albedo.spi.Language;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -65,6 +70,16 @@ final class DocumentIoTest {
         final var file = write("text.txt", "Grüße\rzwei".getBytes(StandardCharsets.ISO_8859_1));
         assertEquals(new TextFile("Grüße\nzwei", new Encoding(StandardCharsets.ISO_8859_1, false), LineSeparator.CR),
                 this.reader.read(file));
+    }
+
+    @Test
+    void bytesTheFallbackCannotDecodeAreReported() throws IOException {
+        final var file = write("text.txt", new byte[] {'a', (byte) 0xE9, 'b'});
+        final var ascii = new DocumentReader(StandardCharsets.US_ASCII, LineSeparator.LF);
+        final var read = ascii.read(file);
+        assertEquals("a�b", read.text());
+        assertEquals(StandardCharsets.US_ASCII, read.encoding().charset());
+        assertTrue(read.replacedBytes(), "the user is told that bytes were replaced");
     }
 
     @Test
@@ -144,6 +159,39 @@ final class DocumentIoTest {
             writing.result().get(10, TimeUnit.SECONDS);
             assertEquals(1.0, writing.progress());
             assertEquals(text, Files.readString(copy));
+        }
+    }
+
+    @Test
+    void writingFollowsASymbolicLink() throws IOException {
+        final var file = write("real.txt", "old".getBytes(StandardCharsets.UTF_8));
+        final var link = this.directory.resolve("link.txt");
+        try {
+            Files.createSymbolicLink(link, file);
+        } catch (final IOException | UnsupportedOperationException e) {
+            Assumptions.abort("symbolic links cannot be created here: " + e);
+        }
+        DocumentWriter.write(link, new TextFile("new", Encoding.UTF_8, LineSeparator.LF));
+        assertTrue(Files.isSymbolicLink(link), "the link stays a link");
+        assertEquals("new", Files.readString(file));
+    }
+
+    @Test
+    void writingKeepsThePermissionsAndAttributes() throws IOException {
+        final var file = write("kept.txt", "old".getBytes(StandardCharsets.UTF_8));
+        final var posix = Files.getFileAttributeView(file, PosixFileAttributeView.class) != null;
+        final var dos = Files.getFileAttributeView(file, DosFileAttributeView.class) != null;
+        if (posix) {
+            Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-r--r--"));
+        } else if (dos) {
+            Files.setAttribute(file, "dos:hidden", true);
+        }
+        DocumentWriter.write(file, new TextFile("new", Encoding.UTF_8, LineSeparator.LF));
+        assertEquals("new", Files.readString(file));
+        if (posix) {
+            assertEquals(PosixFilePermissions.fromString("rw-r--r--"), Files.getPosixFilePermissions(file));
+        } else if (dos) {
+            assertEquals(Boolean.TRUE, Files.getAttribute(file, "dos:hidden"));
         }
     }
 

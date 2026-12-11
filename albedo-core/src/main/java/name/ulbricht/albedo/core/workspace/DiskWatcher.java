@@ -147,10 +147,21 @@ public final class DiskWatcher implements AutoCloseable {
                         key = this.service.poll(QUIET_MILLIS, TimeUnit.MILLISECONDS)) {
                     collect(key, changed);
                 }
-                this.listener.accept(Set.copyOf(changed));
+                report(Set.copyOf(changed));
             }
         } catch (InterruptedException | ClosedWatchServiceException _) {
             // the watcher was closed
+        }
+    }
+
+    /// Hands changes to the listener; a listener that fails is reported, and the watcher goes on, so later
+    /// changes still arrive.
+    private void report(final Set<Path> changed) {
+        try {
+            this.listener.accept(changed);
+        } catch (final RuntimeException e) {
+            final var thread = Thread.currentThread();
+            thread.getUncaughtExceptionHandler().uncaughtException(thread, e);
         }
     }
 

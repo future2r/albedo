@@ -39,6 +39,23 @@ final class TaskServiceTest {
     }
 
     @Test
+    void errorsReachTheResultToo() {
+        try (var tasks = new TaskService()) {
+            final var submitted = tasks.submit(() -> {
+                throw new StackOverflowError();
+            });
+            final var e = assertThrows(ExecutionException.class, () -> submitted.get(5, TimeUnit.SECONDS));
+            assertInstanceOf(StackOverflowError.class, e.getCause());
+            final var task = tasks.run("Overflowing", () -> {
+                throw new StackOverflowError();
+            });
+            final var f = assertThrows(ExecutionException.class, () -> task.result().get(5, TimeUnit.SECONDS));
+            assertInstanceOf(StackOverflowError.class, f.getCause());
+            assertTrue(tasks.running().isEmpty(), "a task that failed is no longer listed");
+        }
+    }
+
+    @Test
     void aTaskReportsItsProgressAndIsListedWhileItRuns() throws Exception {
         try (var tasks = new TaskService()) {
             final var changes = new AtomicInteger();

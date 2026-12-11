@@ -135,8 +135,8 @@ public final class DocumentReader {
         try {
             return content(strict(StandardCharsets.UTF_8, ByteBuffer.wrap(bytes)), Encoding.UTF_8, false);
         } catch (CharacterCodingException _) {
-            final var fallbackCharset = language.flatMap(Language::fallbackCharset).orElse(this.fallback);
-            return content(new String(bytes, fallbackCharset), new Encoding(fallbackCharset, false), false);
+            // bytes the fallback cannot decode either are replaced, and the text tells about it
+            return decode(bytes, language.flatMap(Language::fallbackCharset).orElse(this.fallback));
         }
     }
 

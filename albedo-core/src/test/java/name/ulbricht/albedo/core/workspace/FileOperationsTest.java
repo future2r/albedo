@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -57,6 +58,18 @@ final class FileOperationsTest {
         final var cased = FileOperations.rename(renamed, "NEW.txt");
         assertEquals(List.of("NEW.txt", "other.txt"), names());
         assertEquals("text", Files.readString(cased));
+    }
+
+    @Test
+    void aHardLinkIsAnotherFileForRenaming() throws IOException {
+        final var file = Files.writeString(this.directory.resolve("file.txt"), "text");
+        try {
+            Files.createLink(this.directory.resolve("link.txt"), file);
+        } catch (final IOException | UnsupportedOperationException e) {
+            Assumptions.abort("hard links cannot be created here: " + e);
+        }
+        assertThrows(FileAlreadyExistsException.class, () -> FileOperations.rename(file, "link.txt"));
+        assertEquals(List.of("file.txt", "link.txt"), names(), "no file is left under a name in between");
     }
 
     @Test

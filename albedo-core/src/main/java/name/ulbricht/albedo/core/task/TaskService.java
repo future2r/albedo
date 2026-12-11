@@ -30,14 +30,16 @@ public final class TaskService implements AutoCloseable {
     ///
     /// @param <T> the type of the result
     /// @param work the work
-    /// @return the result, or the exception the work threw; after [#close()] a [RejectedExecutionException]
+    /// @return the result, or the exception or error the work threw; after [#close()] a
+    ///     [RejectedExecutionException]
     public <T> CompletableFuture<T> submit(final Callable<T> work) {
         final var result = new CompletableFuture<T>();
         try {
             this.executor.execute(() -> {
                 try {
                     result.complete(work.call());
-                } catch (final Exception e) {
+                } catch (final Throwable e) {
+                    // errors too, such as a stack overflow: whoever waits for the result must not wait forever
                     result.completeExceptionally(e);
                 }
             });
@@ -112,13 +114,14 @@ public final class TaskService implements AutoCloseable {
     private <T> void execute(final Task<T> task, final Callable<T> work) {
         task.thread(Thread.currentThread());
         T value = null;
-        Exception error = null;
+        Throwable error = null;
         try {
             checkCancelled(task);
             value = ScopedValue.where(CURRENT, task).call(work::call);
         } catch (final InterruptedException e) {
             error = task.isCancelled() ? new CancellationException() : e;
-        } catch (final Exception e) {
+        } catch (final Throwable e) {
+            // errors too, such as a stack overflow: whoever waits for the result must not wait forever
             error = task.isCancelled() && !(e instanceof CancellationException) ? cancelled(e) : e;
         } finally {
             task.thread(null);
@@ -148,7 +151,7 @@ public final class TaskService implements AutoCloseable {
         }
     }
 
-    private static CancellationException cancelled(final Exception cause) {
+    private static CancellationException cancelled(final Throwable cause) {
         final var e = new CancellationException();
         e.initCause(cause);
         return e;

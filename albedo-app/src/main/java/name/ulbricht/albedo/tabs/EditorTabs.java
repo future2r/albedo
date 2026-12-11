@@ -268,13 +268,17 @@ public final class EditorTabs {
                 }, FX);
     }
 
-    /// Reads a file again in the charset of its document; the caret stays in its line.
+    /// Reads a file again in the charset of its document; the caret stays in its line. Text typed while the file
+    /// is read is not replaced: the user is asked as for a modified document.
     private CompletableFuture<Void> reload(final EditorTab tab, final Path file) {
         final var charset = tab.document().encoding().charset();
+        final var version = tab.editor().version();
         final var reading = this.tasks.run(Messages.format("task.reload", tab.name()), () -> read(file, charset));
         return reading.result().handleAsync((loaded, error) -> {
             if (error != null) {
                 failed(Messages.format("error.open", file), cause(error));
+            } else if (tabs().contains(tab) && tab.editor().version() != version) {
+                tab.showChanged(() -> reload(tab, file), () -> tab.document().modifiedTime(loaded.time()));
             } else if (tabs().contains(tab)) {
                 tab.document().reloaded(loaded.content());
                 tab.document().modifiedTime(loaded.time());
@@ -394,14 +398,41 @@ public final class EditorTabs {
         return file.isPresent() ? write(tab, file.get()) : saveAs(tab);
     }
 
-    /// Saves a document in a file the user chooses.
+    /// Saves a document in a file the user chooses. Another document open in that file is closed first; if it has
+    /// unsaved changes, only after the user confirmed to discard them.
     ///
     /// @param tab the document
     /// @return `true` once it is saved, `false` if the user cancelled or saving failed
     public CompletableFuture<Boolean> saveAs(final EditorTab tab) {
         return this.dialogs.save(window(), tab.document().path(), tab.name())
-                .map(file -> write(tab, file))
+                .map(file -> saveAs(tab, file))
                 .orElseGet(() -> CompletableFuture.completedFuture(false));
+    }
+
+    /// Saves a document in a chosen file; the method behind [#saveAs(EditorTab)] after its dialog.
+    CompletableFuture<Boolean> saveAs(final EditorTab tab, final Path file) {
+        return closeOther(tab, file) ? write(tab, file) : CompletableFuture.completedFuture(false);
+    }
+
+    /// Closes the other document open in a file, so a document can be saved in it.
+    ///
+    /// @return `true` if no other document is open in the file any longer
+    private boolean closeOther(final EditorTab tab, final Path file) {
+        final var other = tabs().stream().filter(open -> open != tab && open.document().isFile(file)).findFirst();
+        if (other.isEmpty()) {
+            return true;
+        }
+        if (other.get().isWriting()) {
+            ErrorDialog.show(window(), this.themes, Messages.format("error.save", file), Messages.get("error.saving"));
+            return false;
+        }
+        if (other.get().editor().isModified() && !ConfirmDialog.ask(window(), this.themes,
+                Messages.format("replace.open.header", other.get().name()), Messages.get("replace.open.text"),
+                Messages.get("replace.open.confirm"))) {
+            return false;
+        }
+        remove(other.get());
+        return true;
     }
 
     /// Closes a document; if it has unsaved changes, the user decides whether to save them first.
@@ -498,15 +529,20 @@ public final class EditorTabs {
                 Messages.get("reopen.confirm"))) {
             return;
         }
+        final var version = tab.editor().version();
         final var reading = this.tasks.run(Messages.format("task.reload", tab.name()),
                 () -> read(file.get(), charset.get()));
         reading.result().whenCompleteAsync((loaded, error) -> {
             if (error != null) {
                 failed(Messages.format("error.open", file.get()), cause(error));
-            } else {
+            } else if (tabs().contains(tab) && (tab.editor().version() == version
+                    || ConfirmDialog.ask(window(), this.themes, Messages.format("reopen.header", tab.name()),
+                            Messages.get("reopen.text"), Messages.get("reopen.confirm")))) {
+                // text typed while the file was read is discarded only after the user confirmed it
                 tab.document().reloaded(loaded.content());
                 tab.document().modifiedTime(loaded.time());
                 tab.editor().load(loaded.model());
+                validate(tab);
                 tab.hideChanged();
                 tab.update();
             }
@@ -602,6 +638,8 @@ public final class EditorTabs {
                 final var previous = document.path();
                 document.savedAs(file);
                 document.modifiedTime(written.time());
+                // the file holds this document now: a change on the disk noticed before is overwritten
+                tab.hideChanged();
                 if (!previous.equals(document.path())) {
                     watch(previous, false);
                     watch(document.path(), true);
@@ -826,7 +864,8 @@ public final class EditorTabs {
         if (directory.isEmpty()) {
             return;
         }
-        this.watching = this.watching.thenCompose(_ -> this.tasks.submit(() -> {
+        // a call that failed must not stop the later ones
+        this.watching = this.watching.exceptionally(_ -> null).thenCompose(_ -> this.tasks.submit(() -> {
             if (start) {
                 this.watcher.watch(directory.get());
             } else {

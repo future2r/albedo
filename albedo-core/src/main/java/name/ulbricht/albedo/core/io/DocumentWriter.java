@@ -3,6 +3,8 @@ package name.ulbricht.albedo.core.io;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.file.AccessDeniedException;
@@ -10,6 +12,10 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.DosFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
 
 import name.ulbricht.albedo.core.task.Blocking;
 import name.ulbricht.albedo.core.task.TaskService;
@@ -18,8 +24,9 @@ import name.ulbricht.albedo.core.text.Unmappable;
 
 /// Writes text files.
 ///
-/// The text is first written to a temporary file next to the target, which then replaces the target: a
-/// failed write leaves the old file as it was.
+/// The text is first written to a temporary file next to the target and forced to the disk; the temporary file
+/// then replaces the target: a failed write leaves the old file as it was. The new file keeps the permissions and
+/// attributes of the old one, and a symbolic link is followed; a hard link, though, no longer shares the file.
 /// Inside a task the writing reports its progress and can be cancelled until the temporary file replaces the
 /// target.
 public final class DocumentWriter {
@@ -66,10 +73,11 @@ public final class DocumentWriter {
         System.arraycopy(bom, 0, bytes, 0, bom.length);
         buffer.get(bytes, bom.length, buffer.remaining());
 
-        final var target = file.toAbsolutePath();
+        final var target = target(file);
         final var temp = Files.createTempFile(target.getParent(), "." + target.getFileName(), ".tmp");
         try {
-            try (var out = Files.newOutputStream(temp)) {
+            try (var channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {
+                final var out = Channels.newOutputStream(channel);
                 for (var written = 0; written < bytes.length; ) {
                     final var count = Math.min(CHUNK, bytes.length - written);
                     out.write(bytes, written, count);
@@ -77,6 +85,11 @@ public final class DocumentWriter {
                     TaskService.progress(written, bytes.length);
                     TaskService.checkCancelled();
                 }
+                // on the disk before it replaces the target, so a crash leaves the old file or the new one
+                channel.force(true);
+            }
+            if (Files.exists(target)) {
+                copyAttributes(target, temp);
             }
             // the last moment to cancel: the file itself is still unchanged
             TaskService.checkCancelled();
@@ -85,6 +98,38 @@ public final class DocumentWriter {
             Files.deleteIfExists(temp);
         }
         return replaceUnmappable ? Unmappable.replace(content.text(), encoding.charset()) : content.text();
+    }
+
+    /// The file that is written: a symbolic link is followed, so the file it points to gets the text and the link
+    /// stays a link.
+    private static Path target(final Path file) throws IOException {
+        final var absolute = file.toAbsolutePath();
+        return Files.exists(absolute) ? absolute.toRealPath() : absolute;
+    }
+
+    /// Gives the temporary file what the target has besides its content, as far as the file system allows: its
+    /// permissions, or its access control list and its hidden and system attributes.
+    private static void copyAttributes(final Path target, final Path temp) throws IOException {
+        final var posix = Files.getFileAttributeView(target, PosixFileAttributeView.class);
+        if (posix != null) {
+            Files.setPosixFilePermissions(temp, posix.readAttributes().permissions());
+        }
+        final var dos = Files.getFileAttributeView(target, DosFileAttributeView.class);
+        final var tempDos = Files.getFileAttributeView(temp, DosFileAttributeView.class);
+        if (dos != null && tempDos != null) {
+            final var attributes = dos.readAttributes();
+            tempDos.setHidden(attributes.isHidden());
+            tempDos.setSystem(attributes.isSystem());
+        }
+        final var acl = Files.getFileAttributeView(target, AclFileAttributeView.class);
+        final var tempAcl = Files.getFileAttributeView(temp, AclFileAttributeView.class);
+        if (acl != null && tempAcl != null) {
+            final var entries = acl.getAcl();
+            // only an own list is copied: a copy of the inherited entries would turn them into own ones
+            if (!entries.equals(tempAcl.getAcl())) {
+                tempAcl.setAcl(entries);
+            }
+        }
     }
 
     /// Replaces the target by the temporary file. Windows denies it for a moment while another program, such as a
