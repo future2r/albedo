@@ -465,10 +465,13 @@ public final class EditorTabs {
                 Messages.format("mixed.text", document.lineSeparator().name()), Messages.get("mixed.confirm"))) {
             return CompletableFuture.completedFuture(false);
         }
-        return write(tab, file, false);
+        return write(tab, file, false, false);
     }
 
-    private CompletableFuture<Boolean> write(final EditorTab tab, final Path file, final boolean replace) {
+    // replace: write substitutes for what the charset cannot hold; escaped: the language escaped the text already, so
+    // what is left cannot be escaped and only substitutes are offered
+    private CompletableFuture<Boolean> write(final EditorTab tab, final Path file, final boolean replace,
+            final boolean escaped) {
         final var document = tab.document();
         final var editor = tab.editor();
         final var version = editor.version();
@@ -511,12 +514,13 @@ public final class EditorTabs {
                 return CompletableFuture.completedFuture(true);
             }
             if (cause(error) instanceof final UnmappableException unmappable) {
-                final var escaper = document.language().language().flatMap(Language::escaper);
+                final var escaper = escaped ? Optional.<CharacterEscaper>empty()
+                        : document.language().language().flatMap(Language::escaper);
                 return switch (UnmappableDialog.ask(window(), this.themes, tab.name(), unmappable,
                         escaper.map(CharacterEscaper::actionName))) {
-                    case SUBSTITUTE -> write(tab, file, true);
+                    case SUBSTITUTE -> write(tab, file, true, escaped);
                     case ESCAPE -> escape(tab, escaper.orElseThrow(), unmappable.charset())
-                            .thenCompose(escaped -> escaped ? write(tab, file, false)
+                            .thenCompose(done -> done ? write(tab, file, false, true)
                                     : CompletableFuture.completedFuture(false));
                     case CANCEL -> CompletableFuture.completedFuture(false);
                 };

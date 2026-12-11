@@ -1,0 +1,62 @@
+package name.ulbricht.albedo.lang.json;
+
+import java.util.Optional;
+import java.util.Set;
+
+import name.ulbricht.albedo.spi.CharacterEscaper;
+import name.ulbricht.albedo.spi.Formatter;
+import name.ulbricht.albedo.spi.Highlighter;
+import name.ulbricht.albedo.spi.Language;
+import name.ulbricht.albedo.spi.Match;
+import name.ulbricht.albedo.spi.Validator;
+
+/// JSON files with comments (`//` to the end of the line and `/* */`), as many configuration files use them; a
+/// comma before a closing bracket is only a warning.
+public final class JsoncLanguage implements Language {
+
+    /// Created by [java.util.ServiceLoader].
+    public JsoncLanguage() {
+    }
+
+    @Override
+    public String id() {
+        return "jsonc";
+    }
+
+    @Override
+    public String displayName() {
+        return Texts.get("language.jsonc");
+    }
+
+    @Override
+    public Set<String> extensions() {
+        return Set.of("jsonc");
+    }
+
+    /// Rates the first characters: comments followed by an object or an array that starts
+    /// like JSON are likely JSON with comments.
+    @Override
+    public Match detect(final CharSequence head) {
+        return Detection.rate(head, true);
+    }
+
+    @Override
+    public Optional<Highlighter> highlighter() {
+        return Optional.of(new JsonHighlighter());
+    }
+
+    @Override
+    public Optional<Validator> validator() {
+        return Optional.of(new JsonValidator(true));
+    }
+
+    @Override
+    public Optional<Formatter> formatter() {
+        return Optional.of(new JsonFormatter(true));
+    }
+
+    @Override
+    public Optional<CharacterEscaper> escaper() {
+        return Optional.of(new JsonEscapes());
+    }
+}

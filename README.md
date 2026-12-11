@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-Milestone 7 of 12: Properties files. Albedo creates, opens, edits, saves and closes text files; each open
+Milestone 8 of 12: JSON files. Albedo creates, opens, edits, saves and closes text files; each open
 file is a tab that marks unsaved changes and asks before they are lost. The charset of a file comes from its byte
 order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language finds in the file, otherwise it is
 UTF-8 if the bytes are valid UTF-8, otherwise the fallback of the language or the charset of the system. The status
@@ -39,15 +39,25 @@ types, so every language looks alike in both themes.
 A language may also check a text, lay it out, escape characters and bring commands. Its validator runs in the
 background when typing pauses; problems get a wavy line, red for errors and yellow for warnings, and the status bar
 counts them and lists them in its menu. The Code menu formats the document with the options the user chose for its
-language (Format Options…) and lists the commands of the language; both replace the text as one edit that can be
-undone. When a charset cannot hold some characters, the language can write them as escapes instead of substitutes.
+language (Format Options…) and lists the commands of the language; both replace only the lines that change, as one
+edit that can be undone; a change of more than a million characters starts the undo history anew. When a charset
+cannot hold some characters, the language can write them as escapes instead of substitutes.
 
 Properties files are the first language: keys, separators, values, escapes, comments and continued lines are
 coloured; malformed Unicode escapes are errors and duplicate keys warnings. Formatting writes every entry as
 `key = value`, removes white space at the start of lines, indents continued lines evenly and can align the separators
 of a block; what a program reads never changes, which a test checks with `java.util.Properties`. Commands convert
 non-ASCII characters to Unicode escapes and back. New files are UTF-8, files that are not valid UTF-8 are read as
-ISO-8859-1. JSON and XML follow in the next milestones.
+ISO-8859-1.
+
+JSON files (`.json`) and JSON with comments (`.jsonc`) are two languages of one module. Names, strings, escapes,
+numbers, literals, punctuation and comments are coloured; malformed strings, numbers and unknown words are errors, and
+so is the first error of the structure, such as a missing comma, which ends the check. Comments and a comma before a
+closing bracket are errors in JSON; in JSON with comments the comma is only a warning. A name that an object has twice
+is a warning. Formatting writes one member or element per line with the chosen indentation, or everything compact on
+one line; comments and blank lines between members stay. A text with an error is not formatted: the caret goes to the
+error. Characters a charset cannot hold are written as Unicode escapes inside strings. A file without a known
+extension that starts with an object or an array is recognized as JSON. XML follows in the next milestone.
 
 ## Design
 

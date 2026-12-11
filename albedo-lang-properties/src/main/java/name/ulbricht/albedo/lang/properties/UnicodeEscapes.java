@@ -12,9 +12,6 @@ import name.ulbricht.albedo.spi.CharacterEscaper;
 ///
 /// Comments are escaped too, although `Properties.load` reads no escapes there: the characters are kept, and the
 /// command back to characters restores them.
-///
-/// Comments are escaped too, although `Properties.load` reads no escapes there: the characters are kept, and the
-/// command back to characters restores them.
 final class UnicodeEscapes implements CharacterEscaper {
 
     private static final HexFormat HEX = HexFormat.of().withUpperCase();
