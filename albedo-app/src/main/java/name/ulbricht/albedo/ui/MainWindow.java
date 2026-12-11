@@ -74,7 +74,7 @@ public final class MainWindow {
         this.root.getStyleClass().add("main-window");
         this.root.setTop(menuBar());
         this.root.setCenter(workArea());
-        this.root.setBottom(new StatusBar(this.tabs.selectedProperty()));
+        this.root.setBottom(new StatusBar(this.tabs));
     }
 
     /// Returns the root of the window's scene.
@@ -106,7 +106,12 @@ public final class MainWindow {
         final var scene = new Scene(this.root, DEFAULT_WIDTH, DEFAULT_HEIGHT);
         this.themes.install(scene);
         stage.setScene(scene);
-        this.tabs.selectedProperty().subscribe(tab -> stage.setTitle(title(tab)));
+        // the name of the selected document changes when it is saved under another name
+        this.tabs.selectedProperty()
+                .flatMap(EditorTab::nameProperty)
+                .map(name -> Messages.format("app.title.document", name))
+                .orElse(Messages.get("app.title"))
+                .subscribe(stage::setTitle);
         stage.setOnCloseRequest(event -> {
             event.consume();
             exit();
@@ -140,10 +145,6 @@ public final class MainWindow {
             }
         });
         stage.show();
-    }
-
-    private static String title(final EditorTab tab) {
-        return tab == null ? Messages.get("app.title") : Messages.format("app.title.document", tab.name());
     }
 
     /// Closes the window once every document is closed; the user may keep a document with unsaved changes.

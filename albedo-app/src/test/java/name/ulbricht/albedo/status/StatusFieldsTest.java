@@ -1,0 +1,42 @@
+package name.ulbricht.albedo.status;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+import name.ulbricht.albedo.core.text.Encoding;
+import name.ulbricht.albedo.core.text.LineSeparator;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+final class StatusFieldsTest {
+
+    private Locale locale;
+
+    @BeforeEach
+    void english() {
+        this.locale = Locale.getDefault();
+        Locale.setDefault(Locale.ROOT);
+    }
+
+    @AfterEach
+    void restore() {
+        Locale.setDefault(this.locale);
+    }
+
+    @Test
+    void separators() {
+        assertEquals("CRLF", SeparatorField.text(LineSeparator.CRLF, false));
+        assertEquals("Mixed (LF)", SeparatorField.text(LineSeparator.LF, true));
+    }
+
+    @Test
+    void encodings() {
+        assertEquals("UTF-8", EncodingField.text(Encoding.UTF_8));
+        assertEquals("UTF-16LE with BOM", EncodingField.text(new Encoding(StandardCharsets.UTF_16LE, true)));
+        assertEquals("ISO-8859-1", EncodingField.text(new Encoding(StandardCharsets.ISO_8859_1, false)));
+    }
+}

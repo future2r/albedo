@@ -79,8 +79,9 @@
         <jvm.options>--enable-native-access=javafx.graphics</jvm.options>
         <!-- JVM options for the tests, set per module (may be empty); modules with JavaFX add ${jvm.options} -->
         <test.jvm.options/>
-        <!-- Modules for the runtime image: the main module plus the language modules it finds with ServiceLoader -->
-        <jlink.modules>${main.module},name.ulbricht.albedo.lang.properties,name.ulbricht.albedo.lang.json,name.ulbricht.albedo.lang.xml</jlink.modules>
+        <!-- Modules for the runtime image: the main module, the language modules it finds with ServiceLoader, and
+             jdk.charsets, so the image knows every charset of the JDK -->
+        <jlink.modules>${main.module},name.ulbricht.albedo.lang.properties,name.ulbricht.albedo.lang.json,name.ulbricht.albedo.lang.xml,jdk.charsets</jlink.modules>
         <!-- further jlink options; empty if jvm.options is empty -->
         <jlink.options>"--add-options=${jvm.options}"</jlink.options>
         <app.name>Albedo</app.name>

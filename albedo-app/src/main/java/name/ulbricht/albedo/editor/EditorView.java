@@ -24,6 +24,8 @@ public final class EditorView {
         this.area.setLineEnding(LineEnding.LF);
         this.area.setLineNumbersEnabled(true);
         this.area.setHighlightCurrentParagraph(true);
+        // without a caret position an empty editor shows no caret and ignores typing
+        this.area.select(TextPos.ZERO);
         this.area.getModel().addListener(change -> {
             if (change.isEdit()) {
                 this.version++;
@@ -49,6 +51,19 @@ public final class EditorView {
         saved(this.version);
     }
 
+    /// Shows the text as it was saved, when saving changed it, and keeps the caret in its line. The text counts
+    /// as saved; the undo history starts anew.
+    ///
+    /// @param text the saved text with `\n` as line separator
+    public void showSaved(final String text) {
+        final var caret = this.area.getCaretPosition();
+        load(text);
+        if (caret != null && caret.index() < this.area.getParagraphCount()) {
+            final var line = caret.index();
+            this.area.select(TextPos.ofLeading(line, Math.min(caret.offset(), this.area.getPlainText(line).length())));
+        }
+    }
+
     /// Returns the text.
     ///
     /// @return the text with `\n` as line separator
@@ -61,6 +76,13 @@ public final class EditorView {
     /// @return the number of edits
     public long version() {
         return this.version;
+    }
+
+    /// Marks the text as modified although the text itself did not change, for example after a new line
+    /// separator was chosen.
+    public void markModified() {
+        this.version++;
+        this.modified.set(true);
     }
 
     /// Records that the text was saved as it was at the given number of edits.

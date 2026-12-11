@@ -1,11 +1,12 @@
 package name.ulbricht.albedo.core.document;
 
-import java.nio.charset.Charset;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.Objects;
 import java.util.Optional;
 
+import name.ulbricht.albedo.core.io.TextFile;
+import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 
 /// A text document: a file, or a new file that exists only in memory until it is saved.
@@ -16,38 +17,42 @@ public final class Document {
 
     private Path path;
     private int untitled;
-    private final Charset charset;
-    private final LineSeparator lineSeparator;
+    private Encoding encoding;
+    private LineSeparator lineSeparator;
+    private boolean mixedSeparators;
+    private boolean replacedBytes;
 
-    private Document(final Path path, final int untitled, final Charset charset,
-            final LineSeparator lineSeparator) {
+    private Document(final Path path, final int untitled, final Encoding encoding,
+            final LineSeparator lineSeparator, final boolean mixedSeparators, final boolean replacedBytes) {
         this.path = path;
         this.untitled = untitled;
-        this.charset = Objects.requireNonNull(charset, "charset");
+        this.encoding = Objects.requireNonNull(encoding, "encoding");
         this.lineSeparator = Objects.requireNonNull(lineSeparator, "lineSeparator");
+        this.mixedSeparators = mixedSeparators;
+        this.replacedBytes = replacedBytes;
     }
 
-    /// Creates the document of a file.
+    /// Creates the document of a file that was read.
     ///
     /// @param path the file
-    /// @param charset the charset of the file
-    /// @param lineSeparator the line separator of the file
+    /// @param content what was read from the file
     /// @return the document
-    public static Document of(final Path path, final Charset charset, final LineSeparator lineSeparator) {
-        return new Document(path.toAbsolutePath().normalize(), 0, charset, lineSeparator);
+    public static Document of(final Path path, final TextFile content) {
+        return new Document(path.toAbsolutePath().normalize(), 0, content.encoding(), content.lineSeparator(),
+                content.mixedSeparators(), content.replacedBytes());
     }
 
     /// Creates a new document without a file, identified by a number.
     ///
     /// @param number the number in the name, at least 1
-    /// @param charset the charset to save it with
+    /// @param encoding the encoding to save it with
     /// @param lineSeparator the line separator to save it with
     /// @return the document
-    public static Document untitled(final int number, final Charset charset, final LineSeparator lineSeparator) {
+    public static Document untitled(final int number, final Encoding encoding, final LineSeparator lineSeparator) {
         if (number < 1) {
             throw new IllegalArgumentException("number < 1: " + number);
         }
-        return new Document(null, number, charset, lineSeparator);
+        return new Document(null, number, encoding, lineSeparator, false, false);
     }
 
     /// Returns the lowest number that none of the given documents without a file uses.
@@ -63,7 +68,7 @@ public final class Document {
     }
 
     private static boolean number(final Collection<Document> documents, final int number) {
-        return documents.stream().anyMatch(document -> document.path == null && document.untitled == number);
+        return documents.stream().anyMatch(document -> document.untitled == number);
     }
 
     /// Returns the file of the document.
@@ -80,11 +85,18 @@ public final class Document {
         return this.untitled;
     }
 
-    /// Returns the charset the document is saved with.
+    /// Returns the encoding the document is saved with.
     ///
-    /// @return the charset
-    public Charset charset() {
-        return this.charset;
+    /// @return the encoding
+    public Encoding encoding() {
+        return this.encoding;
+    }
+
+    /// Changes the encoding the document is saved with.
+    ///
+    /// @param newEncoding the encoding
+    public void encoding(final Encoding newEncoding) {
+        this.encoding = Objects.requireNonNull(newEncoding, "encoding");
     }
 
     /// Returns the line separator the document is saved with.
@@ -94,12 +106,48 @@ public final class Document {
         return this.lineSeparator;
     }
 
-    /// Records that the document was saved to a file, possibly a new one.
+    /// Changes the line separator the document is saved with; the separators are no longer mixed.
+    ///
+    /// @param newSeparator the line separator
+    public void lineSeparator(final LineSeparator newSeparator) {
+        this.lineSeparator = Objects.requireNonNull(newSeparator, "lineSeparator");
+        this.mixedSeparators = false;
+    }
+
+    /// Tells whether the file has more than one kind of line separator; saving writes only [#lineSeparator()].
+    ///
+    /// @return `true` if the separators of the file are mixed
+    public boolean mixedSeparators() {
+        return this.mixedSeparators;
+    }
+
+    /// Tells whether bytes of the file were invalid in its charset and were read as U+FFFD; saving writes U+FFFD
+    /// instead of the original bytes.
+    ///
+    /// @return `true` if bytes were replaced when the file was read
+    public boolean replacedBytes() {
+        return this.replacedBytes;
+    }
+
+    /// Records that the document was saved to a file, possibly a new one: its separators are no longer mixed, and
+    /// the file holds no replaced bytes.
     ///
     /// @param file the file
     public void savedAs(final Path file) {
         this.path = file.toAbsolutePath().normalize();
         this.untitled = 0;
+        this.mixedSeparators = false;
+        this.replacedBytes = false;
+    }
+
+    /// Records what was read when the file was read again.
+    ///
+    /// @param content what was read
+    public void reloaded(final TextFile content) {
+        this.encoding = content.encoding();
+        this.lineSeparator = content.lineSeparator();
+        this.mixedSeparators = content.mixedSeparators();
+        this.replacedBytes = content.replacedBytes();
     }
 
     /// Tells whether this document is stored in the given file.

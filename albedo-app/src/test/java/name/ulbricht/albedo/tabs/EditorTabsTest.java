@@ -19,6 +19,7 @@ import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
+import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.theme.Theme;
@@ -28,6 +29,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+
+import jfx.incubator.scene.control.richtext.TextPos;
 
 final class EditorTabsTest {
 
@@ -67,6 +70,12 @@ final class EditorTabsTest {
     }
 
     @Test
+    void aNewFileHasACaretToTypeAt() throws Exception {
+        // without a caret position the editor shows no caret and ignores what is typed
+        assertEquals(TextPos.ZERO, onFx(() -> this.tabs.newFile().editor().area().getCaretPosition()));
+    }
+
+    @Test
     void editsMarkTheTabUntilItIsSaved() throws Exception {
         final var file = Files.writeString(this.directory.resolve("notes.txt"), "one\r\ntwo\r\n");
         final var tab = open(file);
@@ -79,6 +88,49 @@ final class EditorTabsTest {
         assertTrue(save(tab));
         assertEquals("notes.txt", onFx(() -> tab.tab().getText()));
         assertEquals("one\r\ntwo\r\nthree", Files.readString(file), "the line separator of the file is kept");
+    }
+
+    @Test
+    void aNewSeparatorAndByteOrderMarkAreSaved() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("mixed.txt"), "a\nb\r\nc\r\n");
+        final var tab = open(file);
+        assertEquals(LineSeparator.CRLF, onFx(() -> tab.lineSeparatorProperty().get()));
+        assertTrue(onFx(() -> tab.mixedSeparatorsProperty().get()));
+
+        onFx(() -> {
+            this.tabs.changeLineSeparator(tab, LineSeparator.LF);
+            this.tabs.changeByteOrderMark(tab, true);
+            return null;
+        });
+        assertFalse(onFx(() -> tab.mixedSeparatorsProperty().get()));
+        assertEquals(new Encoding(StandardCharsets.UTF_8, true), onFx(() -> tab.encodingProperty().get()));
+        assertEquals("mixed.txt ●", onFx(() -> tab.tab().getText()));
+        assertTrue(save(tab));
+        assertEquals("\uFEFFa\nb\nc\n", Files.readString(file));
+    }
+
+    @Test
+    void theNameFollowsTheFileOfTheDocument() throws Exception {
+        final var names = onFx(() -> {
+            final var tab = this.tabs.newFile();
+            final var before = tab.nameProperty().get();
+            tab.document().savedAs(this.directory.resolve("saved.txt"));
+            tab.update();
+            return List.of(before, tab.nameProperty().get());
+        });
+        assertEquals(List.of("Untitled-1", "saved.txt"), names);
+    }
+
+    @Test
+    void theEditorShowsTheSubstitutesThatWereSaved() throws Exception {
+        final var state = onFx(() -> {
+            final var editor = this.tabs.newFile().editor();
+            editor.load("a\u20AC\nb\u20ACc");
+            editor.area().select(TextPos.ofLeading(1, 2));
+            editor.showSaved("a?\nb?c");
+            return List.of(editor.text(), editor.area().getCaretPosition(), editor.isModified());
+        });
+        assertEquals(List.of("a?\nb?c", TextPos.ofLeading(1, 2), false), state);
     }
 
     @Test

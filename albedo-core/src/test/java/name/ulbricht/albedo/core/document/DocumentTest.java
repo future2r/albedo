@@ -4,11 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
+import name.ulbricht.albedo.core.io.TextFile;
+import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 
 import org.junit.jupiter.api.Test;
@@ -38,10 +39,10 @@ final class DocumentTest {
     }
 
     private static Document untitled(final int number) {
-        return Document.untitled(number, StandardCharsets.UTF_8, LineSeparator.LF);
+        return Document.untitled(number, Encoding.UTF_8, LineSeparator.LF);
     }
 
     private static Document file(final String name) {
-        return Document.of(Path.of(name), StandardCharsets.UTF_8, LineSeparator.LF);
+        return Document.of(Path.of(name), new TextFile("", Encoding.UTF_8, LineSeparator.LF));
     }
 }

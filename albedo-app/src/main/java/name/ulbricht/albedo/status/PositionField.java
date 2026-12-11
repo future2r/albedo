@@ -40,9 +40,10 @@ final class PositionField extends Label {
             return "";
         }
         final var caret = selection.getCaret();
-        final var position = Messages.format("status.position", caret.index() + 1, caret.offset() + 1);
+        final var position = Messages.format("status.position", String.valueOf(caret.index() + 1),
+                String.valueOf(caret.offset() + 1));
         final var count = selected(area, selection.getMin(), selection.getMax());
-        return count == 0 ? position : position + " " + Messages.format("status.selected", count);
+        return count == 0 ? position : position + " " + Messages.format("status.selected", String.valueOf(count));
     }
 
     /// Counts the characters between two positions; each line separator counts as one.
