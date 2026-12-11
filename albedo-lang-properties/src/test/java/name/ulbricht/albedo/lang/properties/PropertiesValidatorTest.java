@@ -38,6 +38,14 @@ final class PropertiesValidatorTest {
     }
 
     @Test
+    void onlyAsciiDigitsAreHexadecimal() {
+        assertEquals(List.of(new Diagnostic(4, 2, Severity.ERROR, "Malformed \\uXXXX escape")),
+                new PropertiesValidator().validate("key=\\u\u0660\u0660\u0664\u0661"), "Arabic-Indic digits");
+        assertEquals(List.of(new Diagnostic(4, 2, Severity.ERROR, "Malformed \\uXXXX escape")),
+                new PropertiesValidator().validate("key=\\u\uff10\uff10\uff14\uff11"), "fullwidth digits");
+    }
+
+    @Test
     void validTextHasNoProblems() {
         assertEquals(List.of(), new PropertiesValidator().validate("a = 1\nb = 2 \\\\\nc = \\u0041\n"));
     }

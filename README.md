@@ -94,10 +94,12 @@ Albedo loads its languages at start from the folder `plugins` next to its launch
 and XML come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
 together, which provides `name.ulbricht.albedo.spi.Language` as a service; it needs no rebuild of Albedo, only a
 restart. Each plugin gets a module layer of its own, so a broken one harms no other. A plugin may use the SPI and
-the modules of the runtime image, among them `java.xml` (the file `runtime/release` lists them all); it cannot use
-another plugin. A plugin is not loaded if it is not a module, if a module it needs is missing, if it brings no
-language, or if another plugin has a module of the same name or a language of the same identifier; then both are
-left out. The status bar says how many plugins were not loaded, and Help > About lists them with the reason, next to
+the modules the application loads itself, among them `java.xml`; it cannot use another plugin or bring a module of
+the JDK. A plugin is not loaded if it is not a module, if a module it needs is missing, if it brings no language, if
+a language has an identifier other than lower case letters, digits and hyphens or an extension that is not in lower
+case, or if another plugin has a module of the same name or a language of the same identifier; then both are left
+out. A language that fails while the user works (detecting a language, colouring a line) counts as giving no result
+there, and the error goes to the standard error stream. The status bar says how many plugins were not loaded, and Help > About lists them with the reason, next to
 every language and the plugin it comes from. Help > Open Plugin Folder shows the folder.
 
 ## Requirements

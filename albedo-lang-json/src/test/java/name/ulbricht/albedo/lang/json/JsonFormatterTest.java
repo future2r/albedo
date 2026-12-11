@@ -30,6 +30,13 @@ final class JsonFormatterTest {
     }
 
     @Test
+    void aValueOtherThanAnObjectOrArrayMayStandAtTheTop() throws FormatException {
+        assertEquals("\"x\"", this.json.format(" \"x\" ", FormatSettings.defaults()));
+        assertEquals("1\n", this.json.format("1\n", FormatSettings.defaults()));
+        assertEquals("null", this.json.format("null", FormatSettings.defaults()));
+    }
+
+    @Test
     void compactIsOneLineWithoutSpaces() throws FormatException {
         assertEquals("{\"a\":[1,2],\"b\":{\"c\":null}}", this.json.format(
                 "{\n  \"a\": [1, 2],\n  \"b\": {\"c\": null}\n}",

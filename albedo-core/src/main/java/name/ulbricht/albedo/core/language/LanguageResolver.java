@@ -71,7 +71,7 @@ public final class LanguageResolver {
         var bestMatch = Match.POSSIBLE;
         var tie = false;
         for (final var language : this.registry.languages()) {
-            final var match = language.detect(head);
+            final var match = PluginCalls.call(language, "detect", () -> language.detect(head), Match.NONE);
             if (match.compareTo(bestMatch) > 0) {
                 best = language;
                 bestMatch = match;

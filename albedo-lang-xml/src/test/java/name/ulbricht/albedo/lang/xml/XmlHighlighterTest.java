@@ -53,6 +53,47 @@ final class XmlHighlighterTest {
                 pieces("]> <note", start.next()));
     }
 
+    @Test
+    void aQuoteInAnInstructionDoesNotHideItsEnd() {
+        final var line = this.highlighter.highlight("<?note it's a draft?>", XmlHighlighter.Start.TEXT);
+        assertEquals(XmlHighlighter.Start.TEXT, line.next());
+        assertEquals(List.of("<? PUNCTUATION", "note KEYWORD", "it ATTRIBUTE", "'s a draft STRING", "?> PUNCTUATION"),
+                pieces("<?note it's a draft?>", XmlHighlighter.Start.TEXT));
+        assertEquals(List.of("< PUNCTUATION", "root NAME", "attr ATTRIBUTE", "= OPERATOR", "\"x\" STRING",
+                "/> PUNCTUATION"), pieces("<root attr=\"x\"/>", line.next()));
+    }
+
+    @Test
+    void theMarkOfAParameterEntityIsNoError() {
+        final var subset = this.highlighter.highlight("<!DOCTYPE a [", XmlHighlighter.Start.TEXT).next();
+        assertEquals(List.of("<!ENTITY KEYWORD", "% PUNCTUATION", "common NAME", "SYSTEM KEYWORD",
+                "\"c.ent\" STRING", "> PUNCTUATION", "%common; ESCAPE"),
+                pieces("<!ENTITY % common SYSTEM \"c.ent\"> %common;", subset));
+    }
+
+    @Test
+    void aCommentEndsOnlyAfterItsStart() {
+        final var comment = this.highlighter.highlight("<!--> still comment", XmlHighlighter.Start.TEXT);
+        assertEquals(List.of("<!--> still comment COMMENT"), pieces("<!--> still comment", XmlHighlighter.Start.TEXT));
+        assertEquals(new XmlHighlighter.Start(XmlHighlighter.Mode.COMMENT, ' ', XmlHighlighter.Mode.CONTENT),
+                comment.next());
+        assertEquals(List.of("--> COMMENT"), pieces("-->", comment.next()));
+        assertEquals(XmlHighlighter.Mode.COMMENT,
+                ((XmlHighlighter.Start) this.highlighter.highlight("<!--->", XmlHighlighter.Start.TEXT).next()).mode());
+        final var subset = this.highlighter.highlight("<!DOCTYPE a [", XmlHighlighter.Start.TEXT).next();
+        assertEquals(new XmlHighlighter.Start(XmlHighlighter.Mode.COMMENT, ' ', XmlHighlighter.Mode.SUBSET),
+                this.highlighter.highlight("<!-->", subset).next());
+    }
+
+    @Test
+    void aLiteralInTheDocumentTypeGoesOnInTheNextLine() {
+        final var subset = this.highlighter.highlight("<!DOCTYPE a [", XmlHighlighter.Start.TEXT).next();
+        final var literal = this.highlighter.highlight("<!ENTITY e \"one", subset).next();
+        assertEquals(new XmlHighlighter.Start(XmlHighlighter.Mode.VALUE, '"', XmlHighlighter.Mode.SUBSET), literal);
+        assertEquals(List.of("two > ] x\" STRING", "> PUNCTUATION"), pieces("two > ] x\">", literal));
+        assertEquals(subset, this.highlighter.highlight("two > ] x\">", literal).next());
+    }
+
     private List<String> pieces(final String line, final Highlighter.State state) {
         return this.highlighter.highlight(line, state).tokens().stream()
                 .map(token -> line.substring(token.start(), token.end()) + " " + token.type())

@@ -1,5 +1,6 @@
 package name.ulbricht.albedo.core.edit;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.regex.Matcher;
@@ -41,6 +42,24 @@ public final class Search {
             }
         }
         return Optional.empty();
+    }
+
+    /// Finds every match in the text, in its order; matches of no characters are left out.
+    ///
+    /// @param lines the lines of the text
+    /// @param pattern what to look for
+    /// @return the matches
+    public static List<Match> all(final List<String> lines, final Pattern pattern) {
+        final var matches = new ArrayList<Match>();
+        for (var index = 0; index < lines.size(); index++) {
+            final var matcher = pattern.matcher(lines.get(index));
+            while (matcher.find()) {
+                if (matcher.end() > matcher.start()) {
+                    matches.add(new Match(index, matcher.start(), matcher.end()));
+                }
+            }
+        }
+        return List.copyOf(matches);
     }
 
     /// Counts the matches in the text and tells the place of one of them.

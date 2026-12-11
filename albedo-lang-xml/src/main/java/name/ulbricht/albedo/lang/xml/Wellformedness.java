@@ -2,20 +2,28 @@ package name.ulbricht.albedo.lang.xml;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 
 import javax.xml.XMLConstants;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.parsers.SAXParserFactory;
 
+import org.xml.sax.Attributes;
 import org.xml.sax.InputSource;
+import org.xml.sax.Locator;
 import org.xml.sax.SAXException;
 import org.xml.sax.SAXParseException;
-import org.xml.sax.helpers.DefaultHandler;
+import org.xml.sax.ext.DefaultHandler2;
 
 /// Checks with the XML parser of the JDK whether a text is well-formed. Nothing is loaded from outside: neither an
-/// external document type nor external entities, and the limits of secure processing apply.
+/// external document type nor external entities, and the limits of secure processing apply, except the one on the
+/// depth of elements, which a deep but harmless document would break.
 final class Wellformedness {
+
+    // the system identifier of the text, which tells its positions from those in the replacement text of an entity
+    private static final String TEXT = "albedo:text";
 
     private Wellformedness() {
     }
@@ -32,6 +40,7 @@ final class Wellformedness {
     /// @param text the text; lines are separated by `\n`
     /// @return the first error, empty if the text is well-formed
     static Optional<Error> check(final String text) {
+        final var tracker = new Tracker();
         try {
             final var factory = SAXParserFactory.newInstance();
             factory.setNamespaceAware(true);
@@ -39,19 +48,20 @@ final class Wellformedness {
             factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
             factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
             factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            final var reader = factory.newSAXParser().getXMLReader();
+            final var parser = factory.newSAXParser();
+            // no limit; the limits on the expansion of entities stay
+            parser.setProperty("jdk.xml.maxElementDepth", "0");
+            final var reader = parser.getXMLReader();
             reader.setEntityResolver((_, _) -> new InputSource(new StringReader("")));
-            reader.setErrorHandler(new DefaultHandler() {
-                @Override
-                public void error(final SAXParseException exception) {
-                    // errors of validity: this is no validating parser
-                }
-            });
-            reader.parse(new InputSource(new StringReader(text)));
+            reader.setContentHandler(tracker);
+            reader.setProperty("http://xml.org/sax/properties/lexical-handler", tracker);
+            reader.setErrorHandler(tracker);
+            final var source = new InputSource(new StringReader(text));
+            source.setSystemId(TEXT);
+            reader.parse(source);
             return Optional.empty();
         } catch (final SAXParseException problem) {
-            return Optional.of(new Error(offset(text, problem.getLineNumber(), problem.getColumnNumber()),
-                    String.valueOf(problem.getMessage())));
+            return Optional.of(new Error(tracker.offset(text, problem), String.valueOf(problem.getMessage())));
         } catch (final SAXException | ParserConfigurationException | IOException problem) {
             return Optional.of(new Error(0, String.valueOf(problem.getMessage())));
         }
@@ -70,5 +80,142 @@ final class Wellformedness {
         final var end = text.indexOf('\n', start);
         final var length = (end < 0 ? text.length() : end) - start;
         return start + Math.clamp(column - 2L, 0, Math.max(length - 1, 0));
+    }
+
+    /// Follows the parser through the text, so that an error in the replacement text of an entity, whose line and
+    /// column the parser counts in that replacement text, is placed at the reference in the text.
+    private static final class Tracker extends DefaultHandler2 {
+
+        private Locator locator;
+        private int line = 1;
+        private int column = 1;
+        private final List<String> entered = new ArrayList<>();
+        private int depth;
+
+        @Override
+        public void setDocumentLocator(final Locator locator) {
+            this.locator = locator;
+        }
+
+        @Override
+        public void error(final SAXParseException exception) {
+            // errors of validity: this is no validating parser
+        }
+
+        @Override
+        public void startElement(final String uri, final String localName, final String qName,
+                final Attributes attributes) {
+            seen();
+        }
+
+        @Override
+        public void endElement(final String uri, final String localName, final String qName) {
+            seen();
+        }
+
+        @Override
+        public void characters(final char[] ch, final int start, final int length) {
+            seen();
+        }
+
+        @Override
+        public void ignorableWhitespace(final char[] ch, final int start, final int length) {
+            seen();
+        }
+
+        @Override
+        public void processingInstruction(final String target, final String data) {
+            seen();
+        }
+
+        @Override
+        public void comment(final char[] ch, final int start, final int length) {
+            seen();
+        }
+
+        @Override
+        public void startCDATA() {
+            seen();
+        }
+
+        @Override
+        public void endCDATA() {
+            seen();
+        }
+
+        @Override
+        public void startDTD(final String name, final String publicId, final String systemId) {
+            seen();
+        }
+
+        @Override
+        public void endDTD() {
+            seen();
+        }
+
+        @Override
+        public void startEntity(final String name) {
+            if (name.startsWith("[")) {
+                // the external subset, which is never loaded
+                return;
+            }
+            if (this.depth == 0) {
+                this.entered.add(name);
+            }
+            this.depth++;
+        }
+
+        @Override
+        public void endEntity(final String name) {
+            if (!name.startsWith("[") && this.depth > 0) {
+                this.depth--;
+            }
+        }
+
+        // the parser is at a place in the text itself, not in the replacement text of an entity
+        private void seen() {
+            if (this.locator != null && TEXT.equals(this.locator.getSystemId())) {
+                this.line = this.locator.getLineNumber();
+                this.column = this.locator.getColumnNumber();
+                this.entered.clear();
+            }
+        }
+
+        // where an error goes in the text: where the parser stopped, or at the reference to the entity it stopped in
+        int offset(final String text, final SAXParseException problem) {
+            if (TEXT.equals(problem.getSystemId())) {
+                return Wellformedness.offset(text, problem.getLineNumber(), problem.getColumnNumber());
+            }
+            // the references the parser entered since the last place it reported in the text follow that place
+            var from = Wellformedness.offset(text, this.line, this.column);
+            var found = from;
+            for (final var name : this.entered) {
+                found = text.indexOf(name.startsWith("%") ? name + ";" : "&" + name + ";", from);
+                if (found < 0) {
+                    return from;
+                }
+                from = found + 1;
+            }
+            if (this.depth > 0) {
+                return found;
+            }
+            // an entity in an attribute value, which the parser does not report: the next reference to an entity
+            for (var i = text.indexOf('&', from); i >= 0; i = text.indexOf('&', i + 1)) {
+                if (i + 1 < text.length() && text.charAt(i + 1) != '#' && Names.referenceLength(text, i) > 0
+                        && !predefined(text, i)) {
+                    return i;
+                }
+            }
+            return from;
+        }
+
+        private static boolean predefined(final String text, final int index) {
+            for (final var name : new String[] {"&amp;", "&lt;", "&gt;", "&quot;", "&apos;"}) {
+                if (text.startsWith(name, index)) {
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 }

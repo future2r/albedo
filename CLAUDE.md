@@ -39,7 +39,8 @@ commands: `README.md`.
   `FormatNeutralityTest` check this; tests of core and application use `TestLanguage`, never a real language module.
 - Language modules are plugins, never part of the runtime image: a new one goes into the parent's `<modules>` and
   `dependencyManagement`, and into the dependencies of `albedo-dist` with scope `provided`, which copies it into the
-  plugin folder. A module of the JDK a plugin needs goes into `jlink.modules`.
+  plugin folder. A plugin can use only the modules the application loads itself (its boot layer); adding a module
+  of the JDK to `jlink.modules` does not make it available to plugins.
 - New methods of `Language` are `default` methods, so existing language modules keep working.
 - User interface texts: `messages.properties` (English) and `messages_de.properties` with the same keys; a language
   module brings its own texts.

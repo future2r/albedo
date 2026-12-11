@@ -59,6 +59,12 @@ final class LanguageResolverTest {
     }
 
     @Test
+    void aLanguageWhoseDetectionFailsRatesNothing() {
+        final var resolver = new LanguageResolver(new LanguageRegistry(List.of(new Failing(), this.beta)));
+        assertEquals(Optional.of(this.beta), resolver.byContent("!beta"));
+    }
+
+    @Test
     void onlyTheStartOfTheTextIsRated() {
         final var text = "x".repeat(LanguageResolver.HEAD) + "\n!beta";
         assertTrue(this.resolver.byContent(text).isEmpty());
@@ -118,6 +124,30 @@ final class LanguageResolverTest {
         @Override
         public Set<String> extensions() {
             return Set.of();
+        }
+    }
+
+    /// A language whose detection fails.
+    private record Failing() implements Language {
+
+        @Override
+        public String id() {
+            return "failing";
+        }
+
+        @Override
+        public String displayName() {
+            return "Failing";
+        }
+
+        @Override
+        public Set<String> extensions() {
+            return Set.of();
+        }
+
+        @Override
+        public Match detect(final CharSequence head) {
+            throw new IllegalStateException("broken detection (expected by the test)");
         }
     }
 

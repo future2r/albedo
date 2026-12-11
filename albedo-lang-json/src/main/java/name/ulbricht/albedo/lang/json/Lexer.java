@@ -177,12 +177,14 @@ final class Lexer implements Iterator<Lexeme> {
                 this.index++;
                 return new Lexeme(Lexeme.Kind.STRING, start, this.index);
             }
-            if (c == '\n' || c == '\r') {
+            if (lineBreak(c)) {
                 break;
             }
             if (c == '\\') {
                 final var length = Strings.escapeLength(this.text, this.index);
-                final var step = length < 0 ? Math.min(2, this.text.length() - this.index) : length;
+                // a malformed escape takes the character after the backslash along, unless it ends the line
+                final var step = length >= 0 ? length
+                        : this.index + 1 < this.text.length() && !lineBreak(this.text.charAt(this.index + 1)) ? 2 : 1;
                 if (length < 0) {
                     problem(Problem.error(this.index, step, "error.escape"));
                 }
@@ -196,6 +198,10 @@ final class Lexer implements Iterator<Lexeme> {
         }
         problem(Problem.error(start, this.index - start, "error.string"));
         return new Lexeme(Lexeme.Kind.STRING, start, this.index);
+    }
+
+    private static boolean lineBreak(final char c) {
+        return c == '\n' || c == '\r';
     }
 
     private Lexeme number() {

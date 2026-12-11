@@ -1,5 +1,7 @@
 package name.ulbricht.albedo.tabs;
 
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
@@ -8,6 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.css.PseudoClass;
 import javafx.geometry.Pos;
@@ -21,6 +24,7 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
+import javafx.util.Duration;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.edit.Search;
@@ -41,6 +45,10 @@ final class FindBar {
 
     private static final Executor FX = Platform::runLater;
     private static final PseudoClass INVALID = PseudoClass.getPseudoClass("invalid");
+    // the order of matches in the text
+    private static final Comparator<Match> ORDER = Comparator.comparingInt(Match::line).thenComparingInt(Match::start);
+    // how long typing pauses before the matches are found again
+    private static final Duration REFRESH_DELAY = Duration.millis(150);
 
     private final EditorView editor;
     private final TaskService tasks;
@@ -56,6 +64,8 @@ final class FindBar {
     private final Runnable close;
     // counts the searches: only the latest one shows its result
     private long searches;
+    // whether the bar is shown, so the matches follow the edits
+    private boolean shown;
 
     /// Creates the bar of an editor.
     ///
@@ -107,6 +117,9 @@ final class FindBar {
                 event.consume();
             }
         });
+        final var pause = new PauseTransition(REFRESH_DELAY);
+        pause.setOnFinished(_ -> refresh());
+        this.editor.addEditListener(pause::playFromStart);
     }
 
     /// Returns the bar.
@@ -121,6 +134,7 @@ final class FindBar {
     ///
     /// @param withReplace `true` to show the row of the replacement too
     void open(final boolean withReplace) {
+        this.shown = true;
         this.replaceRow.setVisible(withReplace);
         this.replaceRow.setManaged(withReplace);
         final var selection = this.editor.area().getSelection();
@@ -138,8 +152,25 @@ final class FindBar {
 
     /// Stops showing the matches.
     void closed() {
+        this.shown = false;
         this.searches++;
-        this.editor.search(Optional.empty());
+        this.editor.showMatches(List.of());
+    }
+
+    /// Finds the matches again after an edit, in the background, and shows them; the selection and the count stay.
+    private void refresh() {
+        final var pattern = query().pattern();
+        if (!this.shown || pattern.isEmpty()) {
+            return;
+        }
+        final var call = ++this.searches;
+        final var lines = this.editor.lines();
+        final var version = this.editor.version();
+        this.tasks.submit(() -> Search.all(lines, pattern.get())).thenAcceptAsync(all -> {
+            if (call == this.searches && version == this.editor.version()) {
+                this.editor.showMatches(all);
+            }
+        }, FX);
     }
 
     /// Selects the next or the previous match.
@@ -250,20 +281,24 @@ final class FindBar {
         final var query = query();
         final var pattern = query.pattern();
         this.find.pseudoClassStateChanged(INVALID, query.isInvalid());
-        this.editor.search(pattern);
         if (pattern.isEmpty()) {
+            this.editor.showMatches(List.of());
             this.count.setText(query.isInvalid() ? Messages.get("find.invalid") : "");
             return CompletableFuture.completedFuture(null);
         }
         final var lines = this.editor.lines();
         final var version = this.editor.version();
+        // the pattern of the user may take long: it runs only in the background, also for the backgrounds
         return this.tasks.submit(() -> {
             final var match = Search.find(lines, pattern.get(), from.index(), from.offset(), forward);
-            return new Result(match, Search.count(lines, pattern.get(), match));
+            final var all = Search.all(lines, pattern.get());
+            final var position = match.map(found -> Collections.binarySearch(all, found, ORDER) + 1).orElse(0);
+            return new Result(match, all, new Count(all.size(), Math.max(position, 0)));
         }).thenAcceptAsync(result -> {
             if (call != this.searches || version != this.editor.version()) {
                 return;
             }
+            this.editor.showMatches(result.all());
             result.match().ifPresent(match -> this.editor.select(match.line(), match.start(), match.end()));
             this.count.setText(result.count().total() == 0 ? Messages.get("find.none")
                     : Messages.format("find.count", String.valueOf(result.count().position()),
@@ -293,7 +328,7 @@ final class FindBar {
         return button;
     }
 
-    /// A match and the count of all matches.
-    private record Result(Optional<Match> match, Count count) {
+    /// A match, all matches and their count.
+    private record Result(Optional<Match> match, List<Match> all, Count count) {
     }
 }

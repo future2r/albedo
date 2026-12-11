@@ -37,6 +37,9 @@ final class PropertiesHighlighterTest {
         assertEquals(List.of(new Token(0, 1, TokenType.NAME), new Token(1, 2, TokenType.ESCAPE),
                 new Token(3, 1, TokenType.NAME), new Token(4, 1, TokenType.OPERATOR),
                 new Token(5, 6, TokenType.ESCAPE), new Token(11, 3, TokenType.ERROR)), tokens("a\\ b=\\u00e4\\u1"));
+        assertEquals(List.of(new Token(0, 3, TokenType.NAME), new Token(3, 1, TokenType.OPERATOR),
+                new Token(4, 2, TokenType.ERROR), new Token(6, 4, TokenType.STRING)),
+                tokens("key=\\u\u0660\u0660\u0664\u0661"), "only ASCII digits are hexadecimal");
     }
 
     @Test

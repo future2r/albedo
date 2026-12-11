@@ -112,8 +112,8 @@ final class Parser {
             if (lexeme.kind() == Lexeme.Kind.BLOCK_COMMENT) {
                 this.lastComment = lexeme.start();
             }
-            if (!this.comments && this.problems.size() < Lexer.MAX_PROBLEMS) {
-                this.problems.add(Problem.error(lexeme.start(), lexeme.end() - lexeme.start(), "error.comment"));
+            if (!this.comments) {
+                note(Problem.error(lexeme.start(), lexeme.end() - lexeme.start(), "error.comment"));
             }
         }
     }
@@ -149,7 +149,7 @@ final class Parser {
             }
             final var key = Strings.decode(name.text(this.text));
             if (!names.add(key)) {
-                this.problems.add(Problem.warning(name.start(), name.end() - name.start(), "warning.duplicate",
+                note(Problem.warning(name.start(), name.end() - name.start(), "warning.duplicate",
                         name.text(this.text)));
             }
             advance();
@@ -189,7 +189,7 @@ final class Parser {
         advance();
         if (at(close)) {
             // a comma before the closing bracket: JSON forbids it, JSON with comments only warns
-            this.problems.add(this.comments
+            note(this.comments
                     ? Problem.warning(lexeme.start(), 1, "warning.trailingComma", "")
                     : Problem.error(lexeme.start(), 1, "error.trailingComma"));
             advance();
@@ -208,6 +208,13 @@ final class Parser {
             return this.current;
         }
         throw error(this.last, key);
+    }
+
+    // notes a problem that does not end the check, up to as many as the lexer notes
+    private void note(final Problem problem) {
+        if (this.problems.size() < Lexer.MAX_PROBLEMS) {
+            this.problems.add(problem);
+        }
     }
 
     private Stop error(final Lexeme lexeme, final String key) {

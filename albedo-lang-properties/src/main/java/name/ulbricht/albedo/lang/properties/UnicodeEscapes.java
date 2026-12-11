@@ -70,17 +70,27 @@ final class UnicodeEscapes implements CharacterEscaper {
         return Integer.parseInt(text, index + 2, index + 6, 16);
     }
 
+    /// Escapes the characters a predicate selects. A backslash that escapes such a character is dropped:
+    /// `Properties.load` reads `\é` as `é`, but `\\u00E9` as a backslash followed by `u00E9`.
     private static String escape(final String text, final IntPredicate escaped) {
         final var result = new StringBuilder(text.length());
-        text.codePoints().forEach(codePoint -> {
+        var backslashes = 0;
+        var index = 0;
+        while (index < text.length()) {
+            final var codePoint = text.codePointAt(index);
             if (escaped.test(codePoint)) {
+                if (backslashes % 2 == 1) {
+                    result.setLength(result.length() - 1);
+                }
                 for (final var unit : Character.toChars(codePoint)) {
                     result.append("\\u").append(HEX.toHexDigits(unit));
                 }
             } else {
                 result.appendCodePoint(codePoint);
             }
-        });
+            backslashes = codePoint == '\\' ? backslashes + 1 : 0;
+            index += Character.charCount(codePoint);
+        }
         return result.toString();
     }
 }

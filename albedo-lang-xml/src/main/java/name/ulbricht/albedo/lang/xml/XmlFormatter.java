@@ -35,7 +35,7 @@ final class XmlFormatter implements Formatter {
 
     @Override
     public String format(final String text, final FormatSettings settings) throws FormatException {
-        if (text.isBlank()) {
+        if (Markup.isBlank(text)) {
             return text;
         }
         final var error = Wellformedness.check(text);
@@ -52,7 +52,10 @@ final class XmlFormatter implements Formatter {
         for (var i = 0; i < items.size(); i++) {
             final var item = items.get(i);
             if (item.kind() == Markup.Kind.TEXT) {
-                // only white space stands between the items written here
+                // only white space stands between the items written here; anything else would be lost
+                if (!Markup.isBlank(item.text(text))) {
+                    throw new FormatException(Texts.get("format.text"), item.start());
+                }
                 blank = item.text(text).chars().filter(c -> c == '\n').count() > 1;
                 continue;
             }
@@ -113,7 +116,8 @@ final class XmlFormatter implements Formatter {
                     }
                 }
                 case TEXT, CDATA -> {
-                    if (!open.isEmpty() && (item.kind() == Markup.Kind.CDATA || !item.text(text).isBlank())) {
+                    if (!open.isEmpty()
+                            && (item.kind() == Markup.Kind.CDATA || !Markup.isBlank(item.text(text)))) {
                         kept.add(open.peek());
                     }
                 }

@@ -46,6 +46,30 @@ final class XmlValidatorTest {
         assertEquals(1, problems.size());
     }
 
+    @Test
+    void deeplyNestedElementsAreWellFormed() {
+        assertEquals(List.of(), this.validator.validate("<a>".repeat(150) + "</a>".repeat(150)));
+    }
+
+    @Test
+    void anErrorInAnEntityIsMarkedAtItsReference() {
+        final var text = "<!DOCTYPE a [<!ENTITY e \"<b>\">]>\n\n\n<a>&e;</a>";
+        final var problems = this.validator.validate(text);
+        assertEquals(1, problems.size());
+        assertEquals(text.indexOf("&e;"), problems.getFirst().offset());
+        final var twice = "<!DOCTYPE a [<!ENTITY e \"<b/>\"><!ENTITY f \"</a>\">]>\n<a>&e;&f;</a>";
+        assertEquals(twice.indexOf("&f;"), this.validator.validate(twice).getFirst().offset());
+        final var nested = "<!DOCTYPE a [<!ENTITY f \"</a>\"><!ENTITY e \"x&f;\">]>\n<a>&amp;&e;</a>";
+        assertEquals(nested.indexOf("&e;"), this.validator.validate(nested).getFirst().offset());
+        final var attribute = "<!DOCTYPE a [<!ENTITY e \"<\">]>\n<a b=\"&amp;&e;\"/>";
+        assertEquals(attribute.indexOf("&e;"), this.validator.validate(attribute).getFirst().offset());
+    }
+
+    @Test
+    void otherWhiteSpaceOfUnicodeIsNoEmptyText() {
+        assertEquals(1, this.validator.validate("　").size());
+    }
+
     private static int lineOf(final String text, final Diagnostic problem) {
         return (int) text.substring(0, problem.offset()).chars().filter(c -> c == '\n').count();
     }

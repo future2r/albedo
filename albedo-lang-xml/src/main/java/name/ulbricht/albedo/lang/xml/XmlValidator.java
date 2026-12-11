@@ -12,7 +12,7 @@ final class XmlValidator implements Validator {
 
     @Override
     public List<Diagnostic> validate(final String text) {
-        if (text.isBlank()) {
+        if (Markup.isBlank(text)) {
             return List.of();
         }
         return Wellformedness.check(text)

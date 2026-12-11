@@ -65,6 +65,10 @@ final class XmlLanguageTest {
                 this.language.declaredCharset("<?xml version=\"1.0\"?>".getBytes(StandardCharsets.UTF_16LE)));
         assertEquals(Optional.of(StandardCharsets.UTF_16BE), this.language.declaredCharset(
                 "<?xml version=\"1.0\" encoding=\"UTF-16\"?>".getBytes(StandardCharsets.UTF_16BE)));
+        for (final var name : List.of("UTF-16", "utf-16le", "UTF-32", "UTF-32BE")) {
+            assertEquals(Optional.empty(), this.language.declaredCharset(
+                    bytes("<?xml version=\"1.0\" encoding=\"" + name + "\"?><a/>")), "bytes in ASCII are no " + name);
+        }
     }
 
     @Test

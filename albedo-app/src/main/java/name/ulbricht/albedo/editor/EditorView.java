@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.regex.Pattern;
 
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyBooleanProperty;
@@ -17,6 +16,7 @@ import javafx.scene.input.KeyEvent;
 import name.ulbricht.albedo.core.edit.Brackets;
 import name.ulbricht.albedo.core.edit.Comments;
 import name.ulbricht.albedo.core.edit.Indentation;
+import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.Highlighter;
@@ -56,8 +56,8 @@ public final class EditorView {
     private long version;
     private long savedVersion;
     private EditingRules rules = EditingRules.NONE;
-    // what the search highlights in the lines that are shown
-    private Optional<Pattern> search = Optional.empty();
+    // the matches of the search, found in the background, in the order of the text
+    private List<Match> matches = List.of();
     // the bracket at the caret and its partner
     private Optional<Brackets.Pair> brackets = Optional.empty();
 
@@ -293,11 +293,12 @@ public final class EditorView {
         return this.rules;
     }
 
-    /// Gives every match of a search in the lines that are shown a background.
+    /// Gives the matches of a search a background. They are found in the background, so a slow pattern does not
+    /// stop the user interface; until they are found again after an edit, the ones before stay.
     ///
-    /// @param pattern what the search looks for, or empty to show no matches
-    public void search(final Optional<Pattern> pattern) {
-        this.search = pattern;
+    /// @param matches the matches in the order of the text, or none to show no matches
+    public void showMatches(final List<Match> matches) {
+        this.matches = List.copyOf(matches);
         final var model = this.area.getModel();
         model.fireStyleChangeEvent(TextPos.ZERO, model.getDocumentEnd());
     }
@@ -458,15 +459,27 @@ public final class EditorView {
                 result.add(new Span(pair.partnerColumn(), pair.partnerColumn() + 1, "bracket-match"));
             }
         });
-        this.search.ifPresent(pattern -> {
-            final var matcher = pattern.matcher(this.area.getModel().getPlainText(line));
-            while (matcher.find() && result.size() < MAX_SPANS) {
-                if (matcher.end() > matcher.start()) {
-                    result.add(new Span(matcher.start(), matcher.end(), "search-match"));
-                }
-            }
-        });
+        for (var index = firstMatch(line); index < this.matches.size() && this.matches.get(index).line() == line
+                && result.size() < MAX_SPANS; index++) {
+            final var match = this.matches.get(index);
+            result.add(new Span(match.start(), match.end(), "search-match"));
+        }
         return result;
+    }
+
+    /// Returns the index of the first match in a line or after it.
+    private int firstMatch(final int line) {
+        var low = 0;
+        var high = this.matches.size();
+        while (low < high) {
+            final var middle = (low + high) >>> 1;
+            if (this.matches.get(middle).line() < line) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return low;
     }
 
     private void decorate(final CodeTextModel model) {

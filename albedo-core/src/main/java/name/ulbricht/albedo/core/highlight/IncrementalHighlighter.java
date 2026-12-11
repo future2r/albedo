@@ -3,7 +3,9 @@ package name.ulbricht.albedo.core.highlight;
 import java.util.ArrayList;
 import java.util.List;
 
+import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.spi.Highlighter;
+import name.ulbricht.albedo.spi.LineResult;
 import name.ulbricht.albedo.spi.Token;
 
 /// Highlights a text line by line with the [Highlighter] of a language, and after a change only as far as needed.
@@ -53,8 +55,12 @@ public final class IncrementalHighlighter {
     public IncrementalHighlighter(final Highlighter highlighter, final Lines lines) {
         this.highlighter = highlighter;
         this.lines = lines;
-        this.starts.add(highlighter.initialState());
+        this.starts.add(PluginCalls.call(highlighter, "initialState", highlighter::initialState, new Failed()));
         this.highlightedLines.add(null);
+    }
+
+    /// The state of a highlighter that could not give its initial state; it highlights nothing then.
+    private record Failed() implements Highlighter.State {
     }
 
     /// Returns how many lines have a known start state; [#tokens(int)] of a line below highlights all lines
@@ -152,7 +158,10 @@ public final class IncrementalHighlighter {
         }
         this.highlighted++;
         final var text = this.lines.line(index);
-        final var result = this.highlighter.highlight(text, this.starts.get(index));
+        final var state = this.starts.get(index);
+        // a highlighter that fails leaves the line without colours and its state unchanged
+        final var result = PluginCalls.call(this.highlighter, "highlight",
+                () -> this.highlighter.highlight(text, state), new LineResult(List.of(), state));
         final var tokens = new ArrayList<Token>();
         var end = 0;
         for (final var token : result.tokens()) {

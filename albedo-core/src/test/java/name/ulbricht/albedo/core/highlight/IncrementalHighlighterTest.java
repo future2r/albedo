@@ -134,6 +134,26 @@ final class IncrementalHighlighterTest {
                 new Token(5, 1, TokenType.NUMBER)), highlighter.tokens(0));
     }
 
+    @Test
+    void aHighlighterThatFailsLeavesTheLinesWithoutColours() {
+        lines(3, "KEY");
+        final var failing = new Highlighter() {
+
+            @Override
+            public State initialState() {
+                return TestHighlighter.State.CODE;
+            }
+
+            @Override
+            public LineResult highlight(final String line, final State state) {
+                throw new IllegalStateException("broken highlighter (expected by the test)");
+            }
+        };
+        final var highlighter = new IncrementalHighlighter(failing, lines());
+        assertEquals(List.of(), highlighter.tokens(2));
+        assertEquals(3, highlighter.known(), "the lines are still known");
+    }
+
     private void lines(final int count, final String line) {
         for (var i = 0; i < count; i++) {
             this.text.add(line);

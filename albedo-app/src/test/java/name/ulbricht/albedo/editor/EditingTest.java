@@ -5,9 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.List;
-import java.util.Optional;
-import java.util.regex.Pattern;
 
+import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 
 import org.junit.jupiter.api.Test;
@@ -81,14 +80,14 @@ final class EditingTest {
     @Test
     void searchMatchesGetABackground() throws Exception {
         final var spans = onFx(() -> {
-            final var editor = editor("one two one");
-            editor.search(Optional.of(Pattern.compile("one")));
-            final var shown = editor.spansOf(0);
-            editor.search(Optional.empty());
-            return List.of(shown, editor.spansOf(0));
+            final var editor = editor("one two one\ntwo\none");
+            editor.showMatches(List.of(new Match(0, 0, 3), new Match(0, 8, 11), new Match(2, 0, 3)));
+            final var shown = List.of(editor.spansOf(0), editor.spansOf(1), editor.spansOf(2));
+            editor.showMatches(List.of());
+            return List.of(shown, List.of(editor.spansOf(0)));
         });
-        assertEquals(List.of(List.of(new Span(0, 3, "search-match"), new Span(8, 11, "search-match")), List.of()),
-                spans);
+        assertEquals(List.of(List.of(List.of(new Span(0, 3, "search-match"), new Span(8, 11, "search-match")),
+                List.of(), List.of(new Span(0, 3, "search-match"))), List.of(List.of())), spans);
     }
 
     private static EditorView editor(final String text) {

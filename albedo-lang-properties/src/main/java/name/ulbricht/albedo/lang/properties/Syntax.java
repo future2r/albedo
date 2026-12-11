@@ -119,6 +119,6 @@ final class Syntax {
     }
 
     private static boolean isHex(final char c) {
-        return Character.digit(c, 16) >= 0;
+        return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F';
     }
 }

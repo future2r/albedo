@@ -3,6 +3,7 @@ package name.ulbricht.albedo.lang.xml;
 import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -59,8 +60,8 @@ final class Prolog {
     /// the order of its first bytes; otherwise the declaration is read as ASCII, as XML asks.
     ///
     /// @param head the first bytes of the file
-    /// @return the charset the declaration names, if it is known to Java; for UTF-16 without a declaration of a
-    /// charset UTF-16 in the order of its bytes
+    /// @return the charset the declaration names, if it is known to Java and writes the declaration as ASCII does;
+    /// for UTF-16 without a declaration of a charset UTF-16 in the order of its bytes
     static Optional<Charset> charset(final byte[] head) {
         final Charset sixteen;
         if (head.length >= 4 && head[0] == '<' && head[1] == 0 && head[2] == '?' && head[3] == 0) {
@@ -83,11 +84,18 @@ final class Prolog {
         if (!matcher.find()) {
             return Optional.empty();
         }
+        final Charset named;
         try {
-            return Charset.isSupported(matcher.group(2)) ? Optional.of(Charset.forName(matcher.group(2)))
-                    : Optional.empty();
+            if (!Charset.isSupported(matcher.group(2))) {
+                return Optional.empty();
+            }
+            named = Charset.forName(matcher.group(2));
         } catch (IllegalCharsetNameException _) {
             return Optional.empty();
         }
+        // the declaration was read as ASCII: a charset that writes it otherwise, such as UTF-16 or UTF-32, is wrong
+        final var start = "<?xml";
+        return named.canEncode() && Arrays.equals(start.getBytes(named), start.getBytes(StandardCharsets.US_ASCII))
+                ? Optional.of(named) : Optional.empty();
     }
 }

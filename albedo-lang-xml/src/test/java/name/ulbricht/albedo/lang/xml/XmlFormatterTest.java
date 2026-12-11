@@ -56,6 +56,29 @@ final class XmlFormatterTest {
     }
 
     @Test
+    void deeplyNestedElementsAreFormatted() throws FormatException {
+        final var text = "<a>".repeat(150) + "</a>".repeat(150);
+        final var formatted = this.formatter.format(text, FormatSettings.defaults());
+        assertEquals(299, formatted.lines().count());
+        assertEquals("  ".repeat(149) + "<a></a>", formatted.lines().skip(149).findFirst().orElseThrow());
+    }
+
+    @Test
+    void instructionsInTheSubsetStay() throws FormatException {
+        assertEquals("<!DOCTYPE a [<?x ]?>]>\n<a/>",
+                this.formatter.format("<!DOCTYPE a [<?x ]?>]><a/>", FormatSettings.defaults()));
+        assertEquals("<!DOCTYPE a [<?n don't?>]>\n<a>\n  <b/>\n</a>",
+                this.formatter.format("<!DOCTYPE a [<?n don't?>]><a><b/></a>", FormatSettings.defaults()));
+    }
+
+    @Test
+    void onlyXmlWhiteSpaceIsLeftOut() throws FormatException {
+        assertEquals("<a>　<b/></a>", this.formatter.format("<a>　<b/></a>", FormatSettings.defaults()));
+        assertEquals("<a> <b/> </a>",
+                this.formatter.format("<a> <b/> </a>", FormatSettings.defaults()));
+    }
+
+    @Test
     void formattingTwiceChangesNothing() throws FormatException {
         final var once = this.formatter.format("<a><!--x--><b c=\"1\"\n   d=\"2\"><e/></b><f>g</f></a>",
                 FormatSettings.defaults());

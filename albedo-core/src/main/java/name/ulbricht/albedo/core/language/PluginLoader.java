@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import name.ulbricht.albedo.core.language.PluginProblem.Kind;
@@ -29,6 +30,11 @@ import name.ulbricht.albedo.spi.Language;
 /// module, or a folder of modules that belong together. Each plugin gets a module layer of its own above the boot
 /// layer, so a broken plugin harms no other; plugins cannot use each other.
 final class PluginLoader {
+
+    // as the Language interface asks: lower case letters, digits and hyphens
+    private static final Pattern IDENTIFIER = Pattern.compile("[a-z0-9-]+");
+    // without the dot and in lower case
+    private static final Pattern EXTENSION = Pattern.compile("[^\\s./\\\\]+");
 
     /// The languages that were loaded and the plugins that were not.
     ///
@@ -144,11 +150,20 @@ final class PluginLoader {
         }
     }
 
-    // what the registry and the resolver rely on
+    // what the registry, the resolver and the settings rely on: the identifier names a node of the preferences
     private static void check(final Language language) {
-        if (language.id() == null || language.id().isBlank() || language.displayName() == null
-                || language.extensions() == null) {
-            throw new IllegalStateException(language.getClass().getName() + " has no identifier, name or extensions");
+        final var name = language.getClass().getName();
+        if (language.id() == null || language.displayName() == null || language.extensions() == null) {
+            throw new IllegalStateException(name + " has no identifier, name or extensions");
+        }
+        if (!IDENTIFIER.matcher(language.id()).matches()) {
+            throw new IllegalStateException(name + " has an invalid identifier: " + language.id());
+        }
+        for (final var extension : language.extensions()) {
+            // file names are compared in lower case
+            if (!EXTENSION.matcher(extension).matches() || !extension.equals(extension.toLowerCase(Locale.ROOT))) {
+                throw new IllegalStateException(name + " has an invalid extension: " + extension);
+            }
         }
     }
 

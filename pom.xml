@@ -79,10 +79,10 @@
         <jvm.options>--enable-native-access=javafx.graphics</jvm.options>
         <!-- JVM options for the tests, set per module (may be empty); modules with JavaFX add ${jvm.options} -->
         <test.jvm.options/>
-        <!-- Modules for the runtime image: the main module; java.xml, the only module of the JDK the language plugins
-             may use beyond those of the application; and jdk.charsets, so the image knows every charset of the JDK.
-             The language modules are not in the image: they are plugins. -->
-        <jlink.modules>${main.module},java.xml,jdk.charsets</jlink.modules>
+        <!-- Modules for the runtime image: the main module and jdk.charsets, so the image knows every charset of the
+             JDK. The language modules are not in the image: they are plugins, and they can use only the modules the
+             application loads itself (java.xml comes with java.desktop); a module added here is not one of them. -->
+        <jlink.modules>${main.module},jdk.charsets</jlink.modules>
         <!-- further jlink options; empty if jvm.options is empty -->
         <jlink.options>"--add-options=${jvm.options}"</jlink.options>
         <app.name>Albedo</app.name>

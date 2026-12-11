@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.theme;
 
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 
 import javafx.application.ColorScheme;
 import javafx.application.Platform;
@@ -11,6 +12,7 @@ import javafx.beans.property.SimpleObjectProperty;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.DialogPane;
+import javafx.stage.WindowEvent;
 
 /// Applies the Albedo stylesheet and switches between the light and the dark colours.
 ///
@@ -64,15 +66,20 @@ public final class ThemeManager {
         this.dark.subscribe(value -> mark(scene.getRoot(), value));
     }
 
-    /// Styles a dialog pane like a scene; the pane follows the theme while the dialog is open.
+    /// Styles a dialog pane like a scene; the pane follows the theme while the dialog is open. A hidden dialog no
+    /// longer follows it, so the theme does not keep it in memory; shown again, it follows it again.
     ///
     /// @param pane the dialog pane
     public void install(final DialogPane pane) {
         pane.getStylesheets().add(STYLESHEET);
-        final var subscription = this.dark.subscribe(value -> mark(pane, value));
-        pane.sceneProperty().subscribe(scene -> {
-            if (scene == null) {
-                subscription.unsubscribe();
+        final var subscription = new AtomicReference<>(this.dark.subscribe(value -> mark(pane, value)));
+        pane.sceneProperty().flatMap(Scene::windowProperty).subscribe(window -> {
+            if (window != null) {
+                window.addEventHandler(WindowEvent.WINDOW_SHOWING, _ -> {
+                    subscription.get().unsubscribe();
+                    subscription.set(this.dark.subscribe(value -> mark(pane, value)));
+                });
+                window.addEventHandler(WindowEvent.WINDOW_HIDDEN, _ -> subscription.get().unsubscribe());
             }
         });
     }

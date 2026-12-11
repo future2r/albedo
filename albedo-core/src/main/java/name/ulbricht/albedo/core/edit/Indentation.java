@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.spi.EditingRules;
 
 /// Indents lines: a new line, lines moved by one level, and a closing bracket that moves its line back.
@@ -21,7 +22,8 @@ public final class Indentation {
     /// @return the text to insert and where the caret goes in it
     public static Insertion newLine(final String before, final String after, final EditingRules rules) {
         final var indent = before.substring(0, indentation(before));
-        if (!rules.indent().opens().test(before)) {
+        final var opens = rules.indent().opens();
+        if (!PluginCalls.call(opens, "opens", () -> opens.test(before), false)) {
             final var text = "\n" + indent;
             return new Insertion(text, text.length());
         }

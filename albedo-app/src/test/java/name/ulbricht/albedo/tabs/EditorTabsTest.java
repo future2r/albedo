@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import javafx.application.Platform;
 
+import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.edit.Search;
 import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.language.LanguageChoice;
@@ -421,6 +422,32 @@ final class EditorTabsTest {
         assertTrue(await(onFx(() -> this.tabs.saveWithEncoding(tab, StandardCharsets.ISO_8859_1))));
         assertEquals("CHARSET ISO-8859-1\n\u00e4\n", Files.readString(file, StandardCharsets.ISO_8859_1));
         assertEquals(StandardCharsets.ISO_8859_1, onFx(() -> tab.document().encoding().charset()));
+    }
+
+    @Test
+    void aFolderDeletedInPartClosesTheDocumentsOfTheFilesThatAreGone() throws Exception {
+        final var folder = Files.createDirectory(this.directory.resolve("folder"));
+        final var gone = open(Files.writeString(folder.resolve("gone.txt"), "g"));
+        final var kept = open(Files.writeString(folder.resolve("kept.txt"), "k"));
+        Files.delete(folder.resolve("gone.txt"));
+        await(onFx(() -> this.tabs.deletedInPart(folder)));
+        assertFalse(onFx(() -> this.tabs.tabs().contains(gone)));
+        assertTrue(onFx(() -> this.tabs.tabs().contains(kept)));
+    }
+
+    @Test
+    void aCharsetThatWasNotSavedIsNotDeclared() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("declared.alpha"), "CHARSET UTF-8\nä\n");
+        final var tab = open(file);
+        // the saving is cancelled as soon as it starts, after the charset was declared
+        final var saving = Messages.format("task.save", "declared.alpha");
+        this.tasks.addListener(() -> this.tasks.running().stream()
+                .filter(task -> task.title().equals(saving))
+                .forEach(Task::cancel));
+        assertFalse(await(onFx(() -> this.tabs.saveWithEncoding(tab, StandardCharsets.ISO_8859_1))));
+        eventually("the declaration is taken back", () -> tab.editor().text().startsWith("CHARSET UTF-8\n"));
+        assertEquals(StandardCharsets.UTF_8, onFx(() -> tab.document().encoding().charset()));
+        assertEquals("CHARSET UTF-8\nä\n", Files.readString(file));
     }
 
     @Test

@@ -48,6 +48,28 @@
 
     <build>
         <plugins>
+            <!-- The plugin folder starts empty: a language module of an old version or one that is gone must not stay. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-clean-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>remove-plugins</id>
+                        <phase>prepare-package</phase>
+                        <goals>
+                            <goal>clean</goal>
+                        </goals>
+                        <configuration>
+                            <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                            <filesets>
+                                <fileset>
+                                    <directory>${project.build.directory}/plugins</directory>
+                                </fileset>
+                            </filesets>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!-- The language modules for the plugin folder: only them, without the modules they need. -->
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>

@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.core.task.Blocking;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Bom;
@@ -123,7 +124,8 @@ public final class DocumentReader {
         }
         // a declared charset comes first: UTF-16 and UTF-32 without a byte order mark are full of zero bytes
         final var head = Arrays.copyOf(bytes, Math.min(bytes.length, DECLARATION_CHECK));
-        final var declared = language.flatMap(known -> known.declaredCharset(head));
+        final var declared = language.flatMap(known -> PluginCalls.call(known, "declaredCharset",
+                () -> known.declaredCharset(head), Optional.empty()));
         if (declared.isPresent()) {
             return decode(bytes, declared.get());
         }
@@ -136,7 +138,8 @@ public final class DocumentReader {
             return content(strict(StandardCharsets.UTF_8, ByteBuffer.wrap(bytes)), Encoding.UTF_8, false);
         } catch (CharacterCodingException _) {
             // bytes the fallback cannot decode either are replaced, and the text tells about it
-            return decode(bytes, language.flatMap(Language::fallbackCharset).orElse(this.fallback));
+            return decode(bytes, language.flatMap(known -> PluginCalls.call(known, "fallbackCharset",
+                    known::fallbackCharset, Optional.empty())).orElse(this.fallback));
         }
     }
 

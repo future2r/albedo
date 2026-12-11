@@ -93,6 +93,15 @@ final class Markup {
         return items;
     }
 
+    /// Tells whether a text holds only white space as XML knows it: spaces, tabs, carriage returns and line feeds,
+    /// not the other white space of Unicode.
+    ///
+    /// @param text the text
+    /// @return `true` if the text is empty or holds nothing else
+    static boolean isBlank(final String text) {
+        return text.chars().allMatch(c -> c == ' ' || c == '\t' || c == '\r' || c == '\n');
+    }
+
     private static int after(final String text, final String end, final int from) {
         final var found = text.indexOf(end, from);
         return found < 0 ? text.length() : found + end.length();
@@ -116,7 +125,8 @@ final class Markup {
         return text.length();
     }
 
-    // the end of the document type, whose internal subset in square brackets holds declarations with ">"
+    // the end of the document type, whose internal subset in square brackets holds declarations with ">", comments
+    // and instructions
     private static int declarationEnd(final String text, final int from) {
         var quote = (char) 0;
         var subset = false;
@@ -128,6 +138,9 @@ final class Markup {
                 }
             } else if (subset && text.startsWith("<!--", i)) {
                 i = after(text, "-->", i + 4) - 1;
+            } else if (subset && text.startsWith("<?", i)) {
+                // an instruction, whose quotes and brackets mean nothing
+                i = after(text, "?>", i + 2) - 1;
             } else if (c == '"' || c == '\'') {
                 quote = c;
             } else if (c == '[') {

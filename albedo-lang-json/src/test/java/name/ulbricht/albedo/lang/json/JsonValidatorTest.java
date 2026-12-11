@@ -34,6 +34,19 @@ final class JsonValidatorTest {
         assertEquals(List.of(), this.json.validate("{\"a\": [1, -2.5e3, \"\\u20AC\", {}], \"b\": {\"c\": null}}\n"));
         assertEquals(List.of(), this.json.validate("  \n"), "an empty file is not yet wrong");
         assertEquals(List.of(), this.jsonc.validate("// settings\n{\"a\": 1 /* one */}"));
+        assertEquals(List.of(), this.json.validate("\"x\""), "any value may stand at the top");
+        assertEquals(List.of(), this.json.validate(" 1\n"));
+        assertEquals(List.of(), this.json.validate("null"));
+    }
+
+    @Test
+    void aMalformedEscapeAtTheEndOfALineLeavesTheLineBreak() {
+        assertEquals(List.of(new Diagnostic(1, 3, Severity.ERROR, "String without its closing quote"),
+                new Diagnostic(3, 1, Severity.ERROR, "Malformed escape")),
+                this.json.validate("[\"a\\\n, \"b\"]"));
+        assertEquals(List.of(new Diagnostic(1, 3, Severity.ERROR, "String without its closing quote"),
+                new Diagnostic(3, 1, Severity.ERROR, "Malformed escape")),
+                this.json.validate("[\"a\\\r\n, \"b\"]"));
     }
 
     @Test
@@ -79,5 +92,7 @@ final class JsonValidatorTest {
                 this.json.validate("{\"a\": 1, \"a\": {\"a\": 2}}"));
         assertEquals(List.of(new Diagnostic(9, 8, Severity.WARNING, "Duplicate name \"\\u0061\"")),
                 this.json.validate("{\"a\": 1, \"\\u0061\": 2}"), "the same name, written with an escape");
+        final var many = "{" + "\"a\": 1, ".repeat(3 * Lexer.MAX_PROBLEMS) + "\"b\": 2}";
+        assertEquals(Lexer.MAX_PROBLEMS, this.json.validate(many).size(), "a limited number");
     }
 }

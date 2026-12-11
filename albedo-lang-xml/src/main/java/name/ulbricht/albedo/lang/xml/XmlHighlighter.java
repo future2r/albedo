@@ -10,8 +10,8 @@ import name.ulbricht.albedo.spi.Token;
 import name.ulbricht.albedo.spi.TokenType;
 
 /// Colours an XML text: tags with their names, attributes and values, references, comments, CDATA sections,
-/// processing instructions and the document type. A comment, a CDATA section, a tag and an attribute value may go on
-/// over several lines; the state tells where a line starts.
+/// processing instructions and the document type. A comment, a CDATA section, a tag, an attribute value and a quoted
+/// literal in the document type may go on over several lines; the state tells where a line starts.
 final class XmlHighlighter implements Highlighter {
 
     /// What a line starts in.
@@ -32,7 +32,7 @@ final class XmlHighlighter implements Highlighter {
         /// A processing instruction after its target.
         INSTRUCTION,
 
-        /// An attribute value.
+        /// An attribute value, or a quoted literal in the document type.
         VALUE,
 
         /// The document type declaration.
@@ -45,9 +45,9 @@ final class XmlHighlighter implements Highlighter {
     /// Where a line starts.
     ///
     /// @param mode what the line starts in
-    /// @param quote the quote that ends an attribute value
-    /// @param back where a value goes back to, a tag or an instruction; where a comment goes back to, the content or
-    /// the subset
+    /// @param quote the quote that ends a value
+    /// @param back where a value goes back to, a tag, an instruction, the document type or its subset; where a comment
+    /// goes back to, the content or the subset
     record Start(Mode mode, char quote, Mode back) implements Highlighter.State {
 
         /// The start of a text.
@@ -86,7 +86,7 @@ final class XmlHighlighter implements Highlighter {
             while (this.index < this.text.length()) {
                 switch (this.mode) {
                     case CONTENT -> content();
-                    case COMMENT -> until("-->", TokenType.COMMENT, this.back);
+                    case COMMENT -> comment(this.index);
                     case CDATA -> cdata();
                     case TAG, INSTRUCTION -> tag();
                     case VALUE -> value();
@@ -126,7 +126,7 @@ final class XmlHighlighter implements Highlighter {
                 this.back = Mode.CONTENT;
                 this.mode = Mode.COMMENT;
                 this.index = start;
-                until("-->", TokenType.COMMENT, Mode.CONTENT);
+                comment(start + 4);
             } else if (this.text.startsWith("<![CDATA[", start)) {
                 add(start, start + 9, TokenType.PUNCTUATION);
                 this.index = start + 9;
@@ -163,14 +163,15 @@ final class XmlHighlighter implements Highlighter {
             this.index += Math.max(length, 1);
         }
 
-        // the rest of a comment up to its end, which leads back to the given mode
-        private void until(final String end, final TokenType type, final Mode after) {
-            final var found = this.text.indexOf(end, this.index);
-            final var stop = found < 0 ? this.text.length() : found + end.length();
-            add(this.index, stop, type);
+        // the rest of a comment from the index up to its end, searched for from the given index, so that the "-" of
+        // the opening "<!--" does not count; the end leads back to where the comment started
+        private void comment(final int from) {
+            final var found = this.text.indexOf("-->", from);
+            final var stop = found < 0 ? this.text.length() : found + 3;
+            add(this.index, stop, TokenType.COMMENT);
             this.index = stop;
             if (found >= 0) {
-                this.mode = after;
+                this.mode = this.back;
             }
         }
 
@@ -245,7 +246,13 @@ final class XmlHighlighter implements Highlighter {
                     && (this.back != Mode.TAG || this.text.charAt(end) != '&' && this.text.charAt(end) != '<')) {
                 end++;
             }
-            if (end < this.text.length() && this.text.charAt(end) == this.quote) {
+            // in an instruction a quote is just a character, such as an apostrophe; its "?>" ends it all the same
+            final var close = this.back == Mode.INSTRUCTION ? this.text.indexOf("?>", start) : -1;
+            if (close >= 0 && close < end) {
+                add(from, close, TokenType.STRING);
+                this.index = close;
+                this.mode = Mode.INSTRUCTION;
+            } else if (end < this.text.length() && this.text.charAt(end) == this.quote) {
                 add(from, end + 1, TokenType.STRING);
                 this.index = end + 1;
                 this.mode = this.back;
@@ -281,12 +288,16 @@ final class XmlHighlighter implements Highlighter {
             } else if (this.text.startsWith("<!--", start)) {
                 this.back = Mode.SUBSET;
                 this.mode = Mode.COMMENT;
-                until("-->", TokenType.COMMENT, Mode.SUBSET);
+                comment(start + 4);
             } else if (this.text.startsWith("<!", start)) {
                 final var end = Names.end(this.text, start + 2);
                 add(start, end, TokenType.KEYWORD);
                 this.index = Math.max(end, start + 2);
             } else if (c == '>') {
+                add(start, start + 1, TokenType.PUNCTUATION);
+                this.index++;
+            } else if (c == '%' && (start + 1 == this.text.length() || isSpace(this.text.charAt(start + 1)))) {
+                // the mark of a parameter entity's declaration, <!ENTITY % name ...>
                 add(start, start + 1, TokenType.PUNCTUATION);
                 this.index++;
             } else if (c == '%' || c == '&') {
@@ -301,10 +312,12 @@ final class XmlHighlighter implements Highlighter {
         // a quoted literal, a keyword, a name or anything else inside a declaration
         private void declarationPart(final int start, final char c) {
             if (c == '"' || c == '\'') {
-                final var close = this.text.indexOf(c, start + 1);
-                final var end = close < 0 ? this.text.length() : close + 1;
-                add(start, end, TokenType.STRING);
-                this.index = end;
+                // a value that may go on in the next lines, and leads back to the declaration
+                this.quoteAt = start;
+                this.index++;
+                this.quote = c;
+                this.back = this.mode;
+                this.mode = Mode.VALUE;
             } else if (Names.isStart(c)) {
                 final var end = Names.end(this.text, start);
                 final var word = this.text.substring(start, end);
@@ -314,6 +327,11 @@ final class XmlHighlighter implements Highlighter {
             } else {
                 this.index++;
             }
+        }
+
+        // white space as XML knows it
+        private static boolean isSpace(final char c) {
+            return c == ' ' || c == '\t' || c == '\r' || c == '\n';
         }
 
         private void add(final int start, final int end, final TokenType type) {

@@ -59,12 +59,15 @@ final class PluginLoaderTest {
         plugin("empty", "plugin.empty", null);
         plugin("throws", "plugin.failing", "THROW");
         plugin("nameless", "plugin.nameless", "NULL");
+        // an identifier names a node of the preferences: a slash would make it a path
+        plugin("slash", "plugin.slash", "a/b");
+        plugin("upper", "plugin.upper", "Upper");
 
         final var registry = LanguageRegistry.load(this.folder);
 
         assertEquals(List.of("good"), registry.languages().stream().map(Language::id).toList());
         assertEquals(List.of("broken.jar:UNREADABLE", "empty:NO_LANGUAGE", "nameless:FAILED", "needs:UNRESOLVED",
-                "throws:FAILED"),
+                "slash:FAILED", "throws:FAILED", "upper:FAILED"),
                 registry.problems().stream().map(PluginLoaderTest::describe).toList());
     }
 

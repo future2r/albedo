@@ -146,6 +146,8 @@ public final class TreeActions {
             // also after a failure: a folder may be deleted only in part
             final var shown = this.tree.refresh(path.getParent());
             if (error != null) {
+                // the documents of the files that are gone do not stay
+                this.tabs.deletedInPart(path);
                 failed(Messages.format("error.delete", name(path)), error);
             } else {
                 this.tabs.deleted(path);

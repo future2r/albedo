@@ -18,6 +18,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
@@ -40,6 +41,7 @@ import name.ulbricht.albedo.core.io.TextFile;
 import name.ulbricht.albedo.core.io.UnmappableException;
 import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageResolver;
+import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
@@ -337,6 +339,23 @@ public final class EditorTabs {
                 .forEach(this::remove);
     }
 
+    /// Closes the documents without unsaved changes whose files are gone after a folder was deleted only in part;
+    /// the files are looked for in the background.
+    ///
+    /// @param path the file or folder that was deleted in part
+    /// @return completes when the documents are closed
+    public CompletableFuture<Void> deletedInPart(final Path path) {
+        final var target = path.toAbsolutePath().normalize();
+        final var files = tabs().stream()
+                .flatMap(tab -> tab.document().path().filter(file -> file.startsWith(target)).stream())
+                .toList();
+        return this.tasks.submit(() -> files.stream().filter(Files::notExists).collect(Collectors.toSet()))
+                .thenAcceptAsync(gone -> tabs().stream()
+                        .filter(tab -> !tab.editor().isModified()
+                                && tab.document().path().filter(gone::contains).isPresent())
+                        .forEach(this::remove), FX);
+    }
+
     /// Shows the find bar below a document.
     ///
     /// @param tab the document
@@ -566,28 +585,37 @@ public final class EditorTabs {
     }
 
     /// Saves a document in a charset. Its language first adjusts the text to the charset, such as a declaration of
-    /// the charset in the text, as one edit that can be undone.
+    /// the charset in the text, as one edit that can be undone. If the document is not saved, it keeps its encoding,
+    /// and the adjustment is taken back unless the text was edited since.
     ///
     /// @param tab the tab of the document
     /// @param charset the charset
     /// @return a future that tells whether the document was saved
     public CompletableFuture<Boolean> saveWithEncoding(final EditorTab tab, final Charset charset) {
         final var document = tab.document();
+        final var editor = tab.editor();
         final var previous = document.encoding();
         final var language = document.language().language();
+        final var title = Messages.format("task.declare", tab.name());
+        final var before = editor.lines();
+        final var unchanged = editor.version();
         final var adjusted = language.isEmpty() ? CompletableFuture.completedFuture(true)
-                : transform(tab, Messages.format("task.declare", tab.name()),
-                        text -> language.get().declareCharset(text, charset));
+                : transform(tab, title, text -> language.get().declareCharset(text, charset));
         return adjusted.thenCompose(ready -> {
             if (!ready) {
                 return CompletableFuture.completedFuture(false);
             }
+            final var declared = editor.version();
             document.encoding(new Encoding(charset, previous.bom() && Bom.supports(charset)));
             tab.update();
             return save(tab).thenApply(saved -> {
                 if (!saved) {
                     document.encoding(previous);
                     tab.update();
+                    // the text does not claim a charset it is not saved in
+                    if (declared != unchanged && editor.version() == declared) {
+                        transform(tab, title, _ -> String.join("\n", before));
+                    }
                 }
                 return saved;
             });
@@ -700,14 +728,18 @@ public final class EditorTabs {
             document.encoding(defaultEncoding(choice));
         }
         document.language(choice);
-        tab.editor().highlighter(choice.language().flatMap(Language::highlighter));
-        tab.editor().editingRules(choice.language().map(Language::editingRules).orElse(EditingRules.NONE));
+        // a language module that fails here leaves the document without its features, as plain text
+        tab.editor().highlighter(choice.language().flatMap(language -> PluginCalls.call(language, "highlighter",
+                language::highlighter, Optional.empty())));
+        tab.editor().editingRules(choice.language().map(language -> PluginCalls.call(language, "editingRules",
+                language::editingRules, EditingRules.NONE)).orElse(EditingRules.NONE));
         tab.update();
         validate(tab);
     }
 
     private static Encoding defaultEncoding(final LanguageChoice choice) {
-        return new Encoding(choice.language().map(Language::defaultCharset).orElse(StandardCharsets.UTF_8), false);
+        return new Encoding(choice.language().map(language -> PluginCalls.call(language, "defaultCharset",
+                language::defaultCharset, StandardCharsets.UTF_8)).orElse(StandardCharsets.UTF_8), false);
     }
 
     /// Detects the language of a document again when typing pauses, as long as the language is only a guess from
@@ -715,6 +747,10 @@ public final class EditorTabs {
     private void detectWhileTyping(final EditorTab tab) {
         final var pause = new PauseTransition(DETECT_DELAY);
         pause.setOnFinished(_ -> {
+            if (!tabs().contains(tab)) {
+                // closed while typing paused
+                return;
+            }
             final var current = tab.document().language();
             final var detected = current.followsContent()
                     ? this.resolver.changed(current, tab.editor().head(LanguageResolver.HEAD))
