@@ -1,10 +1,19 @@
 package name.ulbricht.albedo.lang.xml;
 
+import java.nio.charset.Charset;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 
+import name.ulbricht.albedo.spi.CharacterEscaper;
+import name.ulbricht.albedo.spi.Formatter;
+import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.Language;
+import name.ulbricht.albedo.spi.Match;
+import name.ulbricht.albedo.spi.Validator;
 
-/// XML files.
+/// XML files, also schemas, stylesheets, SVG graphics and Maven POMs. The charset comes from the XML declaration
+/// when the file has no byte order mark; new files are UTF-8, the default of XML.
 public final class XmlLanguage implements Language {
 
     /// Created by [java.util.ServiceLoader].
@@ -18,11 +27,62 @@ public final class XmlLanguage implements Language {
 
     @Override
     public String displayName() {
-        return "XML";
+        return Texts.get("language.name");
     }
 
     @Override
     public Set<String> extensions() {
         return Set.of("xml", "xsd", "xsl", "xslt", "svg", "pom");
+    }
+
+    /// Rates the first characters: an XML declaration says that the text is XML; a tag, a comment or a document type
+    /// at the start makes it likely, unless it is HTML.
+    @Override
+    public Match detect(final CharSequence head) {
+        final var text = head.toString().stripLeading();
+        if (text.startsWith("<?xml") && text.length() > 5 && Character.isWhitespace(text.charAt(5))) {
+            return Match.CERTAIN;
+        }
+        final var lower = text.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("<!doctype html") || lower.startsWith("<html")) {
+            // HTML, which is no XML unless it says so with a declaration
+            return Match.NONE;
+        }
+        if (text.startsWith("<!--") || text.startsWith("<!DOCTYPE")
+                || text.length() > 1 && text.charAt(0) == '<' && Names.isStart(text.charAt(1))) {
+            return Match.LIKELY;
+        }
+        return Match.NONE;
+    }
+
+    @Override
+    public Optional<Charset> declaredCharset(final byte[] head) {
+        return Prolog.charset(head);
+    }
+
+    /// Names the charset in the XML declaration, so that a reader takes the charset the file is saved in.
+    @Override
+    public String declareCharset(final String text, final Charset charset) {
+        return Prolog.declare(text, charset);
+    }
+
+    @Override
+    public Optional<Highlighter> highlighter() {
+        return Optional.of(new XmlHighlighter());
+    }
+
+    @Override
+    public Optional<Validator> validator() {
+        return Optional.of(new XmlValidator());
+    }
+
+    @Override
+    public Optional<Formatter> formatter() {
+        return Optional.of(new XmlFormatter());
+    }
+
+    @Override
+    public Optional<CharacterEscaper> escaper() {
+        return Optional.of(new XmlEscapes());
     }
 }

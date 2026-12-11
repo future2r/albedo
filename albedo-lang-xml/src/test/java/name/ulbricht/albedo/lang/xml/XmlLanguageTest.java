@@ -1,15 +1,24 @@
 package name.ulbricht.albedo.lang.xml;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.ResourceBundle;
 import java.util.Set;
 
 import name.ulbricht.albedo.spi.Language;
+import name.ulbricht.albedo.spi.Match;
 
 import org.junit.jupiter.api.Test;
 
 final class XmlLanguageTest {
+
+    private final XmlLanguage language = new XmlLanguage();
 
     @Test
     void isProvidedAsService() {
@@ -23,6 +32,74 @@ final class XmlLanguageTest {
 
     @Test
     void claimsItsExtensions() {
-        assertEquals(Set.of("xml", "xsd", "xsl", "xslt", "svg", "pom"), new XmlLanguage().extensions());
+        assertEquals(Set.of("xml", "xsd", "xsl", "xslt", "svg", "pom"), this.language.extensions());
+    }
+
+    @Test
+    void aDeclarationIsCertainAndATagLikely() {
+        assertEquals(Match.CERTAIN, this.language.detect("<?xml version=\"1.0\"?>\n<a/>"));
+        assertEquals(Match.LIKELY, this.language.detect("  <project>"));
+        assertEquals(Match.LIKELY, this.language.detect("<!-- note -->\n<a/>"));
+        assertEquals(Match.LIKELY, this.language.detect("<!DOCTYPE note>"));
+        assertEquals(Match.NONE, this.language.detect("< 3 is less"));
+        assertEquals(Match.NONE, this.language.detect("{\"a\": 1}"));
+        assertEquals(Match.NONE, this.language.detect("<?xmlish?>"));
+        assertEquals(Match.NONE, this.language.detect("<!DOCTYPE html>\n<html><br>"));
+        assertEquals(Match.NONE, this.language.detect("<HTML>"));
+        assertEquals(Match.CERTAIN, this.language.detect("<?xml version=\"1.0\"?>\n"
+                + "<html xmlns=\"http://www.w3.org/1999/xhtml\"/>"));
+    }
+
+    @Test
+    void theDeclarationNamesTheCharset() {
+        assertEquals(Optional.of(StandardCharsets.ISO_8859_1),
+                this.language.declaredCharset(bytes("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<a/>")));
+        assertEquals(Optional.of(Charset.forName("windows-1252")),
+                this.language.declaredCharset(bytes("<?xml version='1.0' encoding='windows-1252' ?><a/>")));
+        assertEquals(Optional.empty(), this.language.declaredCharset(bytes("<?xml version=\"1.0\"?><a/>")));
+        assertEquals(Optional.empty(), this.language.declaredCharset(bytes("<a encoding=\"ISO-8859-1\"/>")));
+        assertEquals(Optional.empty(),
+                this.language.declaredCharset(bytes("<?xml version=\"1.0\" encoding=\"no-such-charset\"?>")));
+        assertEquals(Optional.of(StandardCharsets.UTF_16LE),
+                this.language.declaredCharset("<?xml version=\"1.0\"?>".getBytes(StandardCharsets.UTF_16LE)));
+        assertEquals(Optional.of(StandardCharsets.UTF_16BE), this.language.declaredCharset(
+                "<?xml version=\"1.0\" encoding=\"UTF-16\"?>".getBytes(StandardCharsets.UTF_16BE)));
+    }
+
+    @Test
+    void theDeclarationNamesTheCharsetASavedFileIsIn() {
+        final var latin = StandardCharsets.ISO_8859_1;
+        assertEquals("<?xml version=\"1.0\" encoding='ISO-8859-1'?>\n<a/>",
+                this.language.declareCharset("<?xml version=\"1.0\" encoding='UTF-8'?>\n<a/>", latin));
+        assertEquals("<?xml version=\"1.0\" encoding=\"ISO-8859-1\" standalone=\"yes\"?><a/>",
+                this.language.declareCharset("<?xml version=\"1.0\" standalone=\"yes\"?><a/>", latin));
+        assertEquals("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?>\n<a/>",
+                this.language.declareCharset("<a/>", latin));
+        assertEquals("<a/>", this.language.declareCharset("<a/>", StandardCharsets.UTF_8));
+        assertEquals("<?xml version=\"1.0\"?><a/>",
+                this.language.declareCharset("<?xml version=\"1.0\"?><a/>", StandardCharsets.UTF_8));
+        final var same = "<?xml version=\"1.0\" encoding=\"latin1\"?><a/>";
+        assertEquals(same, this.language.declareCharset(same, latin), "another name of the same charset stays");
+    }
+
+    @Test
+    void bringsItsFeatures() {
+        assertTrue(this.language.highlighter().isPresent());
+        assertTrue(this.language.validator().isPresent());
+        assertTrue(this.language.formatter().isPresent());
+        assertTrue(this.language.escaper().isPresent());
+        assertEquals(StandardCharsets.UTF_8, this.language.defaultCharset());
+    }
+
+    @Test
+    void textsExistInEnglishAndGerman() {
+        final var english = ResourceBundle.getBundle("name.ulbricht.albedo.lang.xml.messages", Locale.ROOT);
+        final var german = ResourceBundle.getBundle("name.ulbricht.albedo.lang.xml.messages", Locale.GERMAN);
+        assertEquals(english.keySet(), german.keySet());
+        assertEquals("Als Zeichenreferenzen schreiben", german.getString("escaper.action"));
+    }
+
+    private static byte[] bytes(final String text) {
+        return text.getBytes(StandardCharsets.US_ASCII);
     }
 }

@@ -441,14 +441,35 @@ public final class EditorTabs {
         if (charset.isEmpty()) {
             return CompletableFuture.completedFuture(false);
         }
-        document.encoding(new Encoding(charset.get(), previous.bom() && Bom.supports(charset.get())));
-        tab.update();
-        return save(tab).thenApply(saved -> {
-            if (!saved) {
-                document.encoding(previous);
-                tab.update();
+        return saveWithEncoding(tab, charset.get());
+    }
+
+    /// Saves a document in a charset. Its language first adjusts the text to the charset, such as a declaration of
+    /// the charset in the text, as one edit that can be undone.
+    ///
+    /// @param tab the tab of the document
+    /// @param charset the charset
+    /// @return a future that tells whether the document was saved
+    public CompletableFuture<Boolean> saveWithEncoding(final EditorTab tab, final Charset charset) {
+        final var document = tab.document();
+        final var previous = document.encoding();
+        final var language = document.language().language();
+        final var adjusted = language.isEmpty() ? CompletableFuture.completedFuture(true)
+                : transform(tab, Messages.format("task.declare", tab.name()),
+                        text -> language.get().declareCharset(text, charset));
+        return adjusted.thenCompose(ready -> {
+            if (!ready) {
+                return CompletableFuture.completedFuture(false);
             }
-            return saved;
+            document.encoding(new Encoding(charset, previous.bom() && Bom.supports(charset)));
+            tab.update();
+            return save(tab).thenApply(saved -> {
+                if (!saved) {
+                    document.encoding(previous);
+                    tab.update();
+                }
+                return saved;
+            });
         });
     }
 

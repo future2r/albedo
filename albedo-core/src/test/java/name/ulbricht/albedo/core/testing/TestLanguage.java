@@ -103,6 +103,12 @@ public record TestLanguage(String id, String displayName, Set<String> extensions
         });
     }
 
+    /// Names the charset in a first line `CHARSET <name>`, if the text has one.
+    @Override
+    public String declareCharset(final String text, final Charset charset) {
+        return text.startsWith("CHARSET ") ? text.replaceFirst("^CHARSET [^\\n]*", "CHARSET " + charset.name()) : text;
+    }
+
     @Override
     public Optional<CharacterEscaper> escaper() {
         return Optional.of(new CharacterEscaper() {

@@ -97,6 +97,16 @@ public interface Language {
         return Optional.empty();
     }
 
+    /// Adjusts a text to the charset it is about to be saved in, for a format that names its charset in the text,
+    /// such as a declaration at its start. It runs in the background and should leave everything else as it is.
+    ///
+    /// @param text the text; lines are separated by `\n`
+    /// @param charset the charset the text will be saved in
+    /// @return the adjusted text; by default the text itself
+    default String declareCharset(final String text, final Charset charset) {
+        return text;
+    }
+
     /// Returns the commands that change a text of this language.
     ///
     /// @return the commands, in the order of the menu; none by default

@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-Milestone 8 of 12: JSON files. Albedo creates, opens, edits, saves and closes text files; each open
+Milestone 9 of 12: XML files. Albedo creates, opens, edits, saves and closes text files; each open
 file is a tab that marks unsaved changes and asks before they are lost. The charset of a file comes from its byte
 order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language finds in the file, otherwise it is
 UTF-8 if the bytes are valid UTF-8, otherwise the fallback of the language or the charset of the system. The status
@@ -57,7 +57,17 @@ closing bracket are errors in JSON; in JSON with comments the comma is only a wa
 is a warning. Formatting writes one member or element per line with the chosen indentation, or everything compact on
 one line; comments and blank lines between members stay. A text with an error is not formatted: the caret goes to the
 error. Characters a charset cannot hold are written as Unicode escapes inside strings. A file without a known
-extension that starts with an object or an array is recognized as JSON. XML follows in the next milestone.
+extension that starts with an object or an array is recognized as JSON.
+
+XML files (`.xml`, `.xsd`, `.xsl`, `.xslt`, `.svg`, `.pom`) take their charset from the XML declaration when they have
+no byte order mark. Tags, names, attributes, values, references, comments, CDATA sections, processing instructions
+and the document type are coloured. The JDK's parser checks that a text is well-formed and marks the first error;
+nothing is loaded from outside, neither an external document type nor external entities. Formatting puts every tag,
+comment and instruction on a line of its own, indented by its depth; an element with text in it, or with
+`xml:space="preserve"`, keeps its content as it is, and references and the document type stay as written. Characters
+a charset cannot hold become character references such as `&#x20AC;` in text and attribute values. Saving in another
+charset names it in the XML declaration, so the file is read back in the same charset. A file that starts
+with an XML declaration is XML; one that starts with a tag is likely XML.
 
 ## Design
 

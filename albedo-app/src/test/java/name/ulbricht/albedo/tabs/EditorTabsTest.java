@@ -365,6 +365,15 @@ final class EditorTabsTest {
     }
 
     @Test
+    void savingInAnotherCharsetLetsTheLanguageNameIt() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("declared.alpha"), "CHARSET UTF-8\n\u00e4\n");
+        final var tab = open(file);
+        assertTrue(await(onFx(() -> this.tabs.saveWithEncoding(tab, StandardCharsets.ISO_8859_1))));
+        assertEquals("CHARSET ISO-8859-1\n\u00e4\n", Files.readString(file, StandardCharsets.ISO_8859_1));
+        assertEquals(StandardCharsets.ISO_8859_1, onFx(() -> tab.document().encoding().charset()));
+    }
+
+    @Test
     void theLanguagesTheUserChoseAreRestored() throws Exception {
         final var first = Files.writeString(this.directory.resolve("first.alpha"), "KEY");
         final var second = Files.writeString(this.directory.resolve("second.alpha"), "KEY");
