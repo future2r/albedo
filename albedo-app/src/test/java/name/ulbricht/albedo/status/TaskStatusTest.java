@@ -12,7 +12,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
-import javafx.scene.control.ProgressBar;
+import javafx.scene.control.ToggleGroup;
 
 import name.ulbricht.albedo.core.task.TaskService;
 
@@ -20,7 +20,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-final class TaskFieldTest {
+final class TaskStatusTest {
 
     private Locale locale;
     private TaskService tasks;
@@ -41,8 +41,8 @@ final class TaskFieldTest {
 
     @Test
     void aLongTaskIsShownWithItsProgressAndCanBeCancelled() throws Exception {
-        final var field = onFx(() -> new TaskField(this.tasks));
-        assertFalse(onFx(field::isVisible), "nothing runs");
+        final var status = onFx(() -> new TaskStatus(this.tasks));
+        assertFalse(onFx(() -> status.shownProperty().get()), "nothing runs");
 
         final var started = new CountDownLatch(1);
         final var task = this.tasks.run("Opening big.txt", () -> {
@@ -52,26 +52,26 @@ final class TaskFieldTest {
             return null;
         });
         started.await(5, TimeUnit.SECONDS);
-        eventually("the task is shown", field::isVisible);
-        assertEquals("Opening big.txt", onFx(field::getText));
-        assertEquals(0.25, onFx(() -> ((ProgressBar) field.getGraphic()).getProgress()));
+        eventually("the task is shown", () -> status.shownProperty().get());
+        assertEquals("Opening big.txt", onFx(() -> status.textProperty().get()));
+        assertEquals(0.25, onFx(() -> status.progressProperty().get()));
 
-        final var items = onFx(() -> TaskField.items(this.tasks));
-        assertEquals(1, items.size());
-        assertEquals("Cancel: Opening big.txt", items.getFirst().getText());
+        final var entries = onFx(status::entries);
+        assertEquals(1, entries.size());
+        assertEquals("Cancel: Opening big.txt", entries.getFirst().text());
         onFx(() -> {
-            items.getFirst().fire();
+            StatusBarController.item(entries.getFirst(), new ToggleGroup()).fire();
             return null;
         });
         assertThrows(CancellationException.class, () -> task.result().get(5, TimeUnit.SECONDS));
-        eventually("a finished task is hidden", () -> !field.isVisible());
+        eventually("a finished task is hidden", () -> !status.shownProperty().get());
     }
 
     @Test
     void quickWorkIsNotShown() throws Exception {
         final var task = this.tasks.run("Quick", () -> "done");
         task.result().get(5, TimeUnit.SECONDS);
-        assertTrue(TaskField.shown(this.tasks).isEmpty());
+        assertTrue(TaskStatus.shown(this.tasks).isEmpty());
     }
 
     @Test
@@ -83,8 +83,8 @@ final class TaskFieldTest {
                 return null;
             });
         }
-        eventually("all are shown", () -> TaskField.shown(this.tasks).size() == 3);
-        assertEquals("Task 1 +2", TaskField.text(TaskField.shown(this.tasks)));
+        eventually("all are shown", () -> TaskStatus.shown(this.tasks).size() == 3);
+        assertEquals("Task 1 +2", TaskStatus.text(TaskStatus.shown(this.tasks)));
         finish.countDown();
     }
 }

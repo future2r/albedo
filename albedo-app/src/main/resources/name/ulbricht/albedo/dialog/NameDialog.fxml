@@ -1,0 +1,22 @@
+<?import javafx.scene.control.ButtonType?>
+<?import javafx.scene.control.DialogPane?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.VBox?>
+
+<!-- Asks for the name of a file or folder; the header says what the name is for -->
+<DialogPane xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+            fx:controller="name.ulbricht.albedo.dialog.NameController"
+            fx:id="pane">
+    <buttonTypes>
+        <ButtonType fx:constant="OK"/>
+        <ButtonType fx:constant="CANCEL"/>
+    </buttonTypes>
+    <content>
+        <VBox spacing="6">
+            <Label text="%name.label"/>
+            <TextField fx:id="field" styleClass="name-field"/>
+            <Label fx:id="hint" text="%name.invalid" styleClass="name-hint"/>
+        </VBox>
+    </content>
+</DialogPane>

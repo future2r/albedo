@@ -48,8 +48,8 @@ final class DialogTextsTest {
         final var chosen = onFx(() -> {
             final var form = FormatOptionsDialog.form(List.of(TestLanguage.UPPER, TestLanguage.WIDTH),
                     FormatSettings.defaults().with(TestLanguage.WIDTH, 100));
-            final var box = (CheckBox) form.pane().getChildren().get(0);
-            final var spinner = (Spinner<?>) form.pane().getChildren().get(2);
+            final var box = (CheckBox) form.fields().getChildren().get(0);
+            final var spinner = (Spinner<?>) form.fields().getChildren().get(2);
             assertEquals(100, spinner.getValue());
             box.setSelected(true);
             final var typed = form.values().apply(FormatSettings.defaults());

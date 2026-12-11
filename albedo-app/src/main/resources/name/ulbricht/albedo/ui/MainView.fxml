@@ -1,0 +1,98 @@
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.Menu?>
+<?import javafx.scene.control.MenuBar?>
+<?import javafx.scene.control.MenuItem?>
+<?import javafx.scene.control.SeparatorMenuItem?>
+<?import javafx.scene.control.SplitPane?>
+<?import javafx.scene.image.ImageView?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<!--
+    The main window: the menu bar, the folder on the left and the editors in the middle. The controller adds the tree
+    of the folder, the tabs of the editors and the status bar, the items of the Theme menu and the commands of the
+    language of the selected document to the Code menu.
+-->
+<BorderPane xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+            fx:controller="name.ulbricht.albedo.ui.MainController"
+            fx:id="root" styleClass="main-window">
+    <top>
+        <MenuBar>
+            <Menu text="%menu.file">
+                <MenuItem text="%menu.file.new" accelerator="Shortcut+N" onAction="#newFile"/>
+                <MenuItem text="%menu.file.open" accelerator="Shortcut+O" onAction="#open"/>
+                <MenuItem text="%menu.file.openFolder" accelerator="Shortcut+Shift+O" onAction="#openFolder"/>
+                <MenuItem fx:id="closeFolder" text="%menu.file.closeFolder" onAction="#closeFolder"/>
+                <SeparatorMenuItem/>
+                <MenuItem fx:id="save" text="%menu.file.save" accelerator="Shortcut+S" onAction="#save"/>
+                <MenuItem fx:id="saveAs" text="%menu.file.saveAs" accelerator="Shortcut+Shift+S" onAction="#saveAs"/>
+                <SeparatorMenuItem/>
+                <MenuItem fx:id="close" text="%menu.file.close" accelerator="Shortcut+W" onAction="#close"/>
+                <SeparatorMenuItem/>
+                <MenuItem text="%menu.file.exit" onAction="#exit"/>
+            </Menu>
+            <!-- undo, redo and the clipboard have no shortcuts here: the editor handles them itself -->
+            <Menu fx:id="edit" text="%menu.edit">
+                <MenuItem text="%menu.edit.undo" onAction="#undo"/>
+                <MenuItem text="%menu.edit.redo" onAction="#redo"/>
+                <SeparatorMenuItem/>
+                <MenuItem text="%menu.edit.cut" onAction="#cut"/>
+                <MenuItem text="%menu.edit.copy" onAction="#copy"/>
+                <MenuItem text="%menu.edit.paste" onAction="#paste"/>
+                <SeparatorMenuItem/>
+                <MenuItem text="%menu.edit.selectAll" onAction="#selectAll"/>
+                <SeparatorMenuItem/>
+                <MenuItem text="%menu.edit.find" accelerator="Shortcut+F" onAction="#find"/>
+                <MenuItem text="%menu.edit.replace" accelerator="Shortcut+H" onAction="#replace"/>
+                <MenuItem text="%menu.edit.findNext" accelerator="F3" onAction="#findNext"/>
+                <MenuItem text="%menu.edit.findPrevious" accelerator="Shift+F3" onAction="#findPrevious"/>
+                <MenuItem text="%menu.edit.goToLine" accelerator="Shortcut+G" onAction="#goToLine"/>
+                <SeparatorMenuItem/>
+                <MenuItem fx:id="toggleComment" text="%menu.edit.toggleComment" onAction="#toggleComment"/>
+            </Menu>
+            <Menu fx:id="code" text="%menu.code" onShowing="#codeMenuShowing">
+                <MenuItem fx:id="format" text="%menu.code.format" accelerator="Shortcut+Shift+F" onAction="#format"/>
+                <MenuItem fx:id="formatOptions" text="%menu.code.formatOptions" onAction="#formatOptions"/>
+            </Menu>
+            <Menu text="%menu.view">
+                <Menu fx:id="theme" text="%menu.view.theme"/>
+            </Menu>
+            <Menu text="%menu.help">
+                <MenuItem fx:id="plugins" text="%menu.help.plugins" onAction="#showPlugins"/>
+                <SeparatorMenuItem/>
+                <MenuItem text="%menu.help.about" onAction="#about"/>
+            </Menu>
+        </MenuBar>
+    </top>
+    <center>
+        <SplitPane dividerPositions="0.22">
+            <StackPane fx:id="side" styleClass="side-panel" SplitPane.resizableWithParent="false">
+                <VBox fx:id="treePlaceholder" styleClass="tree-placeholder">
+                    <Label text="%tree.empty" styleClass="placeholder"/>
+                    <Button text="%tree.openFolder" onAction="#openFolder"/>
+                </VBox>
+            </StackPane>
+            <StackPane fx:id="editorArea" styleClass="editor-area">
+                <VBox fx:id="welcome" styleClass="welcome">
+                    <ImageView fx:id="welcomeIcon" fitWidth="96" fitHeight="96" smooth="true"/>
+                    <Label text="%app.title" styleClass="welcome-title"/>
+                    <Label text="%welcome.text" styleClass="welcome-text"/>
+                    <GridPane styleClass="welcome-shortcuts">
+                        <Label text="%welcome.new" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+                        <Label fx:id="newShortcut" styleClass="welcome-shortcut"
+                               GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+                        <Label text="%welcome.open" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
+                        <Label fx:id="openShortcut" styleClass="welcome-shortcut"
+                               GridPane.rowIndex="1" GridPane.columnIndex="1"/>
+                        <Label text="%welcome.openFolder" GridPane.rowIndex="2" GridPane.columnIndex="0"/>
+                        <Label fx:id="openFolderShortcut" styleClass="welcome-shortcut"
+                               GridPane.rowIndex="2" GridPane.columnIndex="1"/>
+                    </GridPane>
+                </VBox>
+            </StackPane>
+        </SplitPane>
+    </center>
+</BorderPane>

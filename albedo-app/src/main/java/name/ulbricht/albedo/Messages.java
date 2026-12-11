@@ -17,8 +17,15 @@ public final class Messages {
     /// @param key the key of the text
     /// @return the text in the language of the default locale
     public static String get(final String key) {
+        return bundle().getString(key);
+    }
+
+    /// Returns the texts, for the `%key` references of the FXML files.
+    ///
+    /// @return the texts in the language of the default locale
+    public static ResourceBundle bundle() {
         // ResourceBundle caches the bundles per locale, so a changed default locale takes effect
-        return ResourceBundle.getBundle(BUNDLE).getString(key);
+        return ResourceBundle.getBundle(BUNDLE);
     }
 
     /// Returns a text with its placeholders `{0}`, `{1}`, … replaced.

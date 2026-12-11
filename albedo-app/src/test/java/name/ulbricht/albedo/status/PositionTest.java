@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 
 import jfx.incubator.scene.control.richtext.TextPos;
 
-final class PositionFieldTest {
+final class PositionTest {
 
     private Locale locale;
 
@@ -35,11 +35,11 @@ final class PositionFieldTest {
             editor.load("first\nsecond\nthird");
             final var area = editor.area();
             area.select(TextPos.ofLeading(1, 2));
-            final var caret = PositionField.describe(area, area.getSelection());
+            final var caret = StatusBarViewModel.position(area, area.getSelection());
             area.select(TextPos.ofLeading(0, 3), TextPos.ofLeading(2, 1));
-            final var lines = PositionField.describe(area, area.getSelection());
+            final var lines = StatusBarViewModel.position(area, area.getSelection());
             area.select(TextPos.ofLeading(1, 1), TextPos.ofLeading(1, 4));
-            return new String[] {caret, lines, PositionField.describe(area, area.getSelection())};
+            return new String[] {caret, lines, StatusBarViewModel.position(area, area.getSelection())};
         });
         assertEquals("Ln 2, Col 3", texts[0]);
         assertEquals("Ln 3, Col 2 (11 selected)", texts[1]);

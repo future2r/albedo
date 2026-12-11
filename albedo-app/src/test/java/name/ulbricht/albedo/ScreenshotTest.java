@@ -31,7 +31,7 @@ import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
-import name.ulbricht.albedo.ui.MainWindow;
+import name.ulbricht.albedo.ui.MainView;
 import name.ulbricht.albedo.ui.UiTesting;
 
 import org.junit.jupiter.api.Test;
@@ -77,8 +77,8 @@ final class ScreenshotTest {
         return new Shot(window.root(), window.themes());
     }
 
-    private static MainWindow mainWindow(final Theme theme) {
-        final var window = new MainWindow(new SettingsStore(InMemoryPreferences.root()), languages(), TASKS, WATCHER);
+    private static MainView mainWindow(final Theme theme) {
+        final var window = MainView.load(new SettingsStore(InMemoryPreferences.root()), languages(), TASKS, WATCHER);
         window.themes().themeProperty().set(theme);
         return window;
     }

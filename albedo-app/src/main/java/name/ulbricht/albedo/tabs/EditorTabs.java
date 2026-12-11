@@ -377,8 +377,8 @@ public final class EditorTabs {
         return tab.findBar().get().next(forward);
     }
 
-    private FindBar findBar(final EditorTab tab) {
-        return tab.showFindBar(() -> new FindBar(tab.editor(), this.tasks,
+    private FindBarView findBar(final EditorTab tab) {
+        return tab.showFindBar(() -> FindBarView.load(tab.editor(), this.tasks,
                 change -> transform(tab, Messages.format("task.replace", tab.name()), change::apply),
                 tab::hideFindBar));
     }

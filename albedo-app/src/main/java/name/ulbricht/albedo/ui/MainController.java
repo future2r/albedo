@@ -1,0 +1,321 @@
+package name.ulbricht.albedo.ui;
+
+import java.nio.file.Path;
+import java.util.function.Consumer;
+
+import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
+import javafx.fxml.FXML;
+import javafx.scene.Node;
+import javafx.scene.Parent;
+import javafx.scene.control.Label;
+import javafx.scene.control.Menu;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.RadioMenuItem;
+import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.ToggleGroup;
+import javafx.scene.image.ImageView;
+import javafx.scene.input.KeyCharacterCombination;
+import javafx.scene.input.KeyCombination;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.StackPane;
+import javafx.stage.Window;
+
+import name.ulbricht.albedo.Messages;
+import name.ulbricht.albedo.dialog.ErrorDialog;
+import name.ulbricht.albedo.dialog.FormatOptionsDialog;
+import name.ulbricht.albedo.status.StatusBarView;
+import name.ulbricht.albedo.theme.Theme;
+
+import jfx.incubator.scene.control.richtext.CodeArea;
+
+/// The controller of `MainView.fxml`: binds the menus to the [MainViewModel], puts the tree, the editors and the
+/// status bar into their places and runs the commands of the menus.
+///
+/// Without a folder the left side offers to open one; the middle shows the most important shortcuts while no
+/// document is open.
+final class MainController {
+
+    private final MainViewModel model;
+    private final StatusBarView status;
+
+    @FXML
+    private BorderPane root;
+    @FXML
+    private MenuItem closeFolder;
+    @FXML
+    private MenuItem save;
+    @FXML
+    private MenuItem saveAs;
+    @FXML
+    private MenuItem close;
+    @FXML
+    private Menu edit;
+    @FXML
+    private MenuItem toggleComment;
+    @FXML
+    private Menu code;
+    @FXML
+    private MenuItem format;
+    @FXML
+    private MenuItem formatOptions;
+    @FXML
+    private Menu theme;
+    @FXML
+    private MenuItem plugins;
+    @FXML
+    private StackPane side;
+    @FXML
+    private Node treePlaceholder;
+    @FXML
+    private StackPane editorArea;
+    @FXML
+    private Node welcome;
+    @FXML
+    private ImageView welcomeIcon;
+    @FXML
+    private Label newShortcut;
+    @FXML
+    private Label openShortcut;
+    @FXML
+    private Label openFolderShortcut;
+
+    /// Creates the controller.
+    ///
+    /// @param model the view model of the window
+    /// @param status the status bar
+    MainController(final MainViewModel model, final StatusBarView status) {
+        this.model = model;
+        this.status = status;
+    }
+
+    @FXML
+    private void initialize() {
+        final var noDocument = this.model.noDocumentProperty();
+        this.closeFolder.disableProperty().bind(this.model.noFolderProperty());
+        this.save.disableProperty().bind(noDocument);
+        this.saveAs.disableProperty().bind(noDocument);
+        this.close.disableProperty().bind(noDocument);
+        // every item of the Edit menu acts on the selected document
+        this.edit.getItems().forEach(item -> item.disableProperty().bind(noDocument));
+        // the shortcut is the character "/", which needs Shift on many keyboards
+        this.toggleComment.setAccelerator(new KeyCharacterCombination("/", KeyCombination.SHORTCUT_DOWN,
+                KeyCombination.SHIFT_ANY));
+        this.format.disableProperty().bind(this.model.formatDisabledProperty());
+        this.formatOptions.disableProperty().bind(this.model.formatOptionsDisabledProperty());
+        this.plugins.setDisable(this.model.languages().pluginFolder().isEmpty());
+        themeMenu();
+
+        final var tree = this.model.tree().view();
+        this.side.getChildren().add(tree);
+        final var noFolder = this.model.noFolderProperty();
+        this.treePlaceholder.visibleProperty().bind(noFolder);
+        tree.visibleProperty().bind(noFolder.map(none -> !none));
+
+        final var editors = this.model.tabs().pane();
+        this.editorArea.getChildren().add(editors);
+        final var noTabs = Bindings.isEmpty(editors.getTabs());
+        this.welcome.visibleProperty().bind(noTabs);
+        editors.visibleProperty().bind(noTabs.not());
+        this.welcomeIcon.setImage(AppIcons.image(128));
+        this.newShortcut.setText(shortcut("Shortcut+N"));
+        this.openShortcut.setText(shortcut("Shortcut+O"));
+        this.openFolderShortcut.setText(shortcut("Shortcut+Shift+O"));
+
+        this.root.setBottom(this.status.root());
+        // a plugin that was not loaded should not go unnoticed; the about dialog says why
+        this.model.pluginNotice().ifPresent(notice -> this.status.notice(notice, this::about));
+    }
+
+    /// Returns the root of the window.
+    ///
+    /// @return the root
+    Parent root() {
+        return this.root;
+    }
+
+    /// Closes the window once every document is closed; the user may keep a document with unsaved changes.
+    @FXML
+    void exit() {
+        this.model.closeAll().thenAccept(closed -> {
+            if (closed) {
+                window().hide();
+            }
+        });
+    }
+
+    /// One item for each theme; the selected one follows the theme.
+    private void themeMenu() {
+        final var group = new ToggleGroup();
+        for (final var choice : Theme.values()) {
+            final var item = new RadioMenuItem(choice.displayName());
+            item.setUserData(choice);
+            item.setToggleGroup(group);
+            this.theme.getItems().add(item);
+        }
+        final var property = this.model.themes().themeProperty();
+        property.subscribe(current -> group.getToggles().stream()
+                .filter(toggle -> toggle.getUserData() == current)
+                .findFirst()
+                .ifPresent(group::selectToggle));
+        group.selectedToggleProperty().subscribe(toggle -> {
+            if (toggle != null) {
+                property.set((Theme) toggle.getUserData());
+            }
+        });
+    }
+
+    /// Finds the commands of the language of the selected document anew whenever the Code menu opens.
+    @FXML
+    private void codeMenuShowing() {
+        this.code.getItems().setAll(this.format, this.formatOptions);
+        final var commands = this.model.commands();
+        if (!commands.isEmpty()) {
+            this.code.getItems().add(new SeparatorMenuItem());
+        }
+        for (final var command : commands) {
+            final var item = new MenuItem(command.displayName());
+            item.setMnemonicParsing(false);
+            item.setOnAction(_ -> this.model.run(command));
+            this.code.getItems().add(item);
+        }
+    }
+
+    @FXML
+    private void newFile() {
+        this.model.tabs().newFile();
+    }
+
+    @FXML
+    private void open() {
+        this.model.tabs().open();
+    }
+
+    /// Asks for a folder and opens it in the tree.
+    @FXML
+    private void openFolder() {
+        this.model.dialogs().openFolder(window()).ifPresent(this.model::openFolder);
+    }
+
+    @FXML
+    private void closeFolder() {
+        this.model.tree().close();
+    }
+
+    @FXML
+    private void save() {
+        this.model.tabs().saveSelected();
+    }
+
+    @FXML
+    private void saveAs() {
+        this.model.tabs().saveSelectedAs();
+    }
+
+    @FXML
+    private void close() {
+        this.model.tabs().closeSelected();
+    }
+
+    // the shortcuts of undo, redo and the clipboard are handled by the editor itself, so their items have none
+    @FXML
+    private void undo() {
+        onArea(area -> area.undo());
+    }
+
+    @FXML
+    private void redo() {
+        onArea(area -> area.redo());
+    }
+
+    @FXML
+    private void cut() {
+        onArea(area -> area.cut());
+    }
+
+    @FXML
+    private void copy() {
+        onArea(area -> area.copy());
+    }
+
+    @FXML
+    private void paste() {
+        onArea(area -> area.paste());
+    }
+
+    @FXML
+    private void selectAll() {
+        onArea(area -> area.selectAll());
+    }
+
+    @FXML
+    private void find() {
+        this.model.withSelected(tab -> this.model.tabs().find(tab, false));
+    }
+
+    @FXML
+    private void replace() {
+        this.model.withSelected(tab -> this.model.tabs().find(tab, true));
+    }
+
+    @FXML
+    private void findNext() {
+        this.model.withSelected(tab -> this.model.tabs().findNext(tab, true));
+    }
+
+    @FXML
+    private void findPrevious() {
+        this.model.withSelected(tab -> this.model.tabs().findNext(tab, false));
+    }
+
+    @FXML
+    private void goToLine() {
+        this.model.withSelected(this.model.tabs()::goToLine);
+    }
+
+    @FXML
+    private void toggleComment() {
+        this.model.withSelected(tab -> tab.editor().toggleComment());
+    }
+
+    @FXML
+    private void format() {
+        this.model.formatSelected();
+    }
+
+    /// Asks for the options of the formatter of the language of the selected document and stores them.
+    @FXML
+    private void formatOptions() {
+        this.model.formatChoice().ifPresent(choice -> FormatOptionsDialog.choose(window(), this.model.themes(),
+                choice.language(), choice.options(), choice.current()).ifPresent(choice.store()));
+    }
+
+    /// Shows the plugin folder in the file manager.
+    @FXML
+    private void showPlugins() {
+        this.model.showPlugins().exceptionallyAsync(error -> {
+            final var cause = error.getCause() == null ? error : error.getCause();
+            final var folder = this.model.languages().pluginFolder().map(Path::getFileName).orElse(null);
+            ErrorDialog.show(window(), this.model.themes(), Messages.format("error.show", folder),
+                    String.valueOf(cause.getLocalizedMessage()));
+            return null;
+        }, Platform::runLater);
+    }
+
+    @FXML
+    private void about() {
+        AboutDialog.show(window(), this.model.themes(), this.model.languages());
+    }
+
+    private void onArea(final Consumer<CodeArea> action) {
+        this.model.withSelected(tab -> action.accept(tab.editor().area()));
+    }
+
+    private Window window() {
+        return this.root.getScene().getWindow();
+    }
+
+    private static String shortcut(final String shortcut) {
+        return KeyCombination.keyCombination(shortcut).getDisplayText();
+    }
+}

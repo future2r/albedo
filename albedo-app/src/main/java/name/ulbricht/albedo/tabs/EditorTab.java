@@ -10,14 +10,9 @@ import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.ReadOnlyStringWrapper;
-import javafx.scene.control.Button;
-import javafx.scene.control.Label;
 import javafx.scene.control.Tab;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.Region;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.document.Document;
@@ -46,7 +41,7 @@ public final class EditorTab {
             new ReadOnlyObjectWrapper<>(this, "path", Optional.empty());
     private final BorderPane content = new BorderPane();
     private int writing;
-    private FindBar findBar;
+    private FindBarView findBar;
 
     EditorTab(final Document document) {
         this.document = document;
@@ -131,29 +126,20 @@ public final class EditorTab {
     /// @param reload reads the file again and discards the unsaved changes
     /// @param keep keeps the unsaved changes; saving overwrites the file
     void showChanged(final Runnable reload, final Runnable keep) {
-        final var text = new Label(Messages.format("changed.text", name()));
-        final var space = new Region();
-        HBox.setHgrow(space, Priority.ALWAYS);
-        final var reloadButton = new Button(Messages.get("changed.reload"));
-        reloadButton.setOnAction(_ -> {
+        this.content.setTop(ChangedBarView.load(Messages.format("changed.text", name()), () -> {
             hideChanged();
             reload.run();
-        });
-        final var keepButton = new Button(Messages.get("changed.keep"));
-        keepButton.setOnAction(_ -> {
+        }, () -> {
             hideChanged();
             keep.run();
-        });
-        final var bar = new HBox(text, space, reloadButton, keepButton);
-        bar.getStyleClass().add("changed-bar");
-        this.content.setTop(bar);
+        }));
     }
 
     /// Shows the find bar below the editor, created on first use.
     ///
     /// @param create creates the bar
     /// @return the bar
-    FindBar showFindBar(final Supplier<FindBar> create) {
+    FindBarView showFindBar(final Supplier<FindBarView> create) {
         if (this.findBar == null) {
             this.findBar = create.get();
         }
@@ -173,7 +159,7 @@ public final class EditorTab {
     /// Returns the find bar while it is shown.
     ///
     /// @return the bar, empty while it is hidden
-    Optional<FindBar> findBar() {
+    Optional<FindBarView> findBar() {
         return this.content.getBottom() == null ? Optional.empty() : Optional.ofNullable(this.findBar);
     }
 

@@ -1,24 +1,20 @@
 package name.ulbricht.albedo.dialog;
 
 import java.util.Optional;
-import java.util.regex.Pattern;
 
 import javafx.application.Platform;
-import javafx.beans.binding.Bindings;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
-import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
-import javafx.scene.layout.VBox;
+import javafx.scene.control.DialogPane;
 import javafx.stage.Window;
 
 import name.ulbricht.albedo.Messages;
+import name.ulbricht.albedo.Views;
 import name.ulbricht.albedo.theme.ThemeManager;
 
-/// Asks for a line to go to, and optionally a column: `12` or `12:5`, counted from 1.
+/// Asks for a line to go to, and optionally a column: `12` or `12:5`, counted from 1. The layout is
+/// `GoToLineDialog.fxml`, the state the [GoToLineViewModel].
 public final class GoToLineDialog {
-
-    private static final Pattern POSITION = Pattern.compile("\\s*(\\d{1,9})\\s*(?:[:,]\\s*(\\d{1,9})\\s*)?");
 
     private GoToLineDialog() {
     }
@@ -33,40 +29,18 @@ public final class GoToLineDialog {
     ///     cancelled
     public static Optional<Position> ask(final Window owner, final ThemeManager themes, final int lines,
             final int current) {
-        final var field = new TextField(String.valueOf(current));
+        final var model = new GoToLineViewModel(lines, current);
+        final var controller = new GoToLineController(model);
+        final DialogPane pane = Views.load(GoToLineDialog.class, controller);
         final var dialog = new Dialog<Position>();
         dialog.initOwner(owner);
         dialog.setTitle(Messages.get("app.title"));
-        dialog.setHeaderText(Messages.get("goto.header"));
-        final var pane = dialog.getDialogPane();
-        pane.getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
-        pane.setContent(new VBox(6, new Label(Messages.format("goto.label", String.valueOf(lines))), field));
-        pane.lookupButton(ButtonType.OK).disableProperty().bind(Bindings.createBooleanBinding(
-                () -> parse(field.getText(), lines).isEmpty(), field.textProperty()));
+        dialog.setDialogPane(pane);
         themes.install(pane);
-        dialog.setResultConverter(button -> button == ButtonType.OK ? parse(field.getText(), lines).orElse(null)
+        dialog.setResultConverter(button -> button == ButtonType.OK ? model.positionProperty().get().orElse(null)
                 : null);
-        Platform.runLater(() -> {
-            field.requestFocus();
-            field.selectAll();
-        });
+        Platform.runLater(controller::focus);
         return dialog.showAndWait();
-    }
-
-    /// Reads a position.
-    ///
-    /// @param text `line` or `line:column`
-    /// @param lines the number of lines
-    /// @return the position, empty if the text is none or the line does not exist
-    static Optional<Position> parse(final String text, final int lines) {
-        final var matcher = POSITION.matcher(text);
-        if (!matcher.matches()) {
-            return Optional.empty();
-        }
-        final var line = Integer.parseInt(matcher.group(1));
-        final var column = matcher.group(2) == null ? 1 : Integer.parseInt(matcher.group(2));
-        return line >= 1 && line <= lines && column >= 1 ? Optional.of(new Position(line, column))
-                : Optional.empty();
     }
 
     /// A position in a text.

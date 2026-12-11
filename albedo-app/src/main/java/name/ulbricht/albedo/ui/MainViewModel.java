@@ -1,0 +1,344 @@
+package name.ulbricht.albedo.ui;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+
+import javafx.application.Platform;
+import javafx.beans.value.ObservableValue;
+
+import name.ulbricht.albedo.Messages;
+import name.ulbricht.albedo.core.io.DocumentReader;
+import name.ulbricht.albedo.core.language.LanguageChoice;
+import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.language.LanguageResolver;
+import name.ulbricht.albedo.core.settings.Session;
+import name.ulbricht.albedo.core.settings.SettingsStore;
+import name.ulbricht.albedo.core.settings.WindowBounds;
+import name.ulbricht.albedo.core.task.TaskService;
+import name.ulbricht.albedo.core.workspace.DiskWatcher;
+import name.ulbricht.albedo.core.workspace.Workspace;
+import name.ulbricht.albedo.dialog.FileDialogs;
+import name.ulbricht.albedo.spi.FormatOption;
+import name.ulbricht.albedo.spi.FormatSettings;
+import name.ulbricht.albedo.spi.Language;
+import name.ulbricht.albedo.spi.LanguageCommand;
+import name.ulbricht.albedo.tabs.EditorTab;
+import name.ulbricht.albedo.tabs.EditorTabs;
+import name.ulbricht.albedo.theme.Theme;
+import name.ulbricht.albedo.theme.ThemeManager;
+import name.ulbricht.albedo.tree.FileManager;
+import name.ulbricht.albedo.tree.TreeActions;
+import name.ulbricht.albedo.tree.WorkspaceTree;
+
+/// The view model of the main window: the open documents, the opened folder, the theme, the session that is
+/// restored on the next start, and what the menus act on.
+///
+/// The tree follows the selected document.
+final class MainViewModel {
+
+    private static final String THEME = "theme";
+    private static final Executor FX = Platform::runLater;
+
+    private final SettingsStore settings;
+    private final LanguageRegistry languages;
+    // languages the user chose for files in the last session that no plugin brings now; kept for the next session
+    private final Map<Path, String> unknownLanguages = new HashMap<>();
+    private final TaskService tasks;
+    private final FileDialogs dialogs;
+    private final ThemeManager themes;
+    private final EditorTabs tabs;
+    private final WorkspaceTree tree;
+
+    /// Creates the view model.
+    ///
+    /// @param settings the settings to read and write
+    /// @param languages the languages Albedo knows
+    /// @param tasks runs slow work in the background
+    /// @param watcher watches the folders of the tree and of the open files
+    MainViewModel(final SettingsStore settings, final LanguageRegistry languages, final TaskService tasks,
+            final DiskWatcher watcher) {
+        this.settings = settings;
+        this.languages = languages;
+        this.tasks = tasks;
+        this.dialogs = new FileDialogs(settings.lastDirectories());
+        this.themes = new ThemeManager(settings.get(THEME, Theme.SYSTEM));
+        this.themes.themeProperty().subscribe((_, theme) -> settings.put(THEME, theme));
+        this.tabs = new EditorTabs(tasks, DocumentReader.system(), new LanguageResolver(languages), this.dialogs,
+                this.themes, watcher);
+        this.tree = new WorkspaceTree(tasks, watcher, file -> this.tabs.open(List.of(file)));
+        TreeActions.install(this.tree, this.tabs, tasks, this.themes, FileManager.system());
+        // the tree shows the selected document, also after it was saved under another name; two tabs may have the
+        // same name, so a new selection counts on its own
+        this.tabs.selectedProperty().subscribe(_ -> revealSelected());
+        this.tabs.selectedProperty().flatMap(EditorTab::pathProperty).subscribe((_, _) -> revealSelected());
+    }
+
+    /// Returns the theme manager.
+    ///
+    /// @return the theme manager
+    ThemeManager themes() {
+        return this.themes;
+    }
+
+    /// Returns the open documents.
+    ///
+    /// @return the tabs of the documents
+    EditorTabs tabs() {
+        return this.tabs;
+    }
+
+    /// Returns the tree of the opened folder.
+    ///
+    /// @return the tree
+    WorkspaceTree tree() {
+        return this.tree;
+    }
+
+    /// Returns the work that runs in the background.
+    ///
+    /// @return the task service
+    TaskService tasks() {
+        return this.tasks;
+    }
+
+    /// Returns the dialogs that choose files and folders.
+    ///
+    /// @return the dialogs
+    FileDialogs dialogs() {
+        return this.dialogs;
+    }
+
+    /// Returns the languages Albedo knows.
+    ///
+    /// @return the registry of the languages
+    LanguageRegistry languages() {
+        return this.languages;
+    }
+
+    /// Returns the notice of the status bar about plugins that were not loaded.
+    ///
+    /// @return the notice, empty if every plugin was loaded
+    Optional<String> pluginNotice() {
+        final var problems = this.languages.problems();
+        return problems.isEmpty() ? Optional.empty()
+                : Optional.of(Messages.format("status.plugins", problems.size()));
+    }
+
+    /// The title of the window: the name of the selected document, which changes when it is saved under another
+    /// name.
+    ///
+    /// @return the title
+    ObservableValue<String> titleProperty() {
+        return this.tabs.selectedProperty()
+                .flatMap(EditorTab::nameProperty)
+                .map(name -> Messages.format("app.title.document", name))
+                .orElse(Messages.get("app.title"));
+    }
+
+    /// Whether no document is selected.
+    ///
+    /// @return `true` while there is none
+    ObservableValue<Boolean> noDocumentProperty() {
+        return this.tabs.selectedProperty().map(_ -> false).orElse(true);
+    }
+
+    /// Whether no folder is open.
+    ///
+    /// @return `true` while there is none
+    ObservableValue<Boolean> noFolderProperty() {
+        return this.tree.workspaceProperty().map(_ -> false).orElse(true);
+    }
+
+    /// Whether the language of the selected document cannot format it; bound, so the shortcut works whether the
+    /// menu was opened or not.
+    ///
+    /// @return `true` while the selected document has no formatter
+    ObservableValue<Boolean> formatDisabledProperty() {
+        return this.tabs.selectedProperty().flatMap(EditorTab::languageProperty)
+                .map(choice -> choice.language().flatMap(Language::formatter).isEmpty()).orElse(true);
+    }
+
+    /// Whether the formatter of the selected document has no options.
+    ///
+    /// @return `true` while there are none to choose
+    ObservableValue<Boolean> formatOptionsDisabledProperty() {
+        return this.tabs.selectedProperty().flatMap(EditorTab::languageProperty)
+                .map(choice -> choice.language().flatMap(Language::formatter)
+                        .map(found -> found.options().isEmpty()).orElse(true))
+                .orElse(true);
+    }
+
+    /// Runs an action on the selected document, if there is one.
+    ///
+    /// @param action the action
+    void withSelected(final Consumer<EditorTab> action) {
+        Optional.ofNullable(this.tabs.selectedProperty().get()).ifPresent(action);
+    }
+
+    /// Returns the language of the selected document.
+    ///
+    /// @return the language, empty for plain text or without a document
+    Optional<Language> selectedLanguage() {
+        return Optional.ofNullable(this.tabs.selectedProperty().get())
+                .flatMap(tab -> tab.document().language().language());
+    }
+
+    /// Returns the commands of the language of the selected document, for the Code menu.
+    ///
+    /// @return the commands
+    List<LanguageCommand> commands() {
+        return selectedLanguage().map(Language::commands).orElse(List.of());
+    }
+
+    /// Runs a command of a language on the selected document.
+    ///
+    /// @param command the command
+    void run(final LanguageCommand command) {
+        withSelected(tab -> this.tabs.run(tab, command));
+    }
+
+    /// Formats the selected document with the options the user chose for its language.
+    void formatSelected() {
+        final var tab = this.tabs.selectedProperty().get();
+        final var language = selectedLanguage();
+        final var formatter = language.flatMap(Language::formatter);
+        if (tab != null && formatter.isPresent()) {
+            this.tabs.format(tab, this.settings.formatSettings(language.get().id(), formatter.get().options()));
+        }
+    }
+
+    /// Returns what the dialog of the format options needs for the language of the selected document.
+    ///
+    /// @return the options and their values, empty if the language has no formatter
+    Optional<FormatChoice> formatChoice() {
+        final var language = selectedLanguage();
+        final var formatter = language.flatMap(Language::formatter);
+        if (formatter.isEmpty()) {
+            return Optional.empty();
+        }
+        final var id = language.get().id();
+        final var options = formatter.get().options();
+        return Optional.of(new FormatChoice(language.get().displayName(), options,
+                this.settings.formatSettings(id, options),
+                chosen -> this.settings.formatSettings(id, options, chosen)));
+    }
+
+    /// Opens a folder in the tree.
+    ///
+    /// @param folder the folder
+    void openFolder(final Path folder) {
+        this.tree.open(folder).thenRun(this::revealSelected);
+    }
+
+    /// Opens the plugin folder in the file manager, created first if it does not exist yet.
+    ///
+    /// @return completes when it is shown; fails with what went wrong, together with the folder
+    CompletableFuture<Void> showPlugins() {
+        final var folder = this.languages.pluginFolder().orElseThrow();
+        return this.tasks.submit(() -> {
+            Files.createDirectories(folder);
+            FileManager.system().open(folder);
+            return null;
+        });
+    }
+
+    /// Passes changes on the disk to the tree and to the open documents; to be called on the JavaFX thread.
+    ///
+    /// @param directories the folders whose content changed
+    void changedOnDisk(final Set<Path> directories) {
+        this.tree.changedOnDisk(directories);
+        this.tabs.changedOnDisk(directories);
+    }
+
+    /// Returns the bounds of the window of the last run.
+    ///
+    /// @return the bounds, empty on the first run
+    Optional<WindowBounds> windowBounds() {
+        return this.settings.windowBounds();
+    }
+
+    /// Keeps the bounds of the window for the next run.
+    ///
+    /// @param bounds the bounds
+    void windowBounds(final WindowBounds bounds) {
+        this.settings.windowBounds(bounds);
+    }
+
+    /// Closes every document and keeps what was open for the next start; the user may keep a document with unsaved
+    /// changes.
+    ///
+    /// @return completes with `true` once every document is closed
+    CompletableFuture<Boolean> closeAll() {
+        // the documents that are open before they are closed
+        final var open = this.tabs.tabs();
+        final var selected = this.tabs.selectedProperty().get();
+        return this.tabs.closeAll().thenApply(closed -> {
+            if (closed) {
+                this.settings.session(session(open, selected));
+            }
+            return closed;
+        });
+    }
+
+    /// Opens the folder and the files of the last session; what no longer exists is left out. A language the user
+    /// chose that no plugin brings now is kept for the next session, so it comes back with its plugin.
+    void restore() {
+        final var session = this.settings.session();
+        session.languages().forEach((file, id) -> {
+            if (!id.isEmpty() && this.languages.byId(id).isEmpty()) {
+                this.unknownLanguages.put(file, id);
+            }
+        });
+        session.folder().ifPresent(folder -> this.tasks.submit(() -> Files.isDirectory(folder))
+                .thenAcceptAsync(exists -> {
+                    if (exists && this.tree.workspaceProperty().get() == null) {
+                        openFolder(folder);
+                    }
+                }, FX));
+        this.tabs.restore(session.files(), session.selected(), session.languages());
+    }
+
+    /// Returns what is open, to restore it on the next start: the files of the documents as they are now, so a new
+    /// document that was saved while closing counts with its file.
+    Session session(final List<EditorTab> open, final EditorTab selectedTab) {
+        final var files = open.stream().flatMap(tab -> tab.document().path().stream()).toList();
+        final var selected = Optional.ofNullable(selectedTab).flatMap(tab -> tab.document().path());
+        final var folder = Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root);
+        // only the languages the user chose; the others are found again from the files
+        final var chosen = new HashMap<Path, String>();
+        for (final var tab : open) {
+            if (tab.document().language() instanceof LanguageChoice.ByUser(final var language)) {
+                tab.document().path().ifPresent(file -> chosen.put(file, language.map(Language::id).orElse("")));
+            } else {
+                tab.document().path().filter(this.unknownLanguages::containsKey)
+                        .ifPresent(file -> chosen.put(file, this.unknownLanguages.get(file)));
+            }
+        }
+        return new Session(folder, files, selected, chosen);
+    }
+
+    /// Selects the file of the current document in the tree, or nothing if it has none in the tree.
+    private void revealSelected() {
+        Optional.ofNullable(this.tabs.selectedProperty().get())
+                .flatMap(tab -> tab.document().path())
+                .ifPresentOrElse(this.tree::reveal, this.tree::unselect);
+    }
+
+    /// What the dialog of the format options needs.
+    ///
+    /// @param language the name of the language
+    /// @param options the options of its formatter
+    /// @param current the values the user chose so far
+    /// @param store keeps the values the user chose
+    record FormatChoice(String language, List<FormatOption<?>> options, FormatSettings current,
+            Consumer<FormatSettings> store) {
+    }
+}

@@ -1,0 +1,42 @@
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.control.ToggleButton?>
+<?import javafx.scene.control.Tooltip?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<!-- The bar below an editor that finds and, on its second row, replaces text -->
+<VBox xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+      fx:controller="name.ulbricht.albedo.tabs.FindBarController"
+      fx:id="root" styleClass="find-bar" onKeyPressed="#barKeyPressed">
+    <HBox spacing="4" alignment="CENTER_LEFT">
+        <TextField fx:id="find" promptText="%find.prompt" styleClass="find-field" HBox.hgrow="ALWAYS"
+                   onKeyPressed="#findKeyPressed"/>
+        <ToggleButton fx:id="matchCase" text="Aa" focusTraversable="false">
+            <tooltip><Tooltip text="%find.matchCase"/></tooltip>
+        </ToggleButton>
+        <ToggleButton fx:id="wholeWord" text="W" focusTraversable="false">
+            <tooltip><Tooltip text="%find.wholeWord"/></tooltip>
+        </ToggleButton>
+        <ToggleButton fx:id="regex" text=".*" focusTraversable="false">
+            <tooltip><Tooltip text="%find.regex"/></tooltip>
+        </ToggleButton>
+        <Label fx:id="count" styleClass="find-count"/>
+        <Button text="↑" onAction="#previous">
+            <tooltip><Tooltip text="%find.previous"/></tooltip>
+        </Button>
+        <Button text="↓" onAction="#next">
+            <tooltip><Tooltip text="%find.next"/></tooltip>
+        </Button>
+        <Button text="✕" onAction="#close">
+            <tooltip><Tooltip text="%find.close"/></tooltip>
+        </Button>
+    </HBox>
+    <HBox fx:id="replaceRow" spacing="4" alignment="CENTER_LEFT">
+        <TextField fx:id="replace" promptText="%find.replacePrompt" styleClass="find-field" HBox.hgrow="ALWAYS"
+                   onKeyPressed="#replaceKeyPressed"/>
+        <Button text="%find.replace" onAction="#replaceOne"/>
+        <Button text="%find.replaceAll" onAction="#replaceAll"/>
+    </HBox>
+</VBox>

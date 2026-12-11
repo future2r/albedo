@@ -13,14 +13,14 @@ import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.task.Blocking;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
-import name.ulbricht.albedo.ui.MainWindow;
+import name.ulbricht.albedo.ui.MainView;
 
 /// The JavaFX application: one main window with the user's settings and the languages of the plugin folder.
 public final class AlbedoApp extends Application {
 
     private final TaskService tasks = new TaskService();
     private DiskWatcher watcher;
-    private MainWindow window;
+    private MainView window;
     private LanguageRegistry languages;
 
     /// Created by the JavaFX launcher.
@@ -53,7 +53,7 @@ public final class AlbedoApp extends Application {
                 this.window.changedOnDisk(directories);
             }
         }));
-        this.window = new MainWindow(SettingsStore.user(), this.languages, this.tasks, this.watcher);
+        this.window = MainView.load(SettingsStore.user(), this.languages, this.tasks, this.watcher);
         this.window.show(stage);
     }
 

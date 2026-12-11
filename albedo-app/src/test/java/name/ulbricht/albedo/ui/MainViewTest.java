@@ -38,11 +38,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-final class MainWindowTest {
+final class MainViewTest {
 
     private final TaskService tasks = new TaskService();
     private DiskWatcher watcher;
-    private MainWindow window;
+    private MainView window;
 
     @TempDir
     private Path directory;
@@ -50,7 +50,7 @@ final class MainWindowTest {
     @BeforeEach
     void createWindow() throws Exception {
         this.watcher = new DiskWatcher(_ -> { });
-        this.window = onFx(() -> new MainWindow(new SettingsStore(InMemoryPreferences.root()),
+        this.window = onFx(() -> MainView.load(new SettingsStore(InMemoryPreferences.root()),
                 new LanguageRegistry(List.of(TestLanguage.of("alpha"))), this.tasks, this.watcher));
     }
 
@@ -64,10 +64,11 @@ final class MainWindowTest {
     void pluginsThatWereNotLoadedAreNoticedInTheStatusBar() throws Exception {
         final var problems = List.of(new PluginProblem(this.directory.resolve("broken.jar"), Kind.UNREADABLE, "x"));
         final var registry = new LanguageRegistry(List.of(), Optional.of(this.directory), problems);
-        final var notice = onFx(() -> new MainWindow(new SettingsStore(InMemoryPreferences.root()), registry,
+        final var notice = onFx(() -> MainView.load(new SettingsStore(InMemoryPreferences.root()), registry,
                 this.tasks, this.watcher).root().lookup(".status-notice"));
         assertEquals(Messages.format("status.plugins", 1), ((Label) notice).getText());
-        assertTrue(onFx(() -> this.window.root().lookup(".status-notice") == null), "no notice without problems");
+        assertTrue(onFx(notice::isVisible), "the notice is shown");
+        assertFalse(onFx(() -> this.window.root().lookup(".status-notice").isVisible()), "no notice without problems");
     }
 
     @Test
@@ -75,7 +76,7 @@ final class MainWindowTest {
         final var file = Files.writeString(this.directory.resolve("data.gone"), "text").toAbsolutePath();
         final var settings = new SettingsStore(InMemoryPreferences.root());
         settings.session(new Session(Optional.empty(), List.of(file), Optional.of(file), Map.of(file, "gone")));
-        final var window = onFx(() -> new MainWindow(settings, new LanguageRegistry(List.of(TestLanguage.of("alpha"))),
+        final var window = onFx(() -> MainView.load(settings, new LanguageRegistry(List.of(TestLanguage.of("alpha"))),
                 this.tasks, this.watcher));
         onFx(() -> {
             window.restore();

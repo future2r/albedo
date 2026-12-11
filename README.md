@@ -93,6 +93,12 @@ Albedo knows only plain text by itself. Every file format is a language module t
 `name.ulbricht.albedo.spi.Language`; Properties, JSON and XML are the first ones. Everything that concerns one format
 lives in its module only, and the build checks that.
 
+The user interface is made of views in FXML. Each view has a class that loads `<View>.fxml` from next to it, a
+controller that binds the controls and runs their actions, and, where it has state or logic, a view model with
+properties that tests use without a window. Only what is made from data is built in code: the commands of a
+language, the rows of the format options, the languages in the about dialog, the menus of the status bar, the tabs
+and the tree; plain questions and messages are alerts.
+
 ## Plugins
 
 Albedo loads its languages at start from the folder `plugins` next to its launcher (`Albedo.exe` on Windows), or from

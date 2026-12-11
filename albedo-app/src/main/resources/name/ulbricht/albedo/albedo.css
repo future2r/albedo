@@ -157,6 +157,10 @@
     -fx-padding: 4 8;
 }
 
+.about-list {
+    -fx-spacing: 4;
+}
+
 .about-top {
     -fx-spacing: 16;
     -fx-padding: 0 0 12 0;

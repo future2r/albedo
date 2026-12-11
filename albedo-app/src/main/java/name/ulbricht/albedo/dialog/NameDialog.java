@@ -3,19 +3,17 @@ package name.ulbricht.albedo.dialog;
 import java.util.Optional;
 
 import javafx.application.Platform;
-import javafx.beans.binding.Bindings;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Dialog;
-import javafx.scene.control.Label;
-import javafx.scene.control.TextField;
-import javafx.scene.layout.VBox;
+import javafx.scene.control.DialogPane;
 import javafx.stage.Window;
 
 import name.ulbricht.albedo.Messages;
-import name.ulbricht.albedo.core.workspace.FileOperations;
+import name.ulbricht.albedo.Views;
 import name.ulbricht.albedo.theme.ThemeManager;
 
-/// Asks for the name of a file or folder; it accepts only names a file can have.
+/// Asks for the name of a file or folder; it accepts only names a file can have. The layout is `NameDialog.fxml`,
+/// the state the [NameViewModel].
 public final class NameDialog {
 
     private NameDialog() {
@@ -31,34 +29,17 @@ public final class NameDialog {
     /// @return the new name, empty if the user cancelled
     public static Optional<String> ask(final Window owner, final ThemeManager themes, final String header,
             final String name) {
-        final var field = new TextField(name);
-        field.getStyleClass().add("name-field");
-        final var hint = new Label(Messages.get("name.invalid"));
-        hint.getStyleClass().add("name-hint");
-        final var invalid = Bindings.createBooleanBinding(() -> !FileOperations.isValidName(field.getText()),
-                field.textProperty());
-        hint.visibleProperty().bind(invalid.and(field.textProperty().isNotEmpty()));
-
+        final var model = new NameViewModel(name);
+        final var controller = new NameController(model);
+        final DialogPane pane = Views.load(NameDialog.class, controller);
+        pane.setHeaderText(header);
         final var dialog = new Dialog<String>();
         dialog.initOwner(owner);
         dialog.setTitle(Messages.get("app.title"));
-        dialog.setHeaderText(header);
-        final var pane = dialog.getDialogPane();
-        pane.getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
-        pane.setContent(new VBox(6, new Label(Messages.get("name.label")), field, hint));
-        pane.lookupButton(ButtonType.OK).disableProperty().bind(invalid.or(field.textProperty().isEqualTo(name)));
+        dialog.setDialogPane(pane);
         themes.install(pane);
-        dialog.setResultConverter(button -> button == ButtonType.OK ? field.getText() : null);
-        Platform.runLater(() -> {
-            field.requestFocus();
-            field.selectRange(0, stem(name));
-        });
+        dialog.setResultConverter(button -> button == ButtonType.OK ? model.nameProperty().get() : null);
+        Platform.runLater(controller::focus);
         return dialog.showAndWait();
-    }
-
-    /// Returns the length of a name without its extension; a name that starts with its only dot has none.
-    static int stem(final String name) {
-        final var dot = name.lastIndexOf('.');
-        return dot > 0 ? dot : name.length();
     }
 }

@@ -43,7 +43,15 @@ commands: `README.md`.
   of the JDK to `jlink.modules` does not make it available to plugins.
 - New methods of `Language` are `default` methods, so existing language modules keep working.
 - User interface texts: `messages.properties` (English) and `messages_de.properties` with the same keys; a language
-  module brings its own texts.
+  module brings its own texts. FXML files refer to them as `%key`.
+- Views are FXML, in MVVM: the view class (`<Name>View`, or `<Name>Dialog` for a dialog) loads `<class>.fxml` from
+  the same package in the resources with `Views.load` and is what the rest of the application uses; the
+  `<Name>Controller` holds the `@FXML` fields and handlers and only binds and forwards; the `<Name>ViewModel` holds
+  state as properties and the logic, and is tested without FXML. A view without state needs no view model. Every
+  fixed layout goes into FXML; only what is made from data (commands of a language, rows per option or language,
+  menus of the status bar, tabs, tree cells) is built in code, and plain questions and messages stay `Alert`s. A
+  package with controllers is `opens … to javafx.fxml` in `module-info.java`. FXML files have no `<?xml …?>`
+  declaration: `FormatNeutralityTest` rejects the word.
 - Listeners on an `ObservableValue` use `subscribe`, not `addListener`. `ObservableList`/`Map`/`Set` listeners stay
   `addListener`.
 - Nothing blocks the JavaFX thread: file access and other slow work run in the background.
