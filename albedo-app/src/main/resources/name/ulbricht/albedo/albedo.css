@@ -171,6 +171,21 @@
     -fx-font-weight: bold;
 }
 
+.about-source {
+    -fx-text-fill: -a-muted;
+    -fx-padding: 0 0 4 16;
+}
+
+.about-problem {
+    -fx-text-fill: -a-mark-error;
+    -fx-max-width: 480;
+}
+
+.status-notice {
+    -fx-text-fill: -a-mark-error;
+    -fx-cursor: hand;
+}
+
 .welcome-shortcuts {
     -fx-hgap: 24;
     -fx-vgap: 6;

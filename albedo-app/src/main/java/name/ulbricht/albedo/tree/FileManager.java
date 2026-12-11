@@ -24,6 +24,12 @@ public interface FileManager {
     /// @throws IOException if the file manager cannot be started
     void show(Path path) throws IOException;
 
+    /// Opens a folder in the file manager of the system, showing what it contains.
+    ///
+    /// @param folder the folder
+    /// @throws IOException if the file manager cannot be started
+    void open(Path folder) throws IOException;
+
     /// Returns the file manager of the system Albedo runs on.
     ///
     /// @return the file manager

@@ -76,6 +76,11 @@ final class TreeActionsTest {
             public void show(final Path path) {
                 throw new UnsupportedOperationException();
             }
+
+            @Override
+            public void open(final Path folder) {
+                throw new UnsupportedOperationException();
+            }
         };
         onFx(() -> {
             final var themes = new ThemeManager(Theme.LIGHT);

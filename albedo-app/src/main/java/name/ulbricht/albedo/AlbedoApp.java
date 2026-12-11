@@ -1,6 +1,8 @@
 package name.ulbricht.albedo;
 
 import java.io.IOException;
+import java.nio.file.Path;
+import java.util.Optional;
 
 import javafx.application.Application;
 import javafx.application.Platform;
@@ -13,16 +15,32 @@ import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.ui.MainWindow;
 
-/// The JavaFX application: one main window with the user's settings and the language modules found on
-/// the module path.
+/// The JavaFX application: one main window with the user's settings and the languages of the plugin folder.
 public final class AlbedoApp extends Application {
 
     private final TaskService tasks = new TaskService();
     private DiskWatcher watcher;
     private MainWindow window;
+    private LanguageRegistry languages;
 
     /// Created by the JavaFX launcher.
     public AlbedoApp() {
+    }
+
+    /// Loads the language plugins, on the thread of the launcher, before the window opens.
+    @Override
+    public void init() {
+        this.languages = pluginFolder().map(LanguageRegistry::load).orElseGet(LanguageRegistry::load);
+    }
+
+    /// Returns the folder Albedo loads its language plugins from: the system property `albedo.plugins` if it is set,
+    /// otherwise the folder `plugins` next to the launcher of the packaged application.
+    ///
+    /// @return the folder, or empty if Albedo runs neither packaged nor with the property
+    static Optional<Path> pluginFolder() {
+        return Optional.ofNullable(System.getProperty("albedo.plugins")).map(Path::of)
+                .or(() -> Optional.ofNullable(System.getProperty("jpackage.app-path"))
+                        .map(launcher -> Path.of(launcher).toAbsolutePath().getParent().resolve("plugins")));
     }
 
     @Override
@@ -35,7 +53,7 @@ public final class AlbedoApp extends Application {
                 this.window.changedOnDisk(directories);
             }
         }));
-        this.window = new MainWindow(SettingsStore.user(), LanguageRegistry.load(), this.tasks, this.watcher);
+        this.window = new MainWindow(SettingsStore.user(), this.languages, this.tasks, this.watcher);
         this.window.show(stage);
     }
 

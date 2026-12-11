@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.ui;
 
 import java.lang.module.ModuleDescriptor;
+import java.nio.file.Path;
 import java.util.Optional;
 
 import javafx.scene.control.ButtonType;
@@ -13,11 +14,12 @@ import javafx.stage.Window;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.language.PluginProblem;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.theme.ThemeManager;
 
-/// The dialog "About Albedo": version, versions of Java and JavaFX, and the language modules found on the
-/// module path with their extensions, module name and version.
+/// The dialog "About Albedo": version, versions of Java and JavaFX, the languages with their extensions, module
+/// name, version and plugin, and the plugins that were not loaded.
 final class AboutDialog {
 
     private static final double ICON = 64;
@@ -70,9 +72,51 @@ final class AboutDialog {
             content.getChildren().add(new Label(Messages.get("about.languages.none")));
         }
         for (final var language : languages.languages()) {
-            content.getChildren().add(new Label(describe(language)));
+            final var source = new Label(source(language));
+            source.getStyleClass().add("about-source");
+            content.getChildren().addAll(new Label(describe(language)), source);
+        }
+        if (!languages.problems().isEmpty()) {
+            final var problems = new Label(Messages.get("about.problems"));
+            problems.getStyleClass().add("about-caption");
+            content.getChildren().add(problems);
+            for (final var problem : languages.problems()) {
+                final var label = new Label(describe(problem));
+                label.getStyleClass().add("about-problem");
+                label.setWrapText(true);
+                content.getChildren().add(label);
+            }
         }
         return content;
+    }
+
+    /// Describes a plugin that was not loaded: its file and the reason.
+    ///
+    /// @param problem the problem
+    /// @return the text
+    static String describe(final PluginProblem problem) {
+        final var key = switch (problem.kind()) {
+            case UNREADABLE -> "plugin.unreadable";
+            case UNRESOLVED -> "plugin.unresolved";
+            case DUPLICATE_MODULE -> "plugin.duplicateModule";
+            case DUPLICATE_LANGUAGE -> "plugin.duplicateLanguage";
+            case NO_LANGUAGE -> "plugin.noLanguage";
+            case FAILED -> "plugin.failed";
+        };
+        return Messages.format("about.problem", problem.path().getFileName(), Messages.format(key, problem.detail()));
+    }
+
+    // where a language comes from: the file of its plugin, or the application itself
+    private static String source(final Language language) {
+        final var module = language.getClass().getModule();
+        final var layer = module.getLayer();
+        if (layer == null || layer == ModuleLayer.boot()) {
+            return Messages.get("about.builtIn");
+        }
+        return layer.configuration().findModule(module.getName())
+                .flatMap(resolved -> resolved.reference().location())
+                .map(location -> Messages.format("about.plugin", Path.of(location).getFileName()))
+                .orElse(Messages.get("about.builtIn"));
     }
 
     private static String describe(final Language language) {

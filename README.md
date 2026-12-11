@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-Milestone 11 of 12: editor comfort. Albedo creates, opens, edits, saves and closes text files; each open
+All 12 milestones are done. Albedo creates, opens, edits, saves and closes text files; each open
 file is a tab that marks unsaved changes and asks before they are lost. The charset of a file comes from its byte
 order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language finds in the file, otherwise it is
 UTF-8 if the bytes are valid UTF-8, otherwise the fallback of the language or the charset of the system. The status
@@ -39,7 +39,7 @@ the text of a large file ready to show, so the window never stops responding. Wo
 appears on the left of the status bar with its progress; a click on it opens a menu that cancels it. File access on
 the JavaFX thread fails, so every test that touches the user interface also proves that the thread is never blocked.
 
-Language modules are found with `ServiceLoader`. The language of a document comes from the user's choice, otherwise
+Language modules are plugins (see "Plugins" below). The language of a document comes from the user's choice, otherwise
 from the file name, otherwise from its first characters, otherwise it is plain text. A new file
 follows what is typed until the user picks a language in the status bar, where a guess from the content is shown in
 italics; Save As with another name decides again, and the user's choices are restored with the session. A language
@@ -88,6 +88,18 @@ Albedo knows only plain text by itself. Every file format is a language module t
 `name.ulbricht.albedo.spi.Language`; Properties, JSON and XML are the first ones. Everything that concerns one format
 lives in its module only, and the build checks that.
 
+## Plugins
+
+Albedo loads its languages at start from the folder `plugins` next to its launcher (`Albedo.exe`); Properties, JSON
+and XML come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
+together, which provides `name.ulbricht.albedo.spi.Language` as a service; it needs no rebuild of Albedo, only a
+restart. Each plugin gets a module layer of its own, so a broken one harms no other. A plugin may use the SPI and
+the modules of the runtime image, among them `java.xml` (the file `runtime/release` lists them all); it cannot use
+another plugin. A plugin is not loaded if it is not a module, if a module it needs is missing, if it brings no
+language, or if another plugin has a module of the same name or a language of the same identifier; then both are
+left out. The status bar says how many plugins were not loaded, and Help > About lists them with the reason, next to
+every language and the plugin it comes from. Help > Open Plugin Folder shows the folder.
+
 ## Requirements
 
 - JDK 27, with `JAVA_HOME` pointing to it: Maven runs on it.
@@ -114,8 +126,8 @@ Maven itself is provided by the Maven Wrapper.
 | Command | Result |
 |---|---|
 | `./mvnw verify` | Compiles every module (warnings are errors), checks the code style with Checkstyle, runs the tests, checks the Javadoc for completeness |
-| `./mvnw -pl albedo-dist -am compile exec:exec` | Starts Albedo with all language modules |
-| `./mvnw -Ppackage package` | Runtime image (`albedo-dist/target/image`), application folder with `Albedo.exe` (`albedo-dist/target/dist/Albedo`) and its ZIP |
+| `./mvnw -pl albedo-dist -am package -DskipTests exec:exec` | Starts Albedo with the language plugins of `albedo-dist/target/plugins` |
+| `./mvnw -Ppackage package` | Runtime image (`albedo-dist/target/image`), application folder with `Albedo.exe` and the folder `plugins` (`albedo-dist/target/dist/Albedo`) and its ZIP |
 
 On Windows use `mvnw.cmd` instead of `./mvnw`.
 

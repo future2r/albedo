@@ -3,6 +3,7 @@ package name.ulbricht.albedo.ui;
 import static name.ulbricht.albedo.FxTesting.await;
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,8 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
+import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.TreeItem;
@@ -20,6 +23,9 @@ import javafx.scene.layout.BorderPane;
 import name.ulbricht.albedo.Messages;
 
 import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.language.PluginProblem;
+import name.ulbricht.albedo.core.language.PluginProblem.Kind;
+import name.ulbricht.albedo.core.settings.Session;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
@@ -52,6 +58,32 @@ final class MainWindowTest {
     void stop() throws Exception {
         this.watcher.close();
         this.tasks.close();
+    }
+
+    @Test
+    void pluginsThatWereNotLoadedAreNoticedInTheStatusBar() throws Exception {
+        final var problems = List.of(new PluginProblem(this.directory.resolve("broken.jar"), Kind.UNREADABLE, "x"));
+        final var registry = new LanguageRegistry(List.of(), Optional.of(this.directory), problems);
+        final var notice = onFx(() -> new MainWindow(new SettingsStore(InMemoryPreferences.root()), registry,
+                this.tasks, this.watcher).root().lookup(".status-notice"));
+        assertEquals(Messages.format("status.plugins", 1), ((Label) notice).getText());
+        assertTrue(onFx(() -> this.window.root().lookup(".status-notice") == null), "no notice without problems");
+    }
+
+    @Test
+    void aLanguageNoPluginBringsIsKeptForTheNextSession() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("data.gone"), "text").toAbsolutePath();
+        final var settings = new SettingsStore(InMemoryPreferences.root());
+        settings.session(new Session(Optional.empty(), List.of(file), Optional.of(file), Map.of(file, "gone")));
+        final var window = onFx(() -> new MainWindow(settings, new LanguageRegistry(List.of(TestLanguage.of("alpha"))),
+                this.tasks, this.watcher));
+        onFx(() -> {
+            window.restore();
+            return null;
+        });
+        eventually("the file is open", () -> window.tabs().tabs().size() == 1);
+        final var session = onFx(() -> window.session(window.tabs().tabs(), null));
+        assertEquals(Map.of(file, "gone"), session.languages());
     }
 
     @Test

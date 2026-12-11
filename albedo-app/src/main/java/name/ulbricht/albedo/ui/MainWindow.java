@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -45,6 +46,7 @@ import name.ulbricht.albedo.core.settings.WindowBounds;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.core.workspace.Workspace;
+import name.ulbricht.albedo.dialog.ErrorDialog;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.dialog.FormatOptionsDialog;
 import name.ulbricht.albedo.spi.Language;
@@ -75,6 +77,8 @@ public final class MainWindow {
 
     private final SettingsStore settings;
     private final LanguageRegistry languages;
+    // languages the user chose for files in the last session that no plugin brings now; kept for the next session
+    private final Map<Path, String> unknownLanguages = new HashMap<>();
     private final TaskService tasks;
     private final FileDialogs dialogs;
     private final ThemeManager themes;
@@ -109,7 +113,12 @@ public final class MainWindow {
         this.root.getStyleClass().add("main-window");
         this.root.setTop(menuBar());
         this.root.setCenter(workArea());
-        this.root.setBottom(new StatusBar(this.tabs, tasks));
+        final var status = new StatusBar(this.tabs, tasks);
+        if (!languages.problems().isEmpty()) {
+            // a plugin that was not loaded should not go unnoticed; the about dialog says why
+            status.notice(Messages.format("status.plugins", languages.problems().size()), this::about);
+        }
+        this.root.setBottom(status);
     }
 
     /// Returns the root of the window's scene.
@@ -198,9 +207,15 @@ public final class MainWindow {
         restore();
     }
 
-    /// Opens the folder and the files of the last session; what no longer exists is left out.
-    private void restore() {
+    /// Opens the folder and the files of the last session; what no longer exists is left out. A language the user
+    /// chose that no plugin brings now is kept for the next session, so it comes back with its plugin.
+    void restore() {
         final var session = this.settings.session();
+        session.languages().forEach((file, id) -> {
+            if (!id.isEmpty() && this.languages.byId(id).isEmpty()) {
+                this.unknownLanguages.put(file, id);
+            }
+        });
         session.folder().ifPresent(folder -> this.tasks.submit(() -> Files.isDirectory(folder))
                 .thenAcceptAsync(exists -> {
                     if (exists && this.tree.workspaceProperty().get() == null) {
@@ -212,7 +227,7 @@ public final class MainWindow {
 
     /// Returns what is open, to restore it on the next start: the files of the documents as they are now, so a new
     /// document that was saved while closing counts with its file.
-    private Session session(final List<EditorTab> open, final EditorTab selectedTab) {
+    Session session(final List<EditorTab> open, final EditorTab selectedTab) {
         final var files = open.stream().flatMap(tab -> tab.document().path().stream()).toList();
         final var selected = Optional.ofNullable(selectedTab).flatMap(tab -> tab.document().path());
         final var folder = Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root);
@@ -221,6 +236,9 @@ public final class MainWindow {
         for (final var tab : open) {
             if (tab.document().language() instanceof LanguageChoice.ByUser(final var chosen)) {
                 tab.document().path().ifPresent(file -> languages.put(file, chosen.map(Language::id).orElse("")));
+            } else {
+                tab.document().path().filter(this.unknownLanguages::containsKey)
+                        .ifPresent(file -> languages.put(file, this.unknownLanguages.get(file)));
             }
         }
         return new Session(folder, files, selected, languages);
@@ -312,11 +330,32 @@ public final class MainWindow {
 
         final var code = codeMenu();
 
+        final var plugins = new MenuItem(Messages.get("menu.help.plugins"));
+        plugins.setDisable(this.languages.pluginFolder().isEmpty());
+        plugins.setOnAction(_ -> this.languages.pluginFolder().ifPresent(this::showPlugins));
         final var about = new MenuItem(Messages.get("menu.help.about"));
-        about.setOnAction(_ -> AboutDialog.show(this.root.getScene().getWindow(), this.themes, this.languages));
-        final var help = new Menu(Messages.get("menu.help"), null, about);
+        about.setOnAction(_ -> about());
+        final var help = new Menu(Messages.get("menu.help"), null, plugins, new SeparatorMenuItem(), about);
 
         return new MenuBar(file, edit, code, view, help);
+    }
+
+    private void about() {
+        AboutDialog.show(this.root.getScene().getWindow(), this.themes, this.languages);
+    }
+
+    /// Shows the plugin folder in the file manager, created first if it does not exist yet.
+    private void showPlugins(final Path folder) {
+        this.tasks.submit(() -> {
+            Files.createDirectories(folder);
+            FileManager.system().open(folder);
+            return null;
+        }).exceptionallyAsync(error -> {
+            final var cause = error.getCause() == null ? error : error.getCause();
+            ErrorDialog.show(this.root.getScene().getWindow(), this.themes,
+                    Messages.format("error.show", folder.getFileName()), String.valueOf(cause.getLocalizedMessage()));
+            return null;
+        }, FX);
     }
 
     /// The Code menu: formatting and the commands of the language of the selected document, which are found anew

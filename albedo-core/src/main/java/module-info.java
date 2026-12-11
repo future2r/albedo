@@ -1,7 +1,8 @@
 /// Documents, languages, files and background work of Albedo, without user interface.
 ///
 /// The core knows file formats only through [name.ulbricht.albedo.spi.Language]; it finds the
-/// language modules with [java.util.ServiceLoader].
+/// language modules with [java.util.ServiceLoader], on the module path and in a plugin folder, where each plugin gets
+/// a module layer of its own.
 module name.ulbricht.albedo.core {
     requires transitive name.ulbricht.albedo.spi;
     requires transitive java.prefs;

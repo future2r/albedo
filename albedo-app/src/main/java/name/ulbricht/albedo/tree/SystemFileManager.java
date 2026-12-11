@@ -41,4 +41,18 @@ final class SystemFileManager implements FileManager {
             throw new IOException("No file manager");
         }
     }
+
+    @Override
+    public void open(final Path folder) throws IOException {
+        final var path = folder.toAbsolutePath().normalize();
+        if (SYSTEM.startsWith("windows")) {
+            new ProcessBuilder("explorer.exe", path.toString()).start();
+        } else if (SYSTEM.startsWith("mac")) {
+            new ProcessBuilder("open", path.toString()).start();
+        } else if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+            Desktop.getDesktop().open(path.toFile());
+        } else {
+            throw new IOException("No file manager");
+        }
+    }
 }

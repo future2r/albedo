@@ -14,13 +14,16 @@
     <packaging>pom</packaging>
 
     <name>Albedo Distribution</name>
-    <description>Albedo with all language modules: started with exec:exec, packaged with jlink and jpackage</description>
+    <description>Albedo with its language plugins: started with exec:exec, packaged with jlink and jpackage</description>
 
     <properties>
         <exec.skip>false</exec.skip>
     </properties>
 
-    <!-- The application and every language module; only this module may depend on the language modules. -->
+    <!--
+        The application and every language module; only this module may depend on the language modules. They are
+        "provided": not on the module path of the application, but copied into its plugin folder.
+    -->
     <dependencies>
         <dependency>
             <groupId>name.ulbricht</groupId>
@@ -29,25 +32,45 @@
         <dependency>
             <groupId>name.ulbricht</groupId>
             <artifactId>albedo-lang-properties</artifactId>
-            <scope>runtime</scope>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>name.ulbricht</groupId>
             <artifactId>albedo-lang-json</artifactId>
-            <scope>runtime</scope>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>name.ulbricht</groupId>
             <artifactId>albedo-lang-xml</artifactId>
-            <scope>runtime</scope>
+            <scope>provided</scope>
         </dependency>
     </dependencies>
 
     <build>
         <plugins>
+            <!-- The language modules for the plugin folder: only them, without the modules they need. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>copy-plugins</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>copy-dependencies</goal>
+                        </goals>
+                        <configuration>
+                            <includeScope>provided</includeScope>
+                            <includeGroupIds>${project.groupId}</includeGroupIds>
+                            <excludeTransitive>true</excludeTransitive>
+                            <outputDirectory>${project.build.directory}/plugins</outputDirectory>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <!--
-                mvnw -pl albedo-dist -am compile exec:exec starts the application on the module path;
-                the language modules are found as services of the core.
+                mvnw -pl albedo-dist -am package -DskipTests exec:exec starts the application on the module
+                path, with the language plugins of target/plugins.
             -->
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
@@ -56,7 +79,7 @@
                     <!-- a plain name: exec-maven-plugin looks it up in the JDK toolchain -->
                     <executable>java</executable>
                     <!-- one string, so that ${jvm.options} may hold several options or none -->
-                    <commandlineArgs>${jvm.options} --module-path %modulepath --module ${main.module}/${main.class}</commandlineArgs>
+                    <commandlineArgs>${jvm.options} "-Dalbedo.plugins=${project.build.directory}/plugins" --module-path %modulepath --module ${main.module}/${main.class}</commandlineArgs>
                 </configuration>
             </plugin>
         </plugins>
@@ -192,13 +215,16 @@
                         <artifactId>maven-antrun-plugin</artifactId>
                         <executions>
                             <execution>
-                                <id>zip</id>
+                                <id>plugins-and-zip</id>
                                 <phase>package</phase>
                                 <goals>
                                     <goal>run</goal>
                                 </goals>
                                 <configuration>
                                     <target>
+                                        <copy todir="${project.build.directory}/dist/${app.launcher.dir}/plugins">
+                                            <fileset dir="${project.build.directory}/plugins"/>
+                                        </copy>
                                         <zip destfile="${project.build.directory}/albedo-${project.version}-${javafx.platform}.zip"
                                              basedir="${project.build.directory}/dist"/>
                                     </target>

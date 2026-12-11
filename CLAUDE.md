@@ -10,7 +10,8 @@ commands: `README.md`.
 - `mvnw verify`: compiles with `-Xlint:all -Werror`, runs Checkstyle (`config/checkstyle/checkstyle.xml`,
   also on test code), all tests, and javadoc with doclint on the main code (every public and
   protected element needs a complete doc comment; warnings fail the build).
-- `mvnw -pl albedo-dist -am compile exec:exec`: starts the application with every language module.
+- `mvnw -pl albedo-dist -am package -DskipTests exec:exec`: starts the application with every language module as a
+  plugin from `albedo-dist/target/plugins`.
 - `mvnw -Ppackage package`: runtime image `albedo-dist/target/image` (jlink), application folder
   `albedo-dist/target/dist/Albedo` with `Albedo.exe` (jpackage) and a ZIP of it.
 - Project-specific values go into the parent POM's "Project" properties and the dependencies. All plugin
@@ -36,8 +37,9 @@ commands: `README.md`.
 - **Format neutrality:** everything that concerns one file format lives only in its module `albedo-lang-<id>`;
   SPI, core and application know formats only through `Language`. The Enforcer rules in the module POMs and
   `FormatNeutralityTest` check this; tests of core and application use `TestLanguage`, never a real language module.
-- A new language module also goes into the parent's `<modules>`, `dependencyManagement` and `jlink.modules`, and
-  into the dependencies of `albedo-dist`.
+- Language modules are plugins, never part of the runtime image: a new one goes into the parent's `<modules>` and
+  `dependencyManagement`, and into the dependencies of `albedo-dist` with scope `provided`, which copies it into the
+  plugin folder. A module of the JDK a plugin needs goes into `jlink.modules`.
 - New methods of `Language` are `default` methods, so existing language modules keep working.
 - User interface texts: `messages.properties` (English) and `messages_de.properties` with the same keys; a language
   module brings its own texts.

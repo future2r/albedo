@@ -23,7 +23,7 @@
         The parent of all Albedo modules: one Maven module per JPMS module.
         Project-specific values are the "Project" properties and the dependencies. Commands:
           mvnw verify                                        compile, Checkstyle, tests, Javadoc check
-          mvnw -pl albedo-dist -am compile exec:exec         start the application
+          mvnw -pl albedo-dist -am package -DskipTests exec:exec   start the application with the language plugins
           mvnw -Ppackage package                             runtime image (jlink) and application folder (jpackage)
         Maven must run on JDK 27 (JAVA_HOME): maven-jar-plugin uses the jar tool of Maven's own
         JDK to write module descriptors. Compiling, testing, running and packaging use the JDK
@@ -79,9 +79,10 @@
         <jvm.options>--enable-native-access=javafx.graphics</jvm.options>
         <!-- JVM options for the tests, set per module (may be empty); modules with JavaFX add ${jvm.options} -->
         <test.jvm.options/>
-        <!-- Modules for the runtime image: the main module, the language modules it finds with ServiceLoader, and
-             jdk.charsets, so the image knows every charset of the JDK -->
-        <jlink.modules>${main.module},name.ulbricht.albedo.lang.properties,name.ulbricht.albedo.lang.json,name.ulbricht.albedo.lang.xml,jdk.charsets</jlink.modules>
+        <!-- Modules for the runtime image: the main module; java.xml, the only module of the JDK the language plugins
+             may use beyond those of the application; and jdk.charsets, so the image knows every charset of the JDK.
+             The language modules are not in the image: they are plugins. -->
+        <jlink.modules>${main.module},java.xml,jdk.charsets</jlink.modules>
         <!-- further jlink options; empty if jvm.options is empty -->
         <jlink.options>"--add-options=${jvm.options}"</jlink.options>
         <app.name>Albedo</app.name>
@@ -91,7 +92,9 @@
         <app.icon.args/>
         <!-- jpackage arguments for files delivered with the application, such as examples; empty: none -->
         <app.content.args/>
-        <!-- exec:exec runs only in albedo-dist, which has every module on its module path -->
+        <!-- the folder of the launcher in the application folder, set in the platform profiles; plugins go next to it -->
+        <app.launcher.dir>${app.name}</app.launcher.dir>
+        <!-- exec:exec runs only in albedo-dist, which has the application on its module path and the plugins in a folder -->
         <exec.skip>true</exec.skip>
     </properties>
 
@@ -398,6 +401,7 @@
             <properties>
                 <javafx.platform>linux</javafx.platform>
                 <app.icon.args>--icon "${project.basedir}/src/packaging/linux/albedo.png"</app.icon.args>
+                <app.launcher.dir>${app.name}/bin</app.launcher.dir>
             </properties>
         </profile>
         <profile>
@@ -412,6 +416,7 @@
             <properties>
                 <javafx.platform>linux-aarch64</javafx.platform>
                 <app.icon.args>--icon "${project.basedir}/src/packaging/linux/albedo.png"</app.icon.args>
+                <app.launcher.dir>${app.name}/bin</app.launcher.dir>
             </properties>
         </profile>
         <profile>
@@ -425,6 +430,7 @@
             <properties>
                 <javafx.platform>mac</javafx.platform>
                 <app.icon.args>--icon "${project.basedir}/src/packaging/macos/albedo.icns"</app.icon.args>
+                <app.launcher.dir>${app.name}.app/Contents/MacOS</app.launcher.dir>
             </properties>
         </profile>
         <profile>
@@ -438,6 +444,7 @@
             <properties>
                 <javafx.platform>mac-aarch64</javafx.platform>
                 <app.icon.args>--icon "${project.basedir}/src/packaging/macos/albedo.icns"</app.icon.args>
+                <app.launcher.dir>${app.name}.app/Contents/MacOS</app.launcher.dir>
             </properties>
         </profile>
     </profiles>
