@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -78,6 +79,40 @@ public final class DiskWatcher implements AutoCloseable {
         } else {
             watch.key().cancel();
             this.watched.remove(key);
+        }
+    }
+
+    /// Runs an operation that renames, moves or deletes a folder, which Windows refuses while the folder or one
+    /// below it is watched. Those folders are not watched while it runs; afterwards those that still exist are
+    /// watched again, and those that are gone are forgotten: whoever watched them watches their new place.
+    ///
+    /// @param <T> the type of the result
+    /// @param directory the folder the operation changes; a file releases nothing
+    /// @param operation the operation
+    /// @return the result of the operation
+    /// @throws Exception what the operation throws
+    public synchronized <T> T released(final Path directory, final Callable<T> operation) throws Exception {
+        Blocking.check("Releasing " + directory);
+        final var root = normalize(directory);
+        final var released = new HashMap<Path, Watch>();
+        this.watched.forEach((path, watch) -> {
+            if (path.startsWith(root)) {
+                watch.key().cancel();
+                released.put(path, watch);
+            }
+        });
+        this.watched.keySet().removeAll(released.keySet());
+        try {
+            return operation.call();
+        } finally {
+            released.forEach((path, watch) -> {
+                try {
+                    this.watched.put(path, new Watch(path.register(this.service, ENTRY_CREATE, ENTRY_DELETE,
+                            ENTRY_MODIFY), watch.count()));
+                } catch (IOException | ClosedWatchServiceException _) {
+                    // gone: renamed, moved or deleted
+                }
+            });
         }
     }
 

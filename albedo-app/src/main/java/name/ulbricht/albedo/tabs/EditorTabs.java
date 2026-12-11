@@ -285,6 +285,52 @@ public final class EditorTabs {
         }, FX);
     }
 
+    /// Follows a file or folder that was renamed or moved: the documents in it keep their text and point to the
+    /// new place. A document whose own name changed finds its language again.
+    ///
+    /// @param from the file or folder before
+    /// @param to the file or folder now
+    public void moved(final Path from, final Path to) {
+        final var source = from.toAbsolutePath().normalize();
+        final var target = to.toAbsolutePath().normalize();
+        for (final var tab : tabs()) {
+            final var file = tab.document().path().filter(path -> path.startsWith(source));
+            if (file.isPresent()) {
+                final var document = tab.document();
+                watch(file, false);
+                document.moved(target.resolve(source.relativize(file.get())));
+                watch(document.path(), true);
+                if (file.get().equals(source)) {
+                    language(tab, this.resolver.renamed(document.language(), target,
+                            tab.editor().head(LanguageResolver.HEAD)));
+                }
+                tab.update();
+            }
+        }
+    }
+
+    /// Tells whether a document in a file or folder is being saved, so the file must not be renamed or deleted now.
+    ///
+    /// @param path the file or folder
+    /// @return `true` while a document in it is written
+    public boolean isSaving(final Path path) {
+        final var target = path.toAbsolutePath().normalize();
+        return tabs().stream().anyMatch(tab -> tab.isWriting()
+                && tab.document().path().filter(file -> file.startsWith(target)).isPresent());
+    }
+
+    /// Closes the documents of a deleted file or folder that have no unsaved changes. The others stay open; saving
+    /// one writes its file again if its folder still exists; otherwise it needs Save As.
+    ///
+    /// @param path the file or folder that was deleted
+    public void deleted(final Path path) {
+        final var gone = path.toAbsolutePath().normalize();
+        tabs().stream()
+                .filter(tab -> !tab.editor().isModified()
+                        && tab.document().path().filter(file -> file.startsWith(gone)).isPresent())
+                .forEach(this::remove);
+    }
+
     /// Saves the selected document.
     public void saveSelected() {
         Optional.ofNullable(this.selected.get()).ifPresent(this::save);
@@ -499,6 +545,7 @@ public final class EditorTabs {
         // only the lines are collected here; joining them takes long for a large text and is left to the task
         final var lines = editor.lines();
         final var encoding = document.encoding();
+        final var before = document.path();
         final var separator = document.lineSeparator();
         tab.writing(true);
         return this.tasks.run(Messages.format("task.save", tab.name()), () -> {
@@ -508,6 +555,11 @@ public final class EditorTabs {
         }).result().handleAsync((written, error) -> {
             tab.writing(false);
             if (error == null) {
+                if (!document.path().equals(before)) {
+                    // the file was renamed meanwhile: the document stays where it is now, with its changes
+                    tab.update();
+                    return CompletableFuture.completedFuture(false);
+                }
                 final var previous = document.path();
                 document.savedAs(file);
                 document.modifiedTime(written.time());

@@ -2,8 +2,10 @@ package name.ulbricht.albedo.core.workspace;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
@@ -50,6 +52,22 @@ final class DiskWatcherTest {
         assertTrue(this.watcher.isWatched(this.directory));
         this.watcher.unwatch(this.directory);
         assertFalse(this.watcher.isWatched(this.directory));
+    }
+
+    @Test
+    void aReleasedFolderCanBeRenamedAndIsWatchedAgainOnlyWhereItStillIs() throws Exception {
+        final var folder = Files.createDirectories(this.directory.resolve("folder").resolve("inner"));
+        this.watcher.watch(folder);
+        this.watcher.watch(folder);
+        assertThrows(IOException.class, () -> this.watcher.released(this.directory.resolve("folder"), () -> {
+            throw new IOException("failed");
+        }));
+        assertTrue(this.watcher.isWatched(folder), "a folder that is still there is watched again");
+        final var renamed = this.watcher.released(this.directory.resolve("folder"),
+                () -> Files.move(this.directory.resolve("folder"), this.directory.resolve("renamed")));
+        assertFalse(this.watcher.isWatched(folder));
+        assertEquals(this.directory.resolve("renamed"), renamed);
+        this.watcher.unwatch(folder);
     }
 
     @Test

@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -72,6 +73,13 @@ public final class WorkspaceTree {
         return this.view;
     }
 
+    /// Returns the watcher of the folders, which an operation on a folder must release first.
+    ///
+    /// @return the watcher
+    DiskWatcher watcher() {
+        return this.watcher;
+    }
+
     /// Returns the opened folder.
     ///
     /// @return the property, `null` while no folder is open
@@ -123,6 +131,39 @@ public final class WorkspaceTree {
     public void unselect() {
         this.revealing++;
         this.view.getSelectionModel().clearSelection();
+    }
+
+    /// Returns the selected file or folder.
+    ///
+    /// @return the selected entry, empty if nothing is selected
+    public Optional<Entry> selected() {
+        return this.view.getSelectionModel().getSelectedItem() instanceof final PathItem item
+                ? Optional.of(new Entry(item.getValue(), item.directory))
+                : Optional.empty();
+    }
+
+    /// Lists a folder again at once, after Albedo changed its content; a folder the tree has not listed is left
+    /// alone. The watcher would notice the change too, but a little later.
+    ///
+    /// @param directory the folder
+    /// @return completes when the folder shows its content
+    public CompletableFuture<Void> refresh(final Path directory) {
+        if (!(this.view.getRoot() instanceof final PathItem root)) {
+            return CompletableFuture.completedFuture(null);
+        }
+        final var target = directory.toAbsolutePath().normalize();
+        var item = root;
+        while (!item.getValue().equals(target)) {
+            final var next = item.getChildren().stream()
+                    .map(PathItem.class::cast)
+                    .filter(child -> child.directory && target.startsWith(child.getValue()))
+                    .findFirst();
+            if (next.isEmpty()) {
+                return CompletableFuture.completedFuture(null);
+            }
+            item = next.get();
+        }
+        return item.relist();
     }
 
     /// Lists the folders again whose content changed on the disk.
@@ -249,6 +290,11 @@ public final class WorkspaceTree {
             getChildren().forEach(child -> ((PathItem) child).changed(directories));
         }
 
+        /// Lists a folder again that was listed before.
+        CompletableFuture<Void> relist() {
+            return this.loaded ? list().thenAccept(this::show) : CompletableFuture.completedFuture(null);
+        }
+
         /// Stops watching this folder and those below it; the item is no longer in the tree.
         void forget() {
             this.forgotten = true;
@@ -311,7 +357,8 @@ public final class WorkspaceTree {
             final var items = new ArrayList<TreeItem<Path>>();
             for (final var entry : entries) {
                 var item = existing.remove(entry.path());
-                if (item != null && item.directory != entry.directory()) {
+                // paths may compare without case, so a name that changed only in case is a new item
+                if (item != null && (item.directory != entry.directory() || !sameName(item.getValue(), entry.path()))) {
                     item.forget();
                     item = null;
                 } else if (item != null && item.isLost()) {
@@ -326,6 +373,10 @@ public final class WorkspaceTree {
             // an empty folder loses its arrow, which the tree learns only from an event
             Event.fireEvent(this, new TreeModificationEvent<>(valueChangedEvent(), this, getValue()));
         }
+    }
+
+    private static boolean sameName(final Path first, final Path second) {
+        return String.valueOf(first.getFileName()).equals(String.valueOf(second.getFileName()));
     }
 
     /// Shows the name of a file or folder.

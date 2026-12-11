@@ -52,6 +52,8 @@ import name.ulbricht.albedo.tabs.EditorTab;
 import name.ulbricht.albedo.tabs.EditorTabs;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
+import name.ulbricht.albedo.tree.FileManager;
+import name.ulbricht.albedo.tree.TreeActions;
 import name.ulbricht.albedo.tree.WorkspaceTree;
 
 import jfx.incubator.scene.control.richtext.CodeArea;
@@ -97,6 +99,7 @@ public final class MainWindow {
         this.tabs = new EditorTabs(tasks, DocumentReader.system(), new LanguageResolver(languages), this.dialogs,
                 this.themes, watcher);
         this.tree = new WorkspaceTree(tasks, watcher, file -> this.tabs.open(List.of(file)));
+        TreeActions.install(this.tree, this.tabs, tasks, this.themes, FileManager.system());
         // the tree shows the selected document, also after it was saved under another name; two tabs may have the
         // same name, so a new selection counts on its own
         this.tabs.selectedProperty().subscribe(_ -> revealSelected());

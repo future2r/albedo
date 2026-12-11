@@ -173,6 +173,13 @@ public final class Document {
         this.replacedBytes = false;
     }
 
+    /// Records that the file of the document was moved or renamed; nothing else changes.
+    ///
+    /// @param file the file under its new name
+    public void moved(final Path file) {
+        this.path = file.toAbsolutePath().normalize();
+    }
+
     /// Records what was read when the file was read again.
     ///
     /// @param content what was read

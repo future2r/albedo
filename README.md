@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-Milestone 9 of 12: XML files. Albedo creates, opens, edits, saves and closes text files; each open
+Milestone 10 of 12: file operations in the tree. Albedo creates, opens, edits, saves and closes text files; each open
 file is a tab that marks unsaved changes and asks before they are lost. The charset of a file comes from its byte
 order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language finds in the file, otherwise it is
 UTF-8 if the bytes are valid UTF-8, otherwise the fallback of the language or the charset of the system. The status
@@ -20,6 +20,11 @@ An opened folder is shown as a tree on the left; its folders are listed when the
 opens a file. The tree selects the file of the current tab and follows changes on the disk. A file that someone else
 changed is read again; if it has unsaved changes, a bar above the editor asks first. The folder, the open files and
 the window are restored on the next start.
+
+The context menu of the tree creates files and folders, renames (F2) and deletes (Delete) them and shows them in the
+file manager of the system. A deleted file goes to the trash; without a trash Albedo says that it deletes for good.
+Open documents follow a renamed file or folder, and a new name finds the language again; a deleted file closes its
+document unless it has unsaved changes. A file that is being saved is neither renamed nor deleted.
 
 Files are read and written in the background, on virtual threads, in pieces of one megabyte; the editor receives
 the text of a large file ready to show, so the window never stops responding. Work that takes longer than a moment

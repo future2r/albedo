@@ -5,6 +5,8 @@
 module name.ulbricht.albedo {
     requires name.ulbricht.albedo.core;
     requires javafx.controls;
+    // the trash and the file manager of the system
+    requires java.desktop;
     requires jfx.incubator.richtext;
 
     // Only the JavaFX launcher needs access, to create the application class
