@@ -6,8 +6,12 @@ module name.ulbricht.albedo.core {
     requires transitive name.ulbricht.albedo.spi;
     requires transitive java.prefs;
 
+    exports name.ulbricht.albedo.core.document;
+    exports name.ulbricht.albedo.core.io;
     exports name.ulbricht.albedo.core.language;
     exports name.ulbricht.albedo.core.settings;
+    exports name.ulbricht.albedo.core.task;
+    exports name.ulbricht.albedo.core.text;
 
     uses name.ulbricht.albedo.spi.Language;
 }

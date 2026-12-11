@@ -17,6 +17,7 @@ public final class SettingsStore {
     private static final String WIDTH = "width";
     private static final String HEIGHT = "height";
     private static final String MAXIMIZED = "maximized";
+    private static final String FILES = "files";
 
     private final Preferences node;
 
@@ -72,6 +73,13 @@ public final class SettingsStore {
         }
         return Optional.of(new WindowBounds(window.getDouble(X, 0), window.getDouble(Y, 0), width, height,
                 window.getBoolean(MAXIMIZED, false)));
+    }
+
+    /// Returns the directories the file dialogs showed last.
+    ///
+    /// @return the directories, stored in the child node `files`
+    public LastDirectories lastDirectories() {
+        return new LastDirectories(this.node.node(FILES));
     }
 
     /// Writes the bounds of the main window.

@@ -21,6 +21,7 @@ import javafx.scene.image.PixelFormat;
 
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.settings.SettingsStore;
+import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.theme.Theme;
@@ -33,12 +34,14 @@ import org.junit.jupiter.api.Test;
 /// Writes PNGs of the user interface without opening a window, in English:
 /// `mvnw test -pl albedo-app -am -Dtest=ScreenshotTest -Dsurefire.failIfNoSpecifiedTests=false
 /// -Dscreenshot=<file>` writes the main window in the light theme;
-/// `-Dshots=<directory>` writes the main window and the about dialog in the light and the dark theme.
+/// `-Dshots=<directory>` writes the main window, the main window with two documents and the about dialog in
+/// the light and the dark theme.
 /// Without the properties the tests are skipped.
 final class ScreenshotTest {
 
     private static final double WIDTH = 1040;
     private static final double HEIGHT = 640;
+    private static final TaskService TASKS = new TaskService();
 
     @Test
     void readmeScreenshot() throws Exception {
@@ -56,14 +59,30 @@ final class ScreenshotTest {
         for (final var theme : List.of(Theme.LIGHT, Theme.DARK)) {
             final var suffix = theme.name().toLowerCase(Locale.ROOT);
             render(() -> window(theme), WIDTH, HEIGHT, directory.resolve("window-" + suffix + ".png"));
+            render(() -> editor(theme), WIDTH, HEIGHT, directory.resolve("editor-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
                     directory.resolve("about-" + suffix + ".png"));
         }
     }
 
     private static Shot window(final Theme theme) {
-        final var window = new MainWindow(new SettingsStore(InMemoryPreferences.root()), languages());
+        final var window = mainWindow(theme);
+        return new Shot(window.root(), window.themes());
+    }
+
+    private static MainWindow mainWindow(final Theme theme) {
+        final var window = new MainWindow(new SettingsStore(InMemoryPreferences.root()), languages(), TASKS);
         window.themes().themeProperty().set(theme);
+        return window;
+    }
+
+    private static Shot editor(final Theme theme) {
+        final var window = mainWindow(theme);
+        final var tabs = window.tabs();
+        tabs.newFile().editor().load("Albedo\n\nA small IDE for text files.\n");
+        final var tab = tabs.newFile();
+        tab.editor().load("first line\nsecond line\n    indented third line\n");
+        tab.editor().area().appendText("added line\n");
         return new Shot(window.root(), window.themes());
     }
 

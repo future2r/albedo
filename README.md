@@ -8,8 +8,11 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-Milestone 1 of 12: the skeleton – main window with light and dark theme, English and German texts, and an about
-dialog that lists the installed language modules. Opening and editing files follows in the next milestones.
+Milestone 2 of 12: files and tabs. Albedo creates, opens, edits, saves and closes text files; each open file is a
+tab that marks unsaved changes and asks before they are lost. Files are read and written in the background, as
+UTF-8 if they are valid UTF-8 and otherwise in the charset of the system, and keep their line separator. The status
+bar shows the caret position, and the file dialogs remember the last directory. Light and dark theme, English and
+German texts. Folders, charsets and language support follow in the next milestones.
 
 ## Design
 
