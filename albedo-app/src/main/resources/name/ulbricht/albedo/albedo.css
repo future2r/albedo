@@ -24,6 +24,8 @@
     -a-token-error: #d32f2f;
     -a-mark-error: #e53935;
     -a-mark-warning: #c79100;
+    -a-search-match: #f5d76e88;
+    -a-bracket-match: #9fc3ea;
     -fx-accent: #2b6cb0;
     -fx-focus-color: #2b6cb0;
 }
@@ -52,6 +54,8 @@
     -a-token-error: #f75464;
     -a-mark-error: #ff6b6b;
     -a-mark-warning: #e0b341;
+    -a-search-match: #8a6d1a99;
+    -a-bracket-match: #3a5a80;
     -fx-base: #2b2b2b;
     -fx-background: #2b2b2b;
     -fx-control-inner-background: #1e1e1e;
@@ -340,6 +344,31 @@
 
 .editor .mark-warning {
     -fx-stroke: -a-mark-warning;
+}
+
+/* the backgrounds of search matches and of the bracket at the caret and its partner */
+.editor .search-match {
+    -fx-fill: -a-search-match;
+}
+
+.editor .bracket-match {
+    -fx-fill: -a-bracket-match;
+}
+
+.find-bar {
+    -fx-background-color: -a-status;
+    -fx-border-color: -a-line transparent transparent transparent;
+    -fx-padding: 4 6 4 6;
+    -fx-spacing: 4;
+}
+
+.find-bar .find-count {
+    -fx-text-fill: -a-muted;
+    -fx-min-width: 80;
+}
+
+.find-field:invalid {
+    -fx-text-fill: -a-mark-error;
 }
 
 .format-options {

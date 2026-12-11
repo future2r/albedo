@@ -2,6 +2,7 @@ package name.ulbricht.albedo.tabs;
 
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
@@ -45,6 +46,7 @@ public final class EditorTab {
             new ReadOnlyObjectWrapper<>(this, "path", Optional.empty());
     private final BorderPane content = new BorderPane();
     private int writing;
+    private FindBar findBar;
 
     EditorTab(final Document document) {
         this.document = document;
@@ -145,6 +147,34 @@ public final class EditorTab {
         final var bar = new HBox(text, space, reloadButton, keepButton);
         bar.getStyleClass().add("changed-bar");
         this.content.setTop(bar);
+    }
+
+    /// Shows the find bar below the editor, created on first use.
+    ///
+    /// @param create creates the bar
+    /// @return the bar
+    FindBar showFindBar(final Supplier<FindBar> create) {
+        if (this.findBar == null) {
+            this.findBar = create.get();
+        }
+        this.content.setBottom(this.findBar.node());
+        return this.findBar;
+    }
+
+    /// Hides the find bar and gives the editor the focus again.
+    void hideFindBar() {
+        if (this.findBar != null && this.content.getBottom() != null) {
+            this.findBar.closed();
+            this.content.setBottom(null);
+            this.editor.area().requestFocus();
+        }
+    }
+
+    /// Returns the find bar while it is shown.
+    ///
+    /// @return the bar, empty while it is hidden
+    Optional<FindBar> findBar() {
+        return this.content.getBottom() == null ? Optional.empty() : Optional.ofNullable(this.findBar);
     }
 
     /// Hides the bar that tells that the file was changed on the disk.

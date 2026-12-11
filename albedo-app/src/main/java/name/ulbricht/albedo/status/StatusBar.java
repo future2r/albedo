@@ -1,5 +1,7 @@
 package name.ulbricht.albedo.status;
 
+import java.util.Optional;
+
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
@@ -19,8 +21,12 @@ public final class StatusBar extends HBox {
         getStyleClass().add("status-bar");
         final var space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);
+        final var position = new PositionField(tabs.selectedProperty());
+        // a click on the position goes to another line
+        position.setOnMouseClicked(_ -> Optional.ofNullable(tabs.selectedProperty().get())
+                .ifPresent(tabs::goToLine));
         getChildren().addAll(new TaskField(tasks), space, new MarksField(tabs),
-                new PositionField(tabs.selectedProperty()), new SeparatorField(tabs), new EncodingField(tabs),
+                position, new SeparatorField(tabs), new EncodingField(tabs),
                 new LanguageField(tabs));
     }
 }

@@ -12,6 +12,8 @@ import java.util.stream.Collectors;
 
 import name.ulbricht.albedo.spi.CharacterEscaper;
 import name.ulbricht.albedo.spi.Diagnostic;
+import name.ulbricht.albedo.spi.EditingRules;
+import name.ulbricht.albedo.spi.EditingRules.BracketPair;
 import name.ulbricht.albedo.spi.FormatException;
 import name.ulbricht.albedo.spi.FormatOption;
 import name.ulbricht.albedo.spi.FormatSettings;
@@ -101,6 +103,13 @@ public record TestLanguage(String id, String displayName, Set<String> extensions
                 return settings.get(UPPER) ? formatted.toUpperCase(Locale.ROOT) : formatted;
             }
         });
+    }
+
+    /// Line comments with `//`, brackets `{}` and `()`, indented by two spaces.
+    @Override
+    public EditingRules editingRules() {
+        return EditingRules.NONE.withBrackets("  ", new BracketPair('{', '}'), new BracketPair('(', ')'))
+                .withLineComment("//");
     }
 
     /// Names the charset in a first line `CHARSET <name>`, if the text has one.

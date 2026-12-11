@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import name.ulbricht.albedo.spi.CharacterEscaper;
+import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.Formatter;
 import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.Language;
@@ -60,6 +61,12 @@ public final class PropertiesLanguage implements Language {
     @Override
     public Optional<Charset> fallbackCharset() {
         return Optional.of(StandardCharsets.ISO_8859_1);
+    }
+
+    /// Line comments with `#`.
+    @Override
+    public EditingRules editingRules() {
+        return EditingRules.NONE.withLineComment("#");
     }
 
     @Override

@@ -45,6 +45,11 @@ final class PropertiesLanguageTest {
     }
 
     @Test
+    void commentsStartWithAHash() {
+        assertEquals(Optional.of("#"), new PropertiesLanguage().editingRules().lineComment());
+    }
+
+    @Test
     void bringsItsFeatures() {
         final var language = new PropertiesLanguage();
         assertTrue(language.highlighter().isPresent());

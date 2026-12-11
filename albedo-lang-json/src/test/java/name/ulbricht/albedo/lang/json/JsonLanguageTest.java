@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.text.MessageFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.Set;
 
@@ -50,6 +51,16 @@ final class JsonLanguageTest {
         assertEquals(Match.LIKELY, jsonc.detect("// settings\n/* more */ {\"a\": 1}"));
         assertEquals(Match.NONE, jsonc.detect("{\"a\": 1}"), "without comments it is plain JSON");
         assertEquals(Match.NONE, jsonc.detect("/* open"));
+    }
+
+    @Test
+    void bracketsIndentAndOnlyJsoncHasComments() {
+        final var rules = new JsonLanguage().editingRules();
+        assertEquals(List.of('{', '['), rules.brackets().stream().map(pair -> pair.open()).toList());
+        assertTrue(rules.indent().opens().test("  \"a\": ["));
+        assertEquals("  ", rules.indent().unit());
+        assertTrue(rules.lineComment().isEmpty(), "JSON has no comments");
+        assertEquals(Optional.of("//"), new JsoncLanguage().editingRules().lineComment());
     }
 
     @Test

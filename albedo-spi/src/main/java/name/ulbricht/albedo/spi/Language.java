@@ -107,6 +107,13 @@ public interface Language {
         return text;
     }
 
+    /// Returns how the editor helps to edit a text of this language: comments, brackets and indentation.
+    ///
+    /// @return the rules; by default no comments and no brackets, and a new line keeps the indentation
+    default EditingRules editingRules() {
+        return EditingRules.NONE;
+    }
+
     /// Returns the commands that change a text of this language.
     ///
     /// @return the commands, in the order of the menu; none by default

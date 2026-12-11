@@ -4,6 +4,8 @@ import java.util.Optional;
 import java.util.Set;
 
 import name.ulbricht.albedo.spi.CharacterEscaper;
+import name.ulbricht.albedo.spi.EditingRules;
+import name.ulbricht.albedo.spi.EditingRules.BracketPair;
 import name.ulbricht.albedo.spi.Formatter;
 import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.Language;
@@ -37,6 +39,12 @@ public final class JsonLanguage implements Language {
     @Override
     public Match detect(final CharSequence head) {
         return Detection.rate(head, false);
+    }
+
+    /// Brackets `{}` and `[]`, indented by two spaces as the formatter does.
+    @Override
+    public EditingRules editingRules() {
+        return EditingRules.NONE.withBrackets("  ", new BracketPair('{', '}'), new BracketPair('[', ']'));
     }
 
     @Override

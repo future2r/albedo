@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.lang.xml;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.Charset;
@@ -80,6 +81,18 @@ final class XmlLanguageTest {
                 this.language.declareCharset("<?xml version=\"1.0\"?><a/>", StandardCharsets.UTF_8));
         final var same = "<?xml version=\"1.0\" encoding=\"latin1\"?><a/>";
         assertEquals(same, this.language.declareCharset(same, latin), "another name of the same charset stays");
+    }
+
+    @Test
+    void blockCommentsAndALineAfterAStartTagGoesDeeper() {
+        final var rules = this.language.editingRules();
+        assertEquals("<!--", rules.blockComment().orElseThrow().open());
+        for (final var line : List.of("<a>", "  <b x=\"1\">  ", "<a><b>")) {
+            assertTrue(rules.indent().opens().test(line), line);
+        }
+        for (final var line : List.of("<a/>", "<a>text</a>", "</a>", "<?xml version=\"1.0\"?>", "<!-- c -->", "text")) {
+            assertFalse(rules.indent().opens().test(line), line);
+        }
     }
 
     @Test

@@ -7,8 +7,10 @@ import java.util.function.IntFunction;
 
 import javafx.application.Platform;
 
+import name.ulbricht.albedo.core.edit.Brackets;
 import name.ulbricht.albedo.core.highlight.IncrementalHighlighter;
 import name.ulbricht.albedo.spi.Highlighter;
+import name.ulbricht.albedo.spi.Token;
 import name.ulbricht.albedo.spi.TokenType;
 
 import jfx.incubator.scene.control.richtext.SyntaxDecorator;
@@ -17,7 +19,7 @@ import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 import jfx.incubator.scene.control.richtext.model.RichParagraph;
 
 /// Colours the text of one model with the highlighter of its language, if it has one, and draws a wavy line below
-/// the [Mark]s of problems.
+/// the [Mark]s of problems. [Span]s, such as matching brackets and search matches, get a background.
 ///
 /// The [CodeArea][jfx.incubator.scene.control.richtext.CodeArea] asks for a paragraph when it shows it, and tells
 /// about every change; [IncrementalHighlighter] keeps the states of the line starts. Every token gets the style
@@ -34,14 +36,16 @@ final class HighlightDecorator implements SyntaxDecorator {
     private final Optional<IncrementalHighlighter> highlighting;
     private final CodeTextModel model;
     private final IntFunction<List<Mark>> marks;
+    private final IntFunction<List<Span>> spans;
     // the lines shown plain while the lines above them are highlighted, or -1 if none
     private int plainFrom = -1;
     private int plainTo = -1;
 
     HighlightDecorator(final Optional<Highlighter> highlighter, final CodeTextModel model,
-            final IntFunction<List<Mark>> marks) {
+            final IntFunction<List<Mark>> marks, final IntFunction<List<Span>> spans) {
         this.model = model;
         this.marks = marks;
+        this.spans = spans;
         this.highlighting = highlighter.map(known -> new IncrementalHighlighter(known, lines(model)));
     }
 
@@ -100,12 +104,60 @@ final class HighlightDecorator implements SyntaxDecorator {
             // an empty line has no character to draw below
             return paragraph;
         }
+        for (final var span : this.spans.apply(index)) {
+            final var end = Math.min(span.end(), text.length());
+            if (span.start() < end) {
+                paragraph.addHighlight(span.start(), end - span.start(), span.styleClass());
+            }
+        }
         for (final var mark : this.marks.apply(index)) {
             final var start = Math.min(mark.start(), text.length() - 1);
             final var length = Math.max(1, Math.min(mark.end(), text.length()) - start);
             paragraph.addWavyUnderline(start, length, mark.styleClass());
         }
         return paragraph;
+    }
+
+    /// Returns a test whether a character is code, not part of a string or a comment, as far as the lines are
+    /// highlighted already; it highlights nothing for the question. It keeps the tokens of the line it was asked
+    /// about last and finds a token by binary search, so a long line with many brackets stays quick.
+    ///
+    /// @return the test, for one search of brackets
+    Brackets.Position code() {
+        if (this.highlighting.isEmpty()) {
+            return Brackets.Position.ALL;
+        }
+        final var highlighter = this.highlighting.get();
+        return new Brackets.Position() {
+
+            private int line = -1;
+            private List<Token> tokens = List.of();
+
+            @Override
+            public boolean test(final int index, final int column) {
+                if (index >= highlighter.known() - 1) {
+                    return true;
+                }
+                if (index != this.line) {
+                    this.line = index;
+                    this.tokens = highlighter.tokens(index);
+                }
+                var low = 0;
+                var high = this.tokens.size() - 1;
+                while (low <= high) {
+                    final var middle = (low + high) >>> 1;
+                    final var token = this.tokens.get(middle);
+                    if (column < token.start()) {
+                        high = middle - 1;
+                    } else if (column >= token.end()) {
+                        low = middle + 1;
+                    } else {
+                        return token.type() != TokenType.STRING && token.type() != TokenType.COMMENT;
+                    }
+                }
+                return true;
+            }
+        };
     }
 
     @Override

@@ -49,6 +49,7 @@ import name.ulbricht.albedo.dialog.ConfirmDialog;
 import name.ulbricht.albedo.dialog.EncodingDialog;
 import name.ulbricht.albedo.dialog.ErrorDialog;
 import name.ulbricht.albedo.dialog.FileDialogs;
+import name.ulbricht.albedo.dialog.GoToLineDialog;
 import name.ulbricht.albedo.dialog.UnmappableDialog;
 import name.ulbricht.albedo.dialog.UnsavedChangesDialog;
 import name.ulbricht.albedo.editor.EditorView;
@@ -56,6 +57,7 @@ import name.ulbricht.albedo.editor.Mark;
 import name.ulbricht.albedo.editor.TextEdit;
 import name.ulbricht.albedo.spi.CharacterEscaper;
 import name.ulbricht.albedo.spi.Diagnostic;
+import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.FormatException;
 import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.spi.Language;
@@ -329,6 +331,43 @@ public final class EditorTabs {
                 .filter(tab -> !tab.editor().isModified()
                         && tab.document().path().filter(file -> file.startsWith(gone)).isPresent())
                 .forEach(this::remove);
+    }
+
+    /// Shows the find bar below a document.
+    ///
+    /// @param tab the document
+    /// @param replace `true` to show the replacement too
+    public void find(final EditorTab tab, final boolean replace) {
+        findBar(tab).open(replace);
+    }
+
+    /// Selects the next or the previous match of the find bar; without the bar it shows the bar.
+    ///
+    /// @param tab the document
+    /// @param forward `true` for the next match
+    /// @return completes when the match is selected
+    public CompletableFuture<Void> findNext(final EditorTab tab, final boolean forward) {
+        if (tab.findBar().isEmpty()) {
+            find(tab, false);
+            return CompletableFuture.completedFuture(null);
+        }
+        return tab.findBar().get().next(forward);
+    }
+
+    private FindBar findBar(final EditorTab tab) {
+        return tab.showFindBar(() -> new FindBar(tab.editor(), this.tasks,
+                change -> transform(tab, Messages.format("task.replace", tab.name()), change::apply),
+                tab::hideFindBar));
+    }
+
+    /// Asks for a line and moves the caret there.
+    ///
+    /// @param tab the document
+    public void goToLine(final EditorTab tab) {
+        final var area = tab.editor().area();
+        final var caret = area.getCaretPosition();
+        GoToLineDialog.ask(window(), this.themes, area.getParagraphCount(), caret == null ? 1 : caret.index() + 1)
+                .ifPresent(position -> tab.editor().moveTo(position.line() - 1, position.column() - 1));
     }
 
     /// Saves the selected document.
@@ -624,6 +663,7 @@ public final class EditorTabs {
         }
         document.language(choice);
         tab.editor().highlighter(choice.language().flatMap(Language::highlighter));
+        tab.editor().editingRules(choice.language().map(Language::editingRules).orElse(EditingRules.NONE));
         tab.update();
         validate(tab);
     }

@@ -4,10 +4,13 @@ import java.nio.charset.Charset;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import name.ulbricht.albedo.spi.CharacterEscaper;
+import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.Formatter;
 import name.ulbricht.albedo.spi.Highlighter;
+import name.ulbricht.albedo.spi.IndentRule;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.Match;
 import name.ulbricht.albedo.spi.Validator;
@@ -15,6 +18,9 @@ import name.ulbricht.albedo.spi.Validator;
 /// XML files, also schemas, stylesheets, SVG graphics and Maven POMs. The charset comes from the XML declaration
 /// when the file has no byte order mark; new files are UTF-8, the default of XML.
 public final class XmlLanguage implements Language {
+
+    // a line that ends with a start tag, not with an empty-element tag
+    private static final Pattern OPENS = Pattern.compile("<[A-Za-z_:][-\\w.:]*(?:\\s[^<>]*)?(?<!/)>\\s*$");
 
     /// Created by [java.util.ServiceLoader].
     public XmlLanguage() {
@@ -64,6 +70,14 @@ public final class XmlLanguage implements Language {
     @Override
     public String declareCharset(final String text, final Charset charset) {
         return Prolog.declare(text, charset);
+    }
+
+    /// Block comments `<!-- -->`; the line after a start tag goes one level deeper, by two spaces as the formatter
+    /// indents.
+    @Override
+    public EditingRules editingRules() {
+        return EditingRules.NONE.withBlockComment("<!--", "-->")
+                .withIndent(new IndentRule("  ", line -> OPENS.matcher(line).find()));
     }
 
     @Override

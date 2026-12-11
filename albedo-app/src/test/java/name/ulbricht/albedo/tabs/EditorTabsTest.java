@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 
 import javafx.application.Platform;
 
+import name.ulbricht.albedo.core.edit.Search;
 import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
@@ -371,6 +372,37 @@ final class EditorTabsTest {
         assertTrue(await(onFx(() -> this.tabs.saveWithEncoding(tab, StandardCharsets.ISO_8859_1))));
         assertEquals("CHARSET ISO-8859-1\n\u00e4\n", Files.readString(file, StandardCharsets.ISO_8859_1));
         assertEquals(StandardCharsets.ISO_8859_1, onFx(() -> tab.document().encoding().charset()));
+    }
+
+    @Test
+    void theFindBarFindsCountsAndReplaces() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("find.alpha"), "one two\nTwo three two\n"));
+        final var bar = onFx(() -> {
+            this.tabs.find(tab, true);
+            final var shown = tab.findBar().orElseThrow();
+            shown.query(new Search.Query("two", true, false, false), "2");
+            return shown;
+        });
+        eventually("the first match is counted", () -> bar.status().equals("1 of 2"));
+        await(onFx(() -> bar.next(true)));
+        assertEquals("2 of 2", onFx(() -> bar.status()));
+        assertEquals(TextPos.ofLeading(1, 13), onFx(() -> tab.editor().area().getCaretPosition()));
+        await(onFx(() -> bar.replaceOne()));
+        assertEquals("one two\nTwo three 2\n", onFx(() -> tab.editor().text()));
+        assertEquals("1 of 1", onFx(() -> bar.status()), "the next match is selected");
+
+        onFx(() -> {
+            bar.query(new Search.Query("t(\\w+)", false, true, true), "<$1>");
+            return null;
+        });
+        assertTrue(await(onFx(() -> bar.replaceAll())));
+        assertEquals("one <wo>\n<wo> <hree> 2\n", onFx(() -> tab.editor().text()));
+        assertEquals("3 replaced", onFx(() -> bar.status()));
+        onFx(() -> {
+            tab.hideFindBar();
+            return null;
+        });
+        assertTrue(onFx(() -> tab.findBar().isEmpty()));
     }
 
     @Test

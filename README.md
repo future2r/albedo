@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-Milestone 10 of 12: file operations in the tree. Albedo creates, opens, edits, saves and closes text files; each open
+Milestone 11 of 12: editor comfort. Albedo creates, opens, edits, saves and closes text files; each open
 file is a tab that marks unsaved changes and asks before they are lost. The charset of a file comes from its byte
 order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language finds in the file, otherwise it is
 UTF-8 if the bytes are valid UTF-8, otherwise the fallback of the language or the charset of the system. The status
@@ -25,6 +25,14 @@ The context menu of the tree creates files and folders, renames (F2) and deletes
 file manager of the system. A deleted file goes to the trash; without a trash Albedo says that it deletes for good.
 Open documents follow a renamed file or folder, and a new name finds the language again; a deleted file closes its
 document unless it has unsaved changes. A file that is being saved is neither renamed nor deleted.
+
+The editor finds and replaces text in a bar below it (Ctrl+F, Ctrl+H, F3 and Shift+F3), with switches for case, whole
+words and regular expressions (`$1` in the replacement); it searches in the background, counts the matches and
+gives each one in view a background. Replace All is one edit that can be undone. Ctrl+G or a click on the position
+in the status bar goes to a line. The rules of the language add more: the bracket at the caret and its partner are
+shown, Ctrl+/ comments the selected lines out and in again, Enter keeps the indentation and goes one level deeper
+after an opening bracket or a start tag, Tab and Shift+Tab move the selected lines, and a closing bracket typed on
+an empty line moves it back.
 
 Files are read and written in the background, on virtual threads, in pieces of one megabyte; the editor receives
 the text of a large file ready to show, so the window never stops responding. Work that takes longer than a moment

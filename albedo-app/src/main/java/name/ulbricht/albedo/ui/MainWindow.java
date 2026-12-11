@@ -25,6 +25,7 @@ import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.image.ImageView;
+import javafx.scene.input.KeyCharacterCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.GridPane;
@@ -282,7 +283,13 @@ public final class MainWindow {
                 new SeparatorMenuItem(),
                 editItem("menu.edit.cut", area -> area.cut()), editItem("menu.edit.copy", area -> area.copy()),
                 editItem("menu.edit.paste", area -> area.paste()), new SeparatorMenuItem(),
-                editItem("menu.edit.selectAll", area -> area.selectAll()));
+                editItem("menu.edit.selectAll", area -> area.selectAll()), new SeparatorMenuItem(),
+                tabItem("menu.edit.find", "Shortcut+F", tab -> this.tabs.find(tab, false)),
+                tabItem("menu.edit.replace", "Shortcut+H", tab -> this.tabs.find(tab, true)),
+                tabItem("menu.edit.findNext", "F3", tab -> this.tabs.findNext(tab, true)),
+                tabItem("menu.edit.findPrevious", "Shift+F3", tab -> this.tabs.findNext(tab, false)),
+                tabItem("menu.edit.goToLine", "Shortcut+G", this.tabs::goToLine), new SeparatorMenuItem(),
+                commentItem());
 
         final var themeMenu = new Menu(Messages.get("menu.view.theme"));
         final var group = new ToggleGroup();
@@ -377,6 +384,21 @@ public final class MainWindow {
             item.setAccelerator(KeyCombination.keyCombination(shortcut));
         }
         item.setOnAction(_ -> action.run());
+        return item;
+    }
+
+    /// An item that acts on the selected document, disabled while there is none.
+    private MenuItem tabItem(final String key, final String shortcut, final Consumer<EditorTab> action) {
+        final var item = item(key, shortcut, () -> Optional.ofNullable(this.tabs.selectedProperty().get())
+                .ifPresent(action));
+        item.disableProperty().bind(this.tabs.selectedProperty().isNull());
+        return item;
+    }
+
+    /// Toggle Comment; its shortcut is the character `/`, which needs Shift on many keyboards.
+    private MenuItem commentItem() {
+        final var item = tabItem("menu.edit.toggleComment", null, tab -> tab.editor().toggleComment());
+        item.setAccelerator(new KeyCharacterCombination("/", KeyCombination.SHORTCUT_DOWN, KeyCombination.SHIFT_ANY));
         return item;
     }
 

@@ -4,13 +4,21 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Pattern;
 
+import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
 
+import name.ulbricht.albedo.core.edit.Brackets;
+import name.ulbricht.albedo.core.edit.Comments;
+import name.ulbricht.albedo.core.edit.Indentation;
 import name.ulbricht.albedo.core.task.TaskService;
+import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.Highlighter;
 
 import jfx.incubator.scene.control.richtext.CodeArea;
@@ -29,6 +37,8 @@ public final class EditorView {
 
     // how many characters are added to a model at once, rounded up to the end of a line
     private static final int CHUNK = 1 << 20;
+    // how many backgrounds one line gets at most
+    private static final int MAX_SPANS = 1000;
 
     private final CodeArea area = new CodeArea();
     private final ReadOnlyBooleanWrapper modified = new ReadOnlyBooleanWrapper(this, "modified");
@@ -45,6 +55,11 @@ public final class EditorView {
     private final ReadOnlyObjectWrapper<List<Mark>> marks = new ReadOnlyObjectWrapper<>(this, "marks", List.of());
     private long version;
     private long savedVersion;
+    private EditingRules rules = EditingRules.NONE;
+    // what the search highlights in the lines that are shown
+    private Optional<Pattern> search = Optional.empty();
+    // the bracket at the caret and its partner
+    private Optional<Brackets.Pair> brackets = Optional.empty();
 
     /// Creates an empty editor.
     public EditorView() {
@@ -63,6 +78,11 @@ public final class EditorView {
                 model.addListener(this.edits);
             }
         });
+        this.area.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
+        this.area.addEventFilter(KeyEvent.KEY_TYPED, this::keyTyped);
+        this.area.caretPositionProperty().subscribe(_ -> matchBrackets());
+        // an edit may change the brackets without moving the caret; the caret is placed after the edit
+        addEditListener(() -> Platform.runLater(this::matchBrackets));
     }
 
     /// Returns the control.
@@ -258,8 +278,199 @@ public final class EditorView {
         moveTo(caret == null ? 0 : caret.index(), caret == null ? 0 : caret.offset());
     }
 
+    /// Uses the editing rules of a language: comments, brackets and indentation.
+    ///
+    /// @param newRules the rules
+    public void editingRules(final EditingRules newRules) {
+        this.rules = newRules;
+        matchBrackets();
+    }
+
+    /// Returns the editing rules in use.
+    ///
+    /// @return the rules
+    public EditingRules editingRules() {
+        return this.rules;
+    }
+
+    /// Gives every match of a search in the lines that are shown a background.
+    ///
+    /// @param pattern what the search looks for, or empty to show no matches
+    public void search(final Optional<Pattern> pattern) {
+        this.search = pattern;
+        final var model = this.area.getModel();
+        model.fireStyleChangeEvent(TextPos.ZERO, model.getDocumentEnd());
+    }
+
+    /// Selects a piece of a line and shows it.
+    ///
+    /// @param line the index of the line
+    /// @param start the column of the first character
+    /// @param end the column after the last character
+    public void select(final int line, final int start, final int end) {
+        this.area.select(TextPos.ofLeading(line, start), TextPos.ofLeading(line, end));
+    }
+
+    /// Comments the selected lines out, or in again if they are all commented out; nothing happens for a language
+    /// without comments.
+    public void toggleComment() {
+        final var range = selectedLines();
+        if (range == null) {
+            return;
+        }
+        Comments.toggle(lines(range[0], range[1]), this.rules)
+                .ifPresent(changed -> replaceLines(range[0], range[1], changed));
+    }
+
+    /// Moves the selected lines one level of indentation deeper or back.
+    ///
+    /// @param back `true` to move them back
+    public void indent(final boolean back) {
+        final var range = selectedLines();
+        if (range != null) {
+            replaceLines(range[0], range[1],
+                    Indentation.shift(lines(range[0], range[1]), this.rules.indent().unit(), back));
+        }
+    }
+
+    /// Breaks the line at the caret; the new line gets the indentation the language wants.
+    public void newLine() {
+        final var selection = this.area.getSelection();
+        if (selection == null) {
+            return;
+        }
+        final var min = selection.getMin();
+        final var max = selection.getMax();
+        final var before = this.area.getPlainText(min.index()).substring(0, min.offset());
+        final var after = this.area.getPlainText(max.index()).substring(max.offset());
+        final var insertion = Indentation.newLine(before, after, this.rules);
+        this.area.replaceText(min, max, insertion.text());
+        final var head = insertion.text().substring(0, insertion.caret());
+        final var breaks = (int) head.chars().filter(character -> character == '\n').count();
+        final var column = breaks == 0 ? min.offset() + head.length() : head.length() - head.lastIndexOf('\n') - 1;
+        this.area.select(TextPos.ofLeading(min.index() + breaks, column));
+    }
+
+    private void keyPressed(final KeyEvent event) {
+        if (!this.area.isEditable() || event.isControlDown() || event.isAltDown() || event.isMetaDown()
+                || event.isShortcutDown()) {
+            return;
+        }
+        if (event.getCode() == KeyCode.ENTER) {
+            newLine();
+            event.consume();
+        } else if (event.getCode() == KeyCode.TAB) {
+            final var selection = this.area.getSelection();
+            if (event.isShiftDown() || selection != null && selection.getMin().index() != selection.getMax().index()) {
+                indent(event.isShiftDown());
+            } else if (selection != null) {
+                this.area.replaceText(selection.getMin(), selection.getMax(), this.rules.indent().unit());
+            }
+            event.consume();
+        }
+    }
+
+    /// A closing bracket typed at the start of a line moves the line one level back.
+    private void keyTyped(final KeyEvent event) {
+        final var typed = event.getCharacter();
+        final var selection = this.area.getSelection();
+        if (!this.area.isEditable() || typed.length() != 1 || selection == null || this.area.hasNonEmptySelection()) {
+            return;
+        }
+        final var caret = selection.getCaret();
+        final var before = this.area.getPlainText(caret.index()).substring(0, caret.offset());
+        Indentation.closing(before, typed.charAt(0), this.rules).ifPresent(start -> {
+            this.area.replaceText(TextPos.ofLeading(caret.index(), 0), caret, start + typed);
+            this.area.select(TextPos.ofLeading(caret.index(), start.length() + 1));
+            event.consume();
+        });
+    }
+
+    /// Returns the first and the last selected line; a selection that ends at the start of a line leaves it out.
+    private int[] selectedLines() {
+        final var selection = this.area.getSelection();
+        if (selection == null) {
+            return null;
+        }
+        final var first = selection.getMin().index();
+        final var end = selection.getMax();
+        return new int[] {first, end.index() > first && end.offset() == 0 ? end.index() - 1 : end.index()};
+    }
+
+    private List<String> lines(final int first, final int last) {
+        final var result = new ArrayList<String>(last - first + 1);
+        for (var index = first; index <= last; index++) {
+            result.add(this.area.getPlainText(index));
+        }
+        return result;
+    }
+
+    /// Replaces whole lines as one edit and selects them.
+    private void replaceLines(final int first, final int last, final List<String> replacement) {
+        if (replacement.equals(lines(first, last))) {
+            return;
+        }
+        final var end = TextPos.ofLeading(last, this.area.getPlainText(last).length());
+        this.area.replaceText(TextPos.ofLeading(first, 0), end, String.join("\n", replacement));
+        final var newLast = first + replacement.size() - 1;
+        this.area.select(TextPos.ofLeading(first, 0), TextPos.ofLeading(newLast, replacement.getLast().length()));
+    }
+
+    /// Finds the partner of the bracket at the caret and shows both.
+    private void matchBrackets() {
+        final var caret = this.area.getCaretPosition();
+        final var model = (CodeTextModel) this.area.getModel();
+        final var found = caret == null || model == null ? Optional.<Brackets.Pair>empty()
+                : Brackets.match(model::getPlainText, model.size(), this.rules.brackets(), caret.index(),
+                        caret.offset(), code(model));
+        if (found.equals(this.brackets)) {
+            return;
+        }
+        final var old = this.brackets;
+        this.brackets = found;
+        old.ifPresent(this::repaint);
+        found.ifPresent(this::repaint);
+    }
+
+    private static Brackets.Position code(final CodeTextModel model) {
+        return model.getDecorator() instanceof final HighlightDecorator decorator ? decorator.code()
+                : Brackets.Position.ALL;
+    }
+
+    private void repaint(final Brackets.Pair pair) {
+        final var model = this.area.getModel();
+        for (final var line : new int[] {pair.line(), pair.partnerLine()}) {
+            if (line < model.size()) {
+                model.fireStyleChangeEvent(TextPos.ofLeading(line, 0),
+                        line + 1 < model.size() ? TextPos.ofLeading(line + 1, 0) : model.getDocumentEnd());
+            }
+        }
+    }
+
+    /// Returns the backgrounds of one line, for the decorator: the matching brackets and the search matches.
+    List<Span> spansOf(final int line) {
+        final var result = new ArrayList<Span>();
+        this.brackets.ifPresent(pair -> {
+            if (pair.line() == line) {
+                result.add(new Span(pair.column(), pair.column() + 1, "bracket-match"));
+            }
+            if (pair.partnerLine() == line) {
+                result.add(new Span(pair.partnerColumn(), pair.partnerColumn() + 1, "bracket-match"));
+            }
+        });
+        this.search.ifPresent(pattern -> {
+            final var matcher = pattern.matcher(this.area.getModel().getPlainText(line));
+            while (matcher.find() && result.size() < MAX_SPANS) {
+                if (matcher.end() > matcher.start()) {
+                    result.add(new Span(matcher.start(), matcher.end(), "search-match"));
+                }
+            }
+        });
+        return result;
+    }
+
     private void decorate(final CodeTextModel model) {
-        model.setDecorator(new HighlightDecorator(this.highlighter, model, this::marksOf));
+        model.setDecorator(new HighlightDecorator(this.highlighter, model, this::marksOf, this::spansOf));
     }
 
     /// Returns the marks of one line, for the decorator.
