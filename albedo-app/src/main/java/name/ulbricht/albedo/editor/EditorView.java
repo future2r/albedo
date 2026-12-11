@@ -2,11 +2,14 @@ package name.ulbricht.albedo.editor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 
 import name.ulbricht.albedo.core.task.TaskService;
+import name.ulbricht.albedo.spi.Highlighter;
 
 import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.LineEnding;
@@ -30,8 +33,11 @@ public final class EditorView {
         if (change.isEdit()) {
             this.version++;
             this.modified.set(this.version != this.savedVersion);
+            this.editListeners.forEach(Runnable::run);
         }
     };
+    private final List<Runnable> editListeners = new CopyOnWriteArrayList<>();
+    private Optional<Highlighter> highlighter = Optional.empty();
     private long version;
     private long savedVersion;
 
@@ -95,6 +101,7 @@ public final class EditorView {
     /// @param model the model, created with [#model(String)] and not shown in another editor
     public void load(final CodeTextModel model) {
         this.area.setModel(model);
+        decorate(model);
         this.area.clearUndoRedo();
         this.area.select(TextPos.ZERO);
         saved(this.version);
@@ -148,6 +155,38 @@ public final class EditorView {
         return this.version;
     }
 
+    /// Colours the text with the highlighter of a language, or shows it plain.
+    ///
+    /// @param newHighlighter the highlighter, or empty for plain text
+    public void highlighter(final Optional<Highlighter> newHighlighter) {
+        this.highlighter = newHighlighter;
+        decorate((CodeTextModel) this.area.getModel());
+    }
+
+    /// Returns the start of the text, for a language to rate it; quick also for a large text.
+    ///
+    /// @param length how many characters at most
+    /// @return the first characters, with `\n` as line separator
+    public String head(final int length) {
+        final var model = this.area.getModel();
+        final var head = new StringBuilder();
+        for (var i = 0; i < model.size() && head.length() < length; i++) {
+            if (i > 0) {
+                head.append('\n');
+            }
+            head.append(model.getPlainText(i));
+        }
+        head.setLength(Math.min(head.length(), length));
+        return head.toString();
+    }
+
+    /// Adds a listener that is called after every edit of the text, on the thread of the user interface.
+    ///
+    /// @param listener the listener
+    public void addEditListener(final Runnable listener) {
+        this.editListeners.add(listener);
+    }
+
     /// Marks the text as modified although the text itself did not change, for example after a new line
     /// separator was chosen.
     public void markModified() {
@@ -161,6 +200,10 @@ public final class EditorView {
     public void saved(final long savedAt) {
         this.savedVersion = savedAt;
         this.modified.set(this.version != this.savedVersion);
+    }
+
+    private void decorate(final CodeTextModel model) {
+        model.setDecorator(this.highlighter.map(known -> new HighlightDecorator(known, model)).orElse(null));
     }
 
     /// Tells whether the text was changed since it was loaded or saved.

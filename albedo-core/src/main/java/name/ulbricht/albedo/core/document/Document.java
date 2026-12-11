@@ -7,13 +7,14 @@ import java.util.Objects;
 import java.util.Optional;
 
 import name.ulbricht.albedo.core.io.TextFile;
+import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 
 /// A text document: a file, or a new file that exists only in memory until it is saved.
 ///
-/// The document knows where it is stored and how; its text lives in the editor. It is not thread-safe and is
-/// used on the thread of the user interface.
+/// The document knows where it is stored, how, and in which language; its text lives in the editor. It is not
+/// thread-safe and is used on the thread of the user interface.
 public final class Document {
 
     private Path path;
@@ -23,6 +24,7 @@ public final class Document {
     private boolean mixedSeparators;
     private boolean replacedBytes;
     private FileTime modifiedTime;
+    private LanguageChoice language = new LanguageChoice.Fallback();
 
     private Document(final Path path, final int untitled, final Encoding encoding,
             final LineSeparator lineSeparator, final boolean mixedSeparators, final boolean replacedBytes) {
@@ -137,6 +139,20 @@ public final class Document {
     /// @return the time, or empty if it is not known
     public Optional<FileTime> modifiedTime() {
         return Optional.ofNullable(this.modifiedTime);
+    }
+
+    /// Returns the language of the document and where the choice came from.
+    ///
+    /// @return the choice; plain text until something else is decided
+    public LanguageChoice language() {
+        return this.language;
+    }
+
+    /// Changes the language of the document.
+    ///
+    /// @param choice the new choice
+    public void language(final LanguageChoice choice) {
+        this.language = Objects.requireNonNull(choice, "choice");
     }
 
     /// Records when the file was last modified, after it was read or written.

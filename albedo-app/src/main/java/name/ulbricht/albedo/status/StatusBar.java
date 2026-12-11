@@ -20,6 +20,6 @@ public final class StatusBar extends HBox {
         final var space = new Region();
         HBox.setHgrow(space, Priority.ALWAYS);
         getChildren().addAll(new TaskField(tasks), space, new PositionField(tabs.selectedProperty()),
-                new SeparatorField(tabs), new EncodingField(tabs));
+                new SeparatorField(tabs), new EncodingField(tabs), new LanguageField(tabs));
     }
 }

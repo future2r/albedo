@@ -11,6 +11,17 @@
     -a-accent: #2b6cb0;
     -a-current-line: #eef3fa;
     -a-selection: #c4daf4;
+    -a-token-keyword: #0033b3;
+    -a-token-name: #871094;
+    -a-token-attribute: #174ad4;
+    -a-token-string: #067d17;
+    -a-token-number: #1750eb;
+    -a-token-literal: #0033b3;
+    -a-token-comment: #8c8c8c;
+    -a-token-escape: #0037a6;
+    -a-token-operator: #1f1f1f;
+    -a-token-punctuation: #555555;
+    -a-token-error: #d32f2f;
     -fx-accent: #2b6cb0;
     -fx-focus-color: #2b6cb0;
 }
@@ -26,6 +37,17 @@
     -a-accent: #6cb6ff;
     -a-current-line: #2a2d31;
     -a-selection: #264f78;
+    -a-token-keyword: #cf8e6d;
+    -a-token-name: #c77dbb;
+    -a-token-attribute: #9cdcfe;
+    -a-token-string: #6aab73;
+    -a-token-number: #2aacb8;
+    -a-token-literal: #cf8e6d;
+    -a-token-comment: #7a7e85;
+    -a-token-escape: #d7ba7d;
+    -a-token-operator: #e4e4e4;
+    -a-token-punctuation: #a9b7c6;
+    -a-token-error: #f75464;
     -fx-base: #2b2b2b;
     -fx-background: #2b2b2b;
     -fx-control-inner-background: #1e1e1e;
@@ -223,6 +245,53 @@
     -fx-fill: -a-text;
 }
 
+.editor Text.token-keyword {
+    -fx-fill: -a-token-keyword;
+    -fx-font-weight: bold;
+}
+
+.editor Text.token-name {
+    -fx-fill: -a-token-name;
+}
+
+.editor Text.token-attribute {
+    -fx-fill: -a-token-attribute;
+}
+
+.editor Text.token-string {
+    -fx-fill: -a-token-string;
+}
+
+.editor Text.token-number {
+    -fx-fill: -a-token-number;
+}
+
+.editor Text.token-literal {
+    -fx-fill: -a-token-literal;
+}
+
+.editor Text.token-comment {
+    -fx-fill: -a-token-comment;
+    -fx-font-style: italic;
+}
+
+.editor Text.token-escape {
+    -fx-fill: -a-token-escape;
+}
+
+.editor Text.token-operator {
+    -fx-fill: -a-token-operator;
+}
+
+.editor Text.token-punctuation {
+    -fx-fill: -a-token-punctuation;
+}
+
+.editor Text.token-error {
+    -fx-fill: -a-token-error;
+    -fx-underline: true;
+}
+
 .editor .caret {
     -fx-stroke: -a-text;
 }
@@ -250,6 +319,10 @@
 
 .status-field {
     -fx-text-fill: -a-text;
+}
+
+.status-field.detected {
+    -fx-font-style: italic;
 }
 
 .task-field {

@@ -1,5 +1,8 @@
 package name.ulbricht.albedo.spi;
 
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
+import java.util.Optional;
 import java.util.Set;
 
 /// A text format that Albedo can edit.
@@ -7,6 +10,9 @@ import java.util.Set;
 /// Everything that concerns one format belongs to its implementation of this interface; the rest of
 /// the IDE knows a format only through it. Implementations are found with [java.util.ServiceLoader],
 /// so they need a public constructor without parameters. Texts are localized for the default locale.
+///
+/// Only the identifier, the display name and the extensions are required; every other method has a default
+/// that leaves the feature out, so a language grows feature by feature and older modules keep working.
 public interface Language {
 
     /// Returns the stable identifier of the language, used in settings.
@@ -29,5 +35,43 @@ public interface Language {
     /// @return the file names; empty by default
     default Set<String> fileNames() {
         return Set.of();
+    }
+
+    /// Rates how much the start of a text looks like this language; asked for documents whose file name no
+    /// language knows. What the language looks for is its own business.
+    ///
+    /// @param head the first characters of the text, at most a few thousand
+    /// @return the rating; [Match#NONE] by default
+    default Match detect(final CharSequence head) {
+        return Match.NONE;
+    }
+
+    /// Finds a charset that the file declares itself, for files without a byte order mark.
+    ///
+    /// @param head the first bytes of the file, at most a few thousand
+    /// @return the declared charset; empty by default
+    default Optional<Charset> declaredCharset(final byte[] head) {
+        return Optional.empty();
+    }
+
+    /// Returns the charset of new files of this language.
+    ///
+    /// @return the charset; UTF-8 by default
+    default Charset defaultCharset() {
+        return StandardCharsets.UTF_8;
+    }
+
+    /// Returns the charset of files that are not valid UTF-8 and declare none.
+    ///
+    /// @return the charset; empty by default, then the charset of the operating system is used
+    default Optional<Charset> fallbackCharset() {
+        return Optional.empty();
+    }
+
+    /// Returns the highlighter that colours the text.
+    ///
+    /// @return the highlighter; empty by default, then the text stays plain
+    default Optional<Highlighter> highlighter() {
+        return Optional.empty();
     }
 }

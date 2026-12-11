@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.time.DayOfWeek;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
@@ -40,6 +41,22 @@ final class SettingsStoreTest {
         final var fewer = new Session(Optional.empty(), List.of(second), Optional.empty());
         this.store.session(fewer);
         assertEquals(fewer, this.store.session(), "files of the last session are forgotten");
+    }
+
+    @Test
+    void theLanguagesTheUserChoseAreKeptWithTheirFiles() {
+        final var first = Path.of("a.txt").toAbsolutePath();
+        final var second = Path.of("b.txt").toAbsolutePath();
+        final var session = new Session(Optional.empty(), List.of(first, second), Optional.empty(),
+                Map.of(second, "alpha"));
+        this.store.session(session);
+        assertEquals(session, new SettingsStore(this.node).session());
+
+        final var plain = new Session(Optional.empty(), List.of(first), Optional.empty(), Map.of(first, ""));
+        this.store.session(plain);
+        assertEquals(plain, this.store.session(), "plain text chosen by the user");
+        assertThrows(IllegalArgumentException.class, () -> new Session(Optional.empty(), List.of(),
+                Optional.empty(), Map.of(first, "alpha")));
     }
 
     @Test

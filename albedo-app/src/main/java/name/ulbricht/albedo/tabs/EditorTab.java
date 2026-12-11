@@ -17,6 +17,7 @@ import javafx.scene.layout.Region;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.document.Document;
+import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.editor.EditorView;
@@ -24,8 +25,8 @@ import name.ulbricht.albedo.editor.EditorView;
 /// One open document: its tab and its editor.
 ///
 /// The tab shows the name of the document and `●` while it has unsaved changes; the tooltip shows the file.
-/// The encoding and the line separator of the document are observable for the status bar. When the file was
-/// changed on the disk while the document has unsaved changes, a bar above the editor asks what to keep.
+/// The encoding, the line separator and the language of the document are observable for the status bar. When the
+/// file was changed on the disk while the document has unsaved changes, a bar above the editor asks what to keep.
 public final class EditorTab {
 
     private final Document document;
@@ -36,6 +37,7 @@ public final class EditorTab {
             new ReadOnlyObjectWrapper<>(this, "lineSeparator");
     private final ReadOnlyBooleanWrapper mixedSeparators = new ReadOnlyBooleanWrapper(this, "mixedSeparators");
     private final ReadOnlyStringWrapper displayName = new ReadOnlyStringWrapper(this, "displayName");
+    private final ReadOnlyObjectWrapper<LanguageChoice> language = new ReadOnlyObjectWrapper<>(this, "language");
     private final BorderPane content = new BorderPane();
     private int writing;
 
@@ -78,6 +80,13 @@ public final class EditorTab {
     /// @return the property
     public ReadOnlyObjectProperty<LineSeparator> lineSeparatorProperty() {
         return this.lineSeparator.getReadOnlyProperty();
+    }
+
+    /// Returns the language of the document and where the choice came from.
+    ///
+    /// @return the property
+    public ReadOnlyObjectProperty<LanguageChoice> languageProperty() {
+        return this.language.getReadOnlyProperty();
     }
 
     /// Tells whether the file of the document has more than one kind of line separator.
@@ -160,5 +169,6 @@ public final class EditorTab {
         this.encoding.set(this.document.encoding());
         this.lineSeparator.set(this.document.lineSeparator());
         this.mixedSeparators.set(this.document.mixedSeparators());
+        this.language.set(this.document.language());
     }
 }

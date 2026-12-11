@@ -2,6 +2,7 @@ package name.ulbricht.albedo.ui;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -34,7 +35,9 @@ import javafx.stage.Stage;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.io.DocumentReader;
+import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.language.LanguageResolver;
 import name.ulbricht.albedo.core.settings.Session;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.settings.WindowBounds;
@@ -42,6 +45,7 @@ import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.core.workspace.Workspace;
 import name.ulbricht.albedo.dialog.FileDialogs;
+import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.status.StatusBar;
 import name.ulbricht.albedo.tabs.EditorTab;
 import name.ulbricht.albedo.tabs.EditorTabs;
@@ -89,7 +93,8 @@ public final class MainWindow {
         this.dialogs = new FileDialogs(settings.lastDirectories());
         this.themes = new ThemeManager(settings.get(THEME, Theme.SYSTEM));
         this.themes.themeProperty().subscribe((_, theme) -> settings.put(THEME, theme));
-        this.tabs = new EditorTabs(tasks, DocumentReader.system(), this.dialogs, this.themes, watcher);
+        this.tabs = new EditorTabs(tasks, DocumentReader.system(), new LanguageResolver(languages), this.dialogs,
+                this.themes, watcher);
         this.tree = new WorkspaceTree(tasks, watcher, file -> this.tabs.open(List.of(file)));
         // the tree shows the selected document, also after it was saved under another name; two tabs may have the
         // same name, so a new selection counts on its own
@@ -197,7 +202,7 @@ public final class MainWindow {
                         openFolder(folder);
                     }
                 }, FX));
-        this.tabs.restore(session.files(), session.selected());
+        this.tabs.restore(session.files(), session.selected(), session.languages());
     }
 
     /// Returns what is open, to restore it on the next start: the files of the documents as they are now, so a new
@@ -206,7 +211,14 @@ public final class MainWindow {
         final var files = open.stream().flatMap(tab -> tab.document().path().stream()).toList();
         final var selected = Optional.ofNullable(selectedTab).flatMap(tab -> tab.document().path());
         final var folder = Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root);
-        return new Session(folder, files, selected);
+        // only the languages the user chose; the others are found again from the files
+        final var languages = new HashMap<Path, String>();
+        for (final var tab : open) {
+            if (tab.document().language() instanceof LanguageChoice.ByUser(final var chosen)) {
+                tab.document().path().ifPresent(file -> languages.put(file, chosen.map(Language::id).orElse("")));
+            }
+        }
+        return new Session(folder, files, selected, languages);
     }
 
     /// Asks for a folder and opens it in the tree.

@@ -39,6 +39,8 @@ public final class WorkspaceTree {
     private final DiskWatcher watcher;
     private final Consumer<Path> open;
     private CompletableFuture<Void> watching = CompletableFuture.completedFuture(null);
+    // counts the calls of reveal: only the latest one selects its file
+    private long revealing;
 
     /// Creates the tree, without a folder.
     ///
@@ -103,13 +105,14 @@ public final class WorkspaceTree {
     /// Expands the folders down to a file and selects it, if it lies in the opened folder.
     ///
     /// @param file the file
-    /// @return `true` once the file is selected, `false` if it is not in the tree
+    /// @return `true` once the file is selected, `false` if it is not in the tree or a later call came first
     public CompletableFuture<Boolean> reveal(final Path file) {
+        final var call = ++this.revealing;
         final var opened = this.workspace.get();
         if (opened == null || !opened.contains(file) || !(this.view.getRoot() instanceof final PathItem root)) {
             return CompletableFuture.completedFuture(false);
         }
-        return reveal(root, file.toAbsolutePath().normalize());
+        return reveal(root, file.toAbsolutePath().normalize(), call);
     }
 
     /// Lists the folders again whose content changed on the disk.
@@ -121,7 +124,11 @@ public final class WorkspaceTree {
         }
     }
 
-    private CompletableFuture<Boolean> reveal(final PathItem item, final Path target) {
+    private CompletableFuture<Boolean> reveal(final PathItem item, final Path target, final long call) {
+        if (call != this.revealing) {
+            // a later call reveals another file; folders that load slowly must not undo it
+            return CompletableFuture.completedFuture(false);
+        }
         if (item.getValue().equals(target)) {
             select(item);
             return CompletableFuture.completedFuture(true);
@@ -135,7 +142,7 @@ public final class WorkspaceTree {
                 return CompletableFuture.completedFuture(false);
             }
             item.setExpanded(true);
-            return reveal(next.get(), target);
+            return reveal(next.get(), target, call);
         });
     }
 

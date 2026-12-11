@@ -12,6 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
 import name.ulbricht.albedo.core.task.TaskService;
@@ -19,6 +21,7 @@ import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.core.text.Unmappable;
+import name.ulbricht.albedo.spi.Language;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -144,6 +147,28 @@ final class DocumentIoTest {
         }
     }
 
+    @Test
+    void theLanguageTakesPartInFindingTheCharset() throws IOException {
+        final var latin = "caf\u00e9".getBytes(StandardCharsets.ISO_8859_1);
+        final var declaring = new Declaring();
+        final var file = write("declared.txt", latin);
+        assertEquals(new Encoding(StandardCharsets.UTF_16BE, false),
+                this.reader.read(file, Optional.of(declaring)).encoding(), "the declared charset comes first");
+        final var wide = write("wide.txt", "caf\u00e9".getBytes(StandardCharsets.UTF_16BE));
+        assertEquals("caf\u00e9", this.reader.read(wide, Optional.of(declaring)).text(),
+                "zero bytes are no binary file if the charset is declared");
+
+        final var unknown = write("fallback.txt", latin);
+        final var withFallback = new DocumentReader(StandardCharsets.US_ASCII, LineSeparator.LF);
+        assertEquals(StandardCharsets.ISO_8859_1, withFallback.read(unknown, Optional.of(new Falling())).encoding()
+                .charset(), "the fallback of the language comes before the one of the reader");
+        assertEquals(StandardCharsets.US_ASCII, withFallback.read(unknown).encoding().charset());
+
+        final var valid = write("valid.txt", "caf\u00e9".getBytes(StandardCharsets.UTF_8));
+        assertEquals(Encoding.UTF_8, withFallback.read(valid, Optional.of(new Falling())).encoding(),
+                "valid UTF-8 comes before the fallback");
+    }
+
     private Path write(final String name, final byte[] bytes) throws IOException {
         return Files.write(this.directory.resolve(name), bytes);
     }
@@ -153,5 +178,53 @@ final class DocumentIoTest {
         out.writeBytes(first);
         out.writeBytes(second);
         return out.toByteArray();
+    }
+
+    /// A language whose files declare UTF-16BE.
+    private static final class Declaring implements Language {
+
+        @Override
+        public String id() {
+            return "declaring";
+        }
+
+        @Override
+        public String displayName() {
+            return "Declaring";
+        }
+
+        @Override
+        public Set<String> extensions() {
+            return Set.of();
+        }
+
+        @Override
+        public Optional<Charset> declaredCharset(final byte[] head) {
+            return Optional.of(StandardCharsets.UTF_16BE);
+        }
+    }
+
+    /// A language whose files are ISO-8859-1 if they are not UTF-8.
+    private static final class Falling implements Language {
+
+        @Override
+        public String id() {
+            return "falling";
+        }
+
+        @Override
+        public String displayName() {
+            return "Falling";
+        }
+
+        @Override
+        public Set<String> extensions() {
+            return Set.of();
+        }
+
+        @Override
+        public Optional<Charset> fallbackCharset() {
+            return Optional.of(StandardCharsets.ISO_8859_1);
+        }
     }
 }

@@ -2,6 +2,7 @@ package name.ulbricht.albedo.tabs;
 
 import java.io.IOException;
 import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
@@ -9,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
@@ -16,6 +18,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 
+import javafx.animation.PauseTransition;
 import javafx.application.Platform;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
@@ -24,6 +27,7 @@ import javafx.scene.Node;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.stage.Window;
+import javafx.util.Duration;
 import javafx.util.Subscription;
 
 import name.ulbricht.albedo.Messages;
@@ -33,6 +37,8 @@ import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.io.DocumentWriter;
 import name.ulbricht.albedo.core.io.TextFile;
 import name.ulbricht.albedo.core.io.UnmappableException;
+import name.ulbricht.albedo.core.language.LanguageChoice;
+import name.ulbricht.albedo.core.language.LanguageResolver;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
@@ -45,6 +51,7 @@ import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.dialog.UnmappableDialog;
 import name.ulbricht.albedo.dialog.UnsavedChangesDialog;
 import name.ulbricht.albedo.editor.EditorView;
+import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.theme.ThemeManager;
 
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
@@ -58,11 +65,14 @@ import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 public final class EditorTabs {
 
     private static final Executor FX = Platform::runLater;
+    // how long typing pauses before the language of a guessed document is detected again
+    private static final Duration DETECT_DELAY = Duration.millis(500);
 
     private final TabPane pane = new TabPane();
     private final ReadOnlyObjectWrapper<EditorTab> selected = new ReadOnlyObjectWrapper<>(this, "selected");
     private final TaskService tasks;
     private final DocumentReader reader;
+    private final LanguageResolver resolver;
     private final FileDialogs dialogs;
     private final ThemeManager themes;
     private final DiskWatcher watcher;
@@ -72,13 +82,15 @@ public final class EditorTabs {
     ///
     /// @param tasks runs the reading and writing of files
     /// @param reader reads files
+    /// @param resolver decides the language of a document
     /// @param dialogs the file dialogs
     /// @param themes the theme manager, for the colours of dialogs
     /// @param watcher watches the folders of the open files; its changes are passed to [#changedOnDisk(Set)]
-    public EditorTabs(final TaskService tasks, final DocumentReader reader, final FileDialogs dialogs,
-            final ThemeManager themes, final DiskWatcher watcher) {
+    public EditorTabs(final TaskService tasks, final DocumentReader reader, final LanguageResolver resolver,
+            final FileDialogs dialogs, final ThemeManager themes, final DiskWatcher watcher) {
         this.tasks = tasks;
         this.reader = reader;
+        this.resolver = resolver;
         this.dialogs = dialogs;
         this.themes = themes;
         this.watcher = watcher;
@@ -151,9 +163,19 @@ public final class EditorTabs {
     ///
     /// @param files the files
     /// @param selected the file to select
+    /// @param languages the languages the user chose for files, by identifier; empty for plain text
     /// @return completes when the files are open
-    public CompletableFuture<Void> restore(final List<Path> files, final Optional<Path> selected) {
-        return open(files, true).thenRun(() -> selected.flatMap(this::find).ifPresent(this::select));
+    public CompletableFuture<Void> restore(final List<Path> files, final Optional<Path> selected,
+            final Map<Path, String> languages) {
+        return open(files, true).thenRun(() -> {
+            languages.forEach((file, id) -> find(file).ifPresent(tab -> {
+                final var language = this.resolver.registry().byId(id);
+                if (id.isEmpty() || language.isPresent()) {
+                    language(tab, new LanguageChoice.ByUser(language));
+                }
+            }));
+            selected.flatMap(this::find).ifPresent(this::select);
+        });
     }
 
     /// Passes changes on the disk to the open files: a file that someone else changed is read again; if its
@@ -192,6 +214,7 @@ public final class EditorTabs {
                 } else {
                     final var tab = new EditorTab(Document.of(file, loaded.content()));
                     tab.document().modifiedTime(loaded.time());
+                    language(tab, loaded.language());
                     tab.editor().load(loaded.model());
                     add(tab);
                 }
@@ -201,12 +224,15 @@ public final class EditorTabs {
         return done.exceptionally(_ -> null);
     }
 
-    /// Reads a file and the time it was last modified, and puts its text into a model for the editor; the time is
-    /// taken first, so a later change is noticed.
+    /// Reads a file and the time it was last modified, finds its language and puts its text into a model for the
+    /// editor; the time is taken first, so a later change is noticed. The language known from the file name takes
+    /// part in finding the charset.
     private Loaded read(final Path file, final Charset charset) throws IOException {
         final var time = Files.getLastModifiedTime(file);
-        final var content = charset == null ? this.reader.read(file) : this.reader.read(file, charset);
-        return new Loaded(content, time, EditorView.model(content.text()));
+        final var byName = this.resolver.byFileName(file);
+        final var content = charset == null ? this.reader.read(file, byName) : this.reader.read(file, charset);
+        final var language = this.resolver.resolve(Optional.of(file), content.text());
+        return new Loaded(content, time, EditorView.model(content.text()), language);
     }
 
     /// Compares the time a file was last modified with the time its document knows.
@@ -314,6 +340,22 @@ public final class EditorTabs {
             result = result.thenCompose(closed -> closed ? close(tab) : CompletableFuture.completedFuture(false));
         }
         return result;
+    }
+
+    /// Makes a language the user's choice for a document; it stays until the user changes it or the file gets a
+    /// name that a language knows.
+    ///
+    /// @param tab the document
+    /// @param language the language, or empty for plain text
+    public void chooseLanguage(final EditorTab tab, final Optional<Language> language) {
+        language(tab, new LanguageChoice.ByUser(language));
+    }
+
+    /// Returns the languages a document can have.
+    ///
+    /// @return the languages, ordered by identifier
+    public List<Language> languages() {
+        return this.resolver.registry().languages();
     }
 
     /// Changes the line separator a document is saved with; the document counts as modified.
@@ -435,6 +477,8 @@ public final class EditorTabs {
                 if (!previous.equals(document.path())) {
                     watch(previous, false);
                     watch(document.path(), true);
+                    language(tab, this.resolver.renamed(document.language(), file,
+                            editor.head(LanguageResolver.HEAD)));
                 }
                 if (written.substitutes() == null) {
                     editor.saved(version);
@@ -468,9 +512,44 @@ public final class EditorTabs {
 
     private void add(final EditorTab tab) {
         watch(tab.document().path(), true);
+        detectWhileTyping(tab);
         tab.update();
         this.pane.getTabs().add(tab.tab());
         select(tab);
+    }
+
+    /// Changes the language of a document and colours its text accordingly.
+    private void language(final EditorTab tab, final LanguageChoice choice) {
+        final var document = tab.document();
+        // a document that was never saved takes the charset of its language, unless the user chose another one
+        if (document.path().isEmpty() && document.encoding().equals(defaultEncoding(document.language()))) {
+            document.encoding(defaultEncoding(choice));
+        }
+        document.language(choice);
+        tab.editor().highlighter(choice.language().flatMap(Language::highlighter));
+        tab.update();
+    }
+
+    private static Encoding defaultEncoding(final LanguageChoice choice) {
+        return new Encoding(choice.language().map(Language::defaultCharset).orElse(StandardCharsets.UTF_8), false);
+    }
+
+    /// Detects the language of a document again when typing pauses, as long as the language is only a guess from
+    /// the content or plain text that nothing else decided.
+    private void detectWhileTyping(final EditorTab tab) {
+        final var pause = new PauseTransition(DETECT_DELAY);
+        pause.setOnFinished(_ -> {
+            final var current = tab.document().language();
+            final var detected = this.resolver.changed(current, tab.editor().head(LanguageResolver.HEAD));
+            if (!detected.equals(current)) {
+                language(tab, detected);
+            }
+        });
+        tab.editor().addEditListener(() -> {
+            if (tab.document().language().followsContent()) {
+                pause.playFromStart();
+            }
+        });
     }
 
     private void select(final EditorTab tab) {
@@ -542,7 +621,8 @@ public final class EditorTabs {
     /// @param content what was read
     /// @param time the time of the last modification, taken before reading
     /// @param model the text as the model of the editor
-    private record Loaded(TextFile content, FileTime time, CodeTextModel model) {
+    /// @param language the language of the file
+    private record Loaded(TextFile content, FileTime time, CodeTextModel model, LanguageChoice language) {
     }
 
     /// A file that was written, with the time it was last modified.

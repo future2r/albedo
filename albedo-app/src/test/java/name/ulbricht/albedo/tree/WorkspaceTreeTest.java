@@ -69,6 +69,18 @@ final class WorkspaceTreeTest {
     }
 
     @Test
+    void onlyTheLatestRevealSelectsItsFile() throws Exception {
+        await(onFx(() -> this.tree.open(this.directory)));
+        final var deep = this.directory.resolve("src").resolve("main").resolve("App.txt");
+        final var top = this.directory.resolve("README.txt");
+        final var reveals = onFx(() -> List.of(this.tree.reveal(deep), this.tree.reveal(top)));
+        assertFalse(await(reveals.get(0)), "the folders below load after the second call");
+        assertTrue(await(reveals.get(1)));
+        assertEquals(top.toAbsolutePath(),
+                onFx(() -> this.tree.view().getSelectionModel().getSelectedItem().getValue()));
+    }
+
+    @Test
     void revealExpandsTheFoldersDownToAFile() throws Exception {
         await(onFx(() -> this.tree.open(this.directory)));
         final var file = this.directory.resolve("src").resolve("main").resolve("App.txt");

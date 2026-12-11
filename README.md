@@ -8,11 +8,12 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-Milestone 5 of 12: background work. Albedo creates, opens, edits, saves and closes text files; each open file is a
-tab that marks unsaved changes and asks before they are lost. The charset of a file comes from its byte order
-mark (UTF-8, UTF-16 and UTF-32), otherwise it is UTF-8 if the bytes are valid UTF-8, otherwise the charset of the
-system. The status bar shows the caret position, the line separator and the charset; their menus convert the line
-separators, switch the byte order mark, and reopen or save the file in any charset of the JDK.
+Milestone 6 of 12: the language contract. Albedo creates, opens, edits, saves and closes text files; each open
+file is a tab that marks unsaved changes and asks before they are lost. The charset of a file comes from its byte
+order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language finds in the file, otherwise it is
+UTF-8 if the bytes are valid UTF-8, otherwise the fallback of the language or the charset of the system. The status
+bar shows the caret position, the line separator, the charset and the language; their menus convert the line
+separators, switch the byte order mark, reopen or save the file in any charset of the JDK, and choose the language.
 Characters a charset cannot hold are listed before saving.
 
 An opened folder is shown as a tree on the left; its folders are listed when they are expanded, and a double click
@@ -24,7 +25,17 @@ Files are read and written in the background, on virtual threads, in pieces of o
 the text of a large file ready to show, so the window never stops responding. Work that takes longer than a moment
 appears on the left of the status bar with its progress; a click on it opens a menu that cancels it. File access on
 the JavaFX thread fails, so every test that touches the user interface also proves that the thread is never blocked.
-Language support follows in the next milestones.
+
+Language modules are found with `ServiceLoader`. The language of a document comes from the user's choice, otherwise
+from the file name, otherwise from its first characters, otherwise it is plain text. A new file
+follows what is typed until the user picks a language in the status bar, where a guess from the content is shown in
+italics; Save As with another name decides again, and the user's choices are restored with the session. A language
+that brings a highlighter colours its text line by line: the state at each line start is kept, and after a change
+only the lines up to the first one that starts as before are highlighted again, at most 2000 at once. A line far below
+the highlighted ones is shown plain until the lines above it are highlighted in pieces, so the window keeps
+responding. A new file takes the charset of its language. The colours belong to generic token
+types, so every language looks alike in both themes. The language modules themselves (Properties, JSON, XML) gain
+their highlighting and validation in the next milestones.
 
 ## Design
 

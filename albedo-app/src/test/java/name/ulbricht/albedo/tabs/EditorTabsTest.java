@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.nio.file.attribute.FileTime;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
@@ -24,10 +25,14 @@ import java.util.concurrent.TimeUnit;
 import javafx.application.Platform;
 
 import name.ulbricht.albedo.core.io.DocumentReader;
+import name.ulbricht.albedo.core.language.LanguageChoice;
+import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.language.LanguageResolver;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.task.Task;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
+import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
@@ -42,8 +47,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import jfx.incubator.scene.control.richtext.TextPos;
+import jfx.incubator.scene.control.richtext.model.StyleAttributeMap;
 
 final class EditorTabsTest {
+
+    private static final TestLanguage ALPHA = TestLanguage.of("alpha");
+    private static final TestLanguage BETA = TestLanguage.of("beta");
 
     private final TaskService tasks = new TaskService();
     private DiskWatcher watcher;
@@ -59,9 +68,11 @@ final class EditorTabsTest {
         Locale.setDefault(Locale.ROOT);
         // the tests pass changes on the disk themselves
         this.watcher = new DiskWatcher(_ -> { });
-        this.tabs = onFx(() -> new EditorTabs(this.tasks, new DocumentReader(StandardCharsets.ISO_8859_1,
-                LineSeparator.LF), new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories()),
-                new ThemeManager(Theme.LIGHT), this.watcher));
+        final var reader = new DocumentReader(StandardCharsets.ISO_8859_1, LineSeparator.LF);
+        final var resolver = new LanguageResolver(new LanguageRegistry(List.of(ALPHA, BETA)));
+        final var dialogs = new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories());
+        this.tabs = onFx(() -> new EditorTabs(this.tasks, reader, resolver, dialogs, new ThemeManager(Theme.LIGHT),
+                this.watcher));
     }
 
     @AfterEach
@@ -226,7 +237,7 @@ final class EditorTabsTest {
         final var first = Files.writeString(this.directory.resolve("first.txt"), "1");
         final var second = Files.writeString(this.directory.resolve("second.txt"), "2");
         final var missing = this.directory.resolve("missing.txt");
-        await(onFx(() -> this.tabs.restore(List.of(second, missing, first), Optional.of(second))));
+        await(onFx(() -> this.tabs.restore(List.of(second, missing, first), Optional.of(second), Map.of())));
         assertEquals(List.of("second.txt", "first.txt"),
                 onFx(() -> this.tabs.tabs().stream().map(EditorTab::name).toList()));
         assertEquals("second.txt", onFx(() -> this.tabs.selectedProperty().get().name()));
@@ -280,12 +291,60 @@ final class EditorTabsTest {
         assertTrue(slowest < 1000, "the user interface waited " + slowest + " ms");
     }
 
+    @Test
+    void aFileGetsTheLanguageOfItsNameOrOfItsContent() throws Exception {
+        final var named = open(Files.writeString(this.directory.resolve("notes.alpha"), "!beta\n"));
+        assertEquals(new LanguageChoice.ByFileName(ALPHA), onFx(() -> named.languageProperty().get()));
+        final var detected = open(Files.writeString(this.directory.resolve("notes.txt"), "!beta\nKEY"));
+        assertEquals(new LanguageChoice.ByContent(BETA), onFx(() -> detected.languageProperty().get()));
+        final var plain = open(Files.writeString(this.directory.resolve("plain.txt"), "text"));
+        assertEquals(new LanguageChoice.Fallback(), onFx(() -> plain.languageProperty().get()));
+    }
+
+    @Test
+    void aNewFileFollowsWhatIsTypedUntilTheUserChooses() throws Exception {
+        final var tab = onFx(this.tabs::newFile);
+        type(tab, "!alpha\n");
+        eventually("detected after typing pauses",
+                () -> new LanguageChoice.ByContent(ALPHA).equals(tab.languageProperty().get()));
+        assertEquals(StandardCharsets.ISO_8859_1, onFx(() -> tab.document().encoding().charset()),
+                "a new file takes the charset of its language");
+
+        onFx(() -> {
+            this.tabs.chooseLanguage(tab, Optional.empty());
+            return null;
+        });
+        type(tab, "!beta\n");
+        // a second new file, typed into later, shows when the detection of the first one has run
+        final var witness = onFx(this.tabs::newFile);
+        type(witness, "!beta\n");
+        eventually("the later file is detected",
+                () -> new LanguageChoice.ByContent(BETA).equals(witness.languageProperty().get()));
+        assertEquals(new LanguageChoice.ByUser(Optional.empty()), onFx(() -> tab.languageProperty().get()),
+                "the user's choice stays");
+        assertEquals(Encoding.UTF_8, onFx(() -> tab.document().encoding()), "plain text is UTF-8");
+    }
+
+    @Test
+    void theLanguagesTheUserChoseAreRestored() throws Exception {
+        final var first = Files.writeString(this.directory.resolve("first.alpha"), "KEY");
+        final var second = Files.writeString(this.directory.resolve("second.alpha"), "KEY");
+        await(onFx(() -> this.tabs.restore(List.of(first, second), Optional.empty(),
+                Map.of(first.toAbsolutePath(), "beta", second.toAbsolutePath(), ""))));
+        assertEquals(List.of(new LanguageChoice.ByUser(Optional.of(BETA)), new LanguageChoice.ByUser(Optional.empty())),
+                onFx(() -> this.tabs.tabs().stream().map(tab -> tab.languageProperty().get()).toList()));
+    }
+
     /// Writes a file as someone else would, a little later than Albedo saw it, and reports the change.
     private void changeOnDisk(final Path file, final String text) throws Exception {
         final var time = Files.getLastModifiedTime(file).toInstant();
         Files.writeString(file, text);
         Files.setLastModifiedTime(file, FileTime.from(time.plusSeconds(2)));
         await(onFx(() -> this.tabs.changedOnDisk(Set.of(file.toAbsolutePath().getParent()))));
+    }
+
+    private static void type(final EditorTab tab, final String text) throws Exception {
+        onFx(() -> tab.editor().area().insertText(TextPos.ZERO, text, StyleAttributeMap.EMPTY));
     }
 
     private EditorTab open(final Path file) throws Exception {

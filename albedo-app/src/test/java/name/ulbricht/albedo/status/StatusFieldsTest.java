@@ -4,7 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.Optional;
 
+import name.ulbricht.albedo.core.language.LanguageChoice;
+import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 
@@ -31,6 +34,14 @@ final class StatusFieldsTest {
     void separators() {
         assertEquals("CRLF", SeparatorField.text(LineSeparator.CRLF, false));
         assertEquals("Mixed (LF)", SeparatorField.text(LineSeparator.LF, true));
+    }
+
+    @Test
+    void languages() {
+        final var alpha = TestLanguage.of("alpha");
+        assertEquals("Plain Text", LanguageField.text(new LanguageChoice.Fallback()));
+        assertEquals("Plain Text", LanguageField.text(new LanguageChoice.ByUser(Optional.empty())));
+        assertEquals("Test alpha", LanguageField.text(new LanguageChoice.ByContent(alpha)));
     }
 
     @Test

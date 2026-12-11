@@ -3,6 +3,7 @@ package name.ulbricht.albedo.core.settings;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Optional;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
@@ -25,6 +26,7 @@ public final class SettingsStore {
     private static final String SESSION = "session";
     private static final String FOLDER = "folder";
     private static final String SELECTED = "selected";
+    private static final String LANGUAGES = "languages";
 
     private final Preferences node;
 
@@ -96,11 +98,19 @@ public final class SettingsStore {
     public Session session() {
         final var session = this.node.node(SESSION);
         final var files = new ArrayList<Path>();
+        final var languages = new HashMap<Path, String>();
         final var stored = session.node(FILES);
+        final var chosen = session.node(LANGUAGES);
         for (var i = 0; stored.get(String.valueOf(i), null) != null; i++) {
-            path(stored.get(String.valueOf(i), null)).ifPresent(files::add);
+            final var language = chosen.get(String.valueOf(i), null);
+            path(stored.get(String.valueOf(i), null)).ifPresent(file -> {
+                files.add(file);
+                if (language != null) {
+                    languages.put(file, language);
+                }
+            });
         }
-        return new Session(path(session.get(FOLDER, null)), files, path(session.get(SELECTED, null)));
+        return new Session(path(session.get(FOLDER, null)), files, path(session.get(SELECTED, null)), languages);
     }
 
     /// Writes what is open, to open it again on the next start.
@@ -111,13 +121,20 @@ public final class SettingsStore {
         put(node, FOLDER, session.folder());
         put(node, SELECTED, session.selected());
         final var files = node.node(FILES);
+        final var languages = node.node(LANGUAGES);
         try {
             files.clear();
+            languages.clear();
         } catch (BackingStoreException _) {
             // the keys are overwritten below; an old key behind the last file could remain
         }
         for (var i = 0; i < session.files().size(); i++) {
-            files.put(String.valueOf(i), session.files().get(i).toString());
+            final var file = session.files().get(i);
+            files.put(String.valueOf(i), file.toString());
+            final var language = session.languages().get(file);
+            if (language != null) {
+                languages.put(String.valueOf(i), language);
+            }
         }
     }
 

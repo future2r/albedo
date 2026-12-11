@@ -3,6 +3,7 @@ package name.ulbricht.albedo.core.io;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
+import java.util.Optional;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
@@ -16,17 +17,22 @@ import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.core.text.LineSeparators;
+import name.ulbricht.albedo.spi.Language;
 
 /// Reads text files.
 ///
-/// The charset is found in this order: a byte order mark, then UTF-8 if the bytes are valid UTF-8, then the
-/// fallback charset (by default the charset of the operating system, `native.encoding`). Files without a byte
+/// The charset is found in this order: a byte order mark, then a charset the language finds declared in the file,
+/// then UTF-8 if the bytes are valid UTF-8, then the fallback charset of the language, then the fallback charset of
+/// the reader (by default the charset of the operating system, `native.encoding`). Files without a byte
 /// order mark of UTF-16 or UTF-32 that have a NUL byte in their first 8 KB are refused as binary. The line
 /// separator found most often becomes the separator of the file; files with a single line get the default.
 public final class DocumentReader {
 
     /// How many bytes at the start of a file are checked for NUL bytes.
     static final int BINARY_CHECK = 8192;
+
+    /// How many bytes at the start of a file a language reads to find a declared charset.
+    static final int DECLARATION_CHECK = 4096;
 
     private static final int CHUNK = 1 << 20;
     // the text of a larger file does not fit into a string
@@ -58,10 +64,21 @@ public final class DocumentReader {
     /// @throws BinaryFileException if the file is not a text file
     /// @throws IOException if the file cannot be read
     public TextFile read(final Path file) throws IOException {
+        return read(file, Optional.empty());
+    }
+
+    /// Reads a file and finds its charset, also with the rules of its language.
+    ///
+    /// @param file the file
+    /// @param language the language of the file, found from its name
+    /// @return the text, encoding and line separator of the file
+    /// @throws BinaryFileException if the file is not a text file
+    /// @throws IOException if the file cannot be read
+    public TextFile read(final Path file, final Optional<Language> language) throws IOException {
         final var bytes = readBytes(file);
         // how long decoding takes is not known; it cannot be cancelled, so it is checked right after
         TaskService.progress(0, 0);
-        final var content = decode(file, bytes);
+        final var content = decode(file, bytes, language);
         TaskService.checkCancelled();
         return content;
     }
@@ -88,9 +105,27 @@ public final class DocumentReader {
     /// @return the text, encoding and line separator
     /// @throws BinaryFileException if the bytes are not text
     public TextFile decode(final Path file, final byte[] bytes) throws BinaryFileException {
+        return decode(file, bytes, Optional.empty());
+    }
+
+    /// Decodes the bytes of a file and finds their charset, also with the rules of its language.
+    ///
+    /// @param file the file, for the message of an exception
+    /// @param bytes the bytes of the file
+    /// @param language the language of the file, found from its name
+    /// @return the text, encoding and line separator
+    /// @throws BinaryFileException if the bytes are not text
+    public TextFile decode(final Path file, final byte[] bytes, final Optional<Language> language)
+            throws BinaryFileException {
         final var marked = Bom.detect(bytes);
         if (marked.isPresent()) {
             return decode(bytes, marked.get());
+        }
+        // a declared charset comes first: UTF-16 and UTF-32 without a byte order mark are full of zero bytes
+        final var head = Arrays.copyOf(bytes, Math.min(bytes.length, DECLARATION_CHECK));
+        final var declared = language.flatMap(known -> known.declaredCharset(head));
+        if (declared.isPresent()) {
+            return decode(bytes, declared.get());
         }
         for (var i = 0; i < Math.min(bytes.length, BINARY_CHECK); i++) {
             if (bytes[i] == 0) {
@@ -100,7 +135,8 @@ public final class DocumentReader {
         try {
             return content(strict(StandardCharsets.UTF_8, ByteBuffer.wrap(bytes)), Encoding.UTF_8, false);
         } catch (CharacterCodingException _) {
-            return content(new String(bytes, this.fallback), new Encoding(this.fallback, false), false);
+            final var fallbackCharset = language.flatMap(Language::fallbackCharset).orElse(this.fallback);
+            return content(new String(bytes, fallbackCharset), new Encoding(fallbackCharset, false), false);
         }
     }
 

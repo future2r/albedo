@@ -93,12 +93,14 @@ final class ScreenshotTest {
         return new Shot(window.root(), window.themes());
     }
 
-    /// The main window with a folder of sample files, one of them open; the folder lies below `target`, one for
-    /// each theme (the window of the other theme still watches its own), and is created anew on every run.
+    /// The main window with a folder of sample files, two of them open, the selected one highlighted; the folder
+    /// lies below `target`, one for each theme (the window of the other theme still watches its own), and is created
+    /// anew on every run.
     private static Shot folder(final Theme theme) {
         final var folder = Path.of("target", "sample-" + theme.name().toLowerCase(Locale.ROOT), "notes")
                 .toAbsolutePath();
         final Path file;
+        final Path highlighted;
         try {
             delete(folder.getParent());
             Files.createDirectories(folder);
@@ -109,13 +111,16 @@ final class ScreenshotTest {
                     "Ideas\n\n- a tree of the opened folder\n- tabs that follow changes on the disk\n");
             Files.writeString(folder.resolve("src").resolve("notes").resolve("todo.txt"), "");
             Files.writeString(folder.resolve("README.txt"), "Albedo\n");
+            highlighted = Files.writeString(folder.resolve("src").resolve("plan.one"),
+                    "/* Milestone 6: languages */\nLANGUAGE first\nTOKENS 11 types\nSTATE carried /* over\n"
+                    + "two lines */ DONE\n");
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
         }
         final var window = mainWindow(theme);
         final var ready = window.tree().open(folder)
-                .thenCompose(_ -> window.tabs().open(List.of(file)))
-                .thenCompose(_ -> window.tree().reveal(file));
+                .thenCompose(_ -> window.tabs().open(List.of(file, highlighted)))
+                .thenCompose(_ -> window.tree().reveal(highlighted));
         return new Shot(window.root(), window.themes(), ready);
     }
 
