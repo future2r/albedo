@@ -17,6 +17,8 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
+import name.ulbricht.albedo.core.task.Blocking;
+
 /// Watches folders on the disk and reports which of them changed: a file or folder in them was created,
 /// deleted or modified.
 ///
@@ -47,6 +49,7 @@ public final class DiskWatcher implements AutoCloseable {
     ///
     /// @param directory the folder
     public synchronized void watch(final Path directory) {
+        Blocking.check("Watching " + directory);
         final var key = normalize(directory);
         final var watch = this.watched.get(key);
         if (watch != null) {
@@ -64,6 +67,7 @@ public final class DiskWatcher implements AutoCloseable {
     ///
     /// @param directory the folder
     public synchronized void unwatch(final Path directory) {
+        Blocking.check("Unwatching " + directory);
         final var key = normalize(directory);
         final var watch = this.watched.get(key);
         if (watch == null) {

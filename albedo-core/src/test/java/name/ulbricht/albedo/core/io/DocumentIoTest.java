@@ -12,7 +12,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
+import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
@@ -122,6 +124,24 @@ final class DocumentIoTest {
 
         assertEquals("a?\nb?c", DocumentWriter.write(file, ascii, true), "the text as written");
         assertEquals("a?\nb?c", Files.readString(file));
+    }
+
+    @Test
+    void aLargeFileIsReadAndWrittenInPiecesWithProgress() throws Exception {
+        final var text = "0123456789abcdef\n".repeat(200_000);
+        final var file = write("large.txt", text.getBytes(StandardCharsets.US_ASCII));
+        try (var tasks = new TaskService()) {
+            final var reading = tasks.run("Reading", () -> this.reader.read(file));
+            assertEquals(text, reading.result().get(10, TimeUnit.SECONDS).text());
+            assertEquals(-1.0, reading.progress(), "decoding, the last step, has no known length");
+
+            final var copy = this.directory.resolve("copy.txt");
+            final var writing = tasks.run("Writing", () -> DocumentWriter.write(copy,
+                    new TextFile(text, Encoding.UTF_8, LineSeparator.LF), false));
+            writing.result().get(10, TimeUnit.SECONDS);
+            assertEquals(1.0, writing.progress());
+            assertEquals(text, Files.readString(copy));
+        }
     }
 
     private Path write(final String name, final byte[] bytes) throws IOException {

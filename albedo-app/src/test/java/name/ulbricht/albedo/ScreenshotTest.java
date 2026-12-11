@@ -17,6 +17,8 @@ import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
 
 import javafx.application.Platform;
+
+import name.ulbricht.albedo.core.task.Blocking;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.image.PixelFormat;
@@ -201,7 +203,8 @@ final class ScreenshotTest {
 
     private static void startPlatform() {
         try {
-            Platform.startup(() -> { });
+            // file access on the JavaFX thread fails, so every test proves that it never blocks
+            Platform.startup(() -> Blocking.forbid(Thread.currentThread()));
         } catch (final IllegalStateException e) {
             // already running
         }

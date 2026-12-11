@@ -8,6 +8,7 @@ import javafx.stage.Stage;
 
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.settings.SettingsStore;
+import name.ulbricht.albedo.core.task.Blocking;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.ui.MainWindow;
@@ -26,6 +27,8 @@ public final class AlbedoApp extends Application {
 
     @Override
     public void start(final Stage stage) throws IOException {
+        // file access on this thread fails, so it never blocks the user interface
+        Blocking.forbid(Thread.currentThread());
         // changes on the disk arrive on the thread of the watcher
         this.watcher = new DiskWatcher(directories -> Platform.runLater(() -> {
             if (this.window != null) {

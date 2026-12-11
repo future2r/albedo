@@ -6,6 +6,8 @@ import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
 
+import name.ulbricht.albedo.core.task.Blocking;
+
 /// The folder the user opened, shown as a tree; its folders are listed one at a time when they are opened.
 ///
 /// @param root the opened folder, absolute and normalized
@@ -36,6 +38,7 @@ public record Workspace(Path root) {
     /// @return the entries of the folder
     /// @throws IOException if the folder cannot be read
     public static List<Entry> list(final Path directory) throws IOException {
+        Blocking.check("Listing " + directory);
         try (var paths = Files.list(directory)) {
             return paths.map(path -> new Entry(path, Files.isDirectory(path))).sorted(ORDER).toList();
         }

@@ -99,7 +99,7 @@ public final class MainWindow {
         this.root.getStyleClass().add("main-window");
         this.root.setTop(menuBar());
         this.root.setCenter(workArea());
-        this.root.setBottom(new StatusBar(this.tabs));
+        this.root.setBottom(new StatusBar(this.tabs, tasks));
     }
 
     /// Returns the root of the window's scene.

@@ -252,6 +252,15 @@
     -fx-text-fill: -a-text;
 }
 
+.task-field {
+    -fx-graphic-text-gap: 6;
+}
+
+.task-field .task-progress {
+    -fx-pref-width: 80;
+    -fx-pref-height: 10;
+}
+
 .status-menu-field {
     -fx-padding: 0 6;
     -fx-background-radius: 3;

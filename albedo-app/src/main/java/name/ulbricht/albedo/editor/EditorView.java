@@ -1,20 +1,37 @@
 package name.ulbricht.albedo.editor;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
+
+import name.ulbricht.albedo.core.task.TaskService;
 
 import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.LineEnding;
 import jfx.incubator.scene.control.richtext.TextPos;
+import jfx.incubator.scene.control.richtext.model.CodeTextModel;
+import jfx.incubator.scene.control.richtext.model.StyledTextModel;
 
 /// The editor of one document: a [CodeArea] with line numbers and the current line highlighted.
 ///
 /// It counts the edits of the text and knows the count at which the text was last loaded or saved, so it can
-/// tell whether the text was modified since.
+/// tell whether the text was modified since. The text of a file is put into a model in the background (see
+/// [#model(String)]); the editor only switches to it, so a large file does not stop the user interface.
 public final class EditorView {
+
+    // how many characters are added to a model at once, rounded up to the end of a line
+    private static final int CHUNK = 1 << 20;
 
     private final CodeArea area = new CodeArea();
     private final ReadOnlyBooleanWrapper modified = new ReadOnlyBooleanWrapper(this, "modified");
+    private final StyledTextModel.Listener edits = change -> {
+        if (change.isEdit()) {
+            this.version++;
+            this.modified.set(this.version != this.savedVersion);
+        }
+    };
     private long version;
     private long savedVersion;
 
@@ -26,10 +43,13 @@ public final class EditorView {
         this.area.setHighlightCurrentParagraph(true);
         // without a caret position an empty editor shows no caret and ignores typing
         this.area.select(TextPos.ZERO);
-        this.area.getModel().addListener(change -> {
-            if (change.isEdit()) {
-                this.version++;
-                this.modified.set(this.version != this.savedVersion);
+        this.area.getModel().addListener(this.edits);
+        this.area.modelProperty().subscribe((previous, model) -> {
+            if (previous != null) {
+                previous.removeListener(this.edits);
+            }
+            if (model != null) {
+                model.addListener(this.edits);
             }
         });
     }
@@ -41,11 +61,40 @@ public final class EditorView {
         return this.area;
     }
 
+    /// Creates the model of a text, for [#load(CodeTextModel)]; it may be called on any thread, and a large text
+    /// should be put into its model in the background. The text is added in pieces of whole lines; inside a task
+    /// this reports the progress and stops when the task was cancelled.
+    ///
+    /// @param text the text with `\n` as line separator
+    /// @return the model with the text
+    public static CodeTextModel model(final String text) {
+        final var model = new CodeTextModel();
+        // the model, not the area, keeps the line ending that its text uses
+        model.setLineEnding(LineEnding.LF);
+        var start = 0;
+        while (start < text.length()) {
+            final var newLine = text.indexOf('\n', Math.min(start + CHUNK, text.length()) - 1);
+            final var end = newLine < 0 ? text.length() : newLine + 1;
+            model.insertText(model.getDocumentEnd(), text.substring(start, end));
+            start = end;
+            TaskService.progress(start, text.length());
+            TaskService.checkCancelled();
+        }
+        return model;
+    }
+
     /// Replaces the text by the text of a file, without undo history and without a modification.
     ///
     /// @param text the text with `\n` as line separator
     public void load(final String text) {
-        this.area.setText(text);
+        load(model(text));
+    }
+
+    /// Shows the model with the text of a file, without undo history and without a modification.
+    ///
+    /// @param model the model, created with [#model(String)] and not shown in another editor
+    public void load(final CodeTextModel model) {
+        this.area.setModel(model);
         this.area.clearUndoRedo();
         this.area.select(TextPos.ZERO);
         saved(this.version);
@@ -57,8 +106,15 @@ public final class EditorView {
     ///
     /// @param text the text of the file with `\n` as line separator
     public void showFile(final String text) {
+        showFile(model(text));
+    }
+
+    /// Shows the model with the text of the file again, like [#showFile(String)].
+    ///
+    /// @param model the model, created with [#model(String)] and not shown in another editor
+    public void showFile(final CodeTextModel model) {
         final var caret = this.area.getCaretPosition();
-        load(text);
+        load(model);
         if (caret != null && caret.index() < this.area.getParagraphCount()) {
             final var line = caret.index();
             this.area.select(TextPos.ofLeading(line, Math.min(caret.offset(), this.area.getPlainText(line).length())));
@@ -70,6 +126,19 @@ public final class EditorView {
     /// @return the text with `\n` as line separator
     public String text() {
         return this.area.getText();
+    }
+
+    /// Returns the lines of the text, quickly enough for a large text on the thread of the user interface: the
+    /// model keeps every line as a string, so they are only collected, not joined.
+    ///
+    /// @return the lines; joined with `\n` they give [#text()]
+    public List<String> lines() {
+        final var model = this.area.getModel();
+        final var lines = new ArrayList<String>(model.size());
+        for (var i = 0; i < model.size(); i++) {
+            lines.add(model.getPlainText(i));
+        }
+        return lines;
     }
 
     /// Returns the number of edits so far; pass it to [#saved(long)] when the text of that moment was saved.

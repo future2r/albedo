@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
@@ -43,7 +44,10 @@ import name.ulbricht.albedo.dialog.ErrorDialog;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.dialog.UnmappableDialog;
 import name.ulbricht.albedo.dialog.UnsavedChangesDialog;
+import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.theme.ThemeManager;
+
+import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 
 /// The open documents as tabs: new, open, save, save as and close, and the encoding and line separator of a
 /// document.
@@ -172,7 +176,8 @@ public final class EditorTabs {
         for (final var file : files) {
             final var read = find(file).isPresent()
                     ? CompletableFuture.<Loaded>completedFuture(null)
-                    : this.tasks.submit(() -> read(file, null));
+                    : this.tasks.run(Messages.format("task.open", file.getFileName()), () -> read(file, null))
+                            .result();
             // one file that fails does not stop the others
             done = done.exceptionally(_ -> null).thenCompose(_ -> read.handleAsync((loaded, error) -> {
                 if (find(file).isPresent()) {
@@ -187,7 +192,7 @@ public final class EditorTabs {
                 } else {
                     final var tab = new EditorTab(Document.of(file, loaded.content()));
                     tab.document().modifiedTime(loaded.time());
-                    tab.editor().load(loaded.content().text());
+                    tab.editor().load(loaded.model());
                     add(tab);
                 }
                 return CompletableFuture.<Void>completedFuture(null);
@@ -196,10 +201,12 @@ public final class EditorTabs {
         return done.exceptionally(_ -> null);
     }
 
-    /// Reads a file and the time it was last modified; the time is taken first, so a later change is noticed.
+    /// Reads a file and the time it was last modified, and puts its text into a model for the editor; the time is
+    /// taken first, so a later change is noticed.
     private Loaded read(final Path file, final Charset charset) throws IOException {
         final var time = Files.getLastModifiedTime(file);
-        return new Loaded(charset == null ? this.reader.read(file) : this.reader.read(file, charset), time);
+        final var content = charset == null ? this.reader.read(file) : this.reader.read(file, charset);
+        return new Loaded(content, time, EditorView.model(content.text()));
     }
 
     /// Compares the time a file was last modified with the time its document knows.
@@ -223,13 +230,15 @@ public final class EditorTabs {
 
     /// Reads a file again in the charset of its document; the caret stays in its line.
     private CompletableFuture<Void> reload(final EditorTab tab, final Path file) {
-        return this.tasks.submit(() -> read(file, tab.document().encoding().charset())).handleAsync((loaded, error) -> {
+        final var charset = tab.document().encoding().charset();
+        final var reading = this.tasks.run(Messages.format("task.reload", tab.name()), () -> read(file, charset));
+        return reading.result().handleAsync((loaded, error) -> {
             if (error != null) {
                 failed(Messages.format("error.open", file), cause(error));
             } else if (tabs().contains(tab)) {
                 tab.document().reloaded(loaded.content());
                 tab.document().modifiedTime(loaded.time());
-                tab.editor().showFile(loaded.content().text());
+                tab.editor().showFile(loaded.model());
                 tab.hideChanged();
                 tab.update();
             }
@@ -349,13 +358,15 @@ public final class EditorTabs {
                 Messages.get("reopen.confirm"))) {
             return;
         }
-        this.tasks.submit(() -> read(file.get(), charset.get())).whenCompleteAsync((loaded, error) -> {
+        final var reading = this.tasks.run(Messages.format("task.reload", tab.name()),
+                () -> read(file.get(), charset.get()));
+        reading.result().whenCompleteAsync((loaded, error) -> {
             if (error != null) {
                 failed(Messages.format("error.open", file.get()), cause(error));
             } else {
                 tab.document().reloaded(loaded.content());
                 tab.document().modifiedTime(loaded.time());
-                tab.editor().load(loaded.content().text());
+                tab.editor().load(loaded.model());
                 tab.hideChanged();
                 tab.update();
             }
@@ -406,12 +417,16 @@ public final class EditorTabs {
         final var document = tab.document();
         final var editor = tab.editor();
         final var version = editor.version();
-        final var content = new TextFile(editor.text(), document.encoding(), document.lineSeparator());
+        // only the lines are collected here; joining them takes long for a large text and is left to the task
+        final var lines = editor.lines();
+        final var encoding = document.encoding();
+        final var separator = document.lineSeparator();
         tab.writing(true);
-        return this.tasks.submit(() -> {
-            final var written = DocumentWriter.write(file, content, replace);
-            return new Written(written, Files.getLastModifiedTime(file));
-        }).handleAsync((written, error) -> {
+        return this.tasks.run(Messages.format("task.save", tab.name()), () -> {
+            final var text = String.join("\n", lines);
+            final var saved = DocumentWriter.write(file, new TextFile(text, encoding, separator), replace);
+            return new Written(saved.equals(text) ? null : saved, Files.getLastModifiedTime(file));
+        }).result().handleAsync((written, error) -> {
             tab.writing(false);
             if (error == null) {
                 final var previous = document.path();
@@ -421,11 +436,17 @@ public final class EditorTabs {
                     watch(previous, false);
                     watch(document.path(), true);
                 }
-                if (written.text().equals(content.text())) {
+                if (written.substitutes() == null) {
                     editor.saved(version);
                 } else if (editor.version() == version) {
-                    // the file holds substitutes: show them, so the editor shows what was saved
-                    editor.showFile(written.text());
+                    // the file holds substitutes: show them, so the editor shows what was saved; the model is built
+                    // in the background, and only if the text was still not edited meanwhile
+                    this.tasks.submit(() -> EditorView.model(written.substitutes())).thenAcceptAsync(model -> {
+                        if (editor.version() == version) {
+                            editor.showFile(model);
+                            tab.update();
+                        }
+                    }, FX);
                 }
                 // otherwise the text was edited while it was saved: it differs from the file and stays modified
                 tab.update();
@@ -493,7 +514,11 @@ public final class EditorTabs {
         }));
     }
 
+    /// Shows an error; a task the user cancelled is no error.
     private void failed(final String header, final Throwable error) {
+        if (error instanceof CancellationException) {
+            return;
+        }
         final var details = switch (error) {
             case BinaryFileException _ -> Messages.get("error.binary");
             case NoSuchFileException _ -> Messages.get("error.missing");
@@ -516,13 +541,15 @@ public final class EditorTabs {
     ///
     /// @param content what was read
     /// @param time the time of the last modification, taken before reading
-    private record Loaded(TextFile content, FileTime time) {
+    /// @param model the text as the model of the editor
+    private record Loaded(TextFile content, FileTime time, CodeTextModel model) {
     }
 
     /// A file that was written, with the time it was last modified.
     ///
-    /// @param text the text as the file holds it now
+    /// @param substitutes the text as the file holds it now, if it differs from the text of the editor because
+    /// characters were replaced; otherwise `null`
     /// @param time the time of the last modification, taken after writing
-    private record Written(String text, FileTime time) {
+    private record Written(String substitutes, FileTime time) {
     }
 }

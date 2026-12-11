@@ -5,6 +5,7 @@ import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -15,18 +16,23 @@ import java.nio.file.attribute.FileTime;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import javafx.application.Platform;
 
 import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.settings.SettingsStore;
+import name.ulbricht.albedo.core.task.Task;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.dialog.FileDialogs;
+import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
 
@@ -224,6 +230,54 @@ final class EditorTabsTest {
         assertEquals(List.of("second.txt", "first.txt"),
                 onFx(() -> this.tabs.tabs().stream().map(EditorTab::name).toList()));
         assertEquals("second.txt", onFx(() -> this.tabs.selectedProperty().get().name()));
+    }
+
+    @Test
+    void aCancelledOpenLeavesNoTabAndNoError() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("big.txt"), "text");
+        final var opened = onFx(() -> {
+            final var result = this.tabs.open(List.of(file));
+            this.tasks.running().forEach(Task::cancel);
+            return result;
+        });
+        await(opened);
+        assertTrue(onFx(() -> this.tabs.tabs().isEmpty()), "no tab and no error dialog");
+    }
+
+    @Test
+    void buildingTheModelOfALargeTextStopsWhenItsTaskIsCancelled() throws Exception {
+        final var text = "a line of text\n".repeat(500_000);
+        final var started = new CountDownLatch(1);
+        final var task = this.tasks.run("Building", () -> {
+            started.countDown();
+            // wait for the cancel without being interrupted by it
+            while (!Thread.currentThread().isInterrupted()) {
+                Thread.onSpinWait();
+            }
+            return EditorView.model(text);
+        });
+        started.await(5, TimeUnit.SECONDS);
+        task.cancel();
+        assertThrows(CancellationException.class, () -> task.result().get(5, TimeUnit.SECONDS));
+        assertEquals(500_001, EditorView.model(text).size(), "outside of a task the model is complete");
+    }
+
+    @Test
+    void aLargeFileOpensWhileTheUserInterfaceKeepsResponding() throws Exception {
+        final var file = this.directory.resolve("large.txt");
+        Files.writeString(file, "a line of text that is repeated many times\n".repeat(500_000));
+        final var opened = onFx(() -> this.tabs.open(List.of(file)));
+        var slowest = 0L;
+        while (!opened.isDone()) {
+            final var start = System.nanoTime();
+            onFx(() -> null);
+            slowest = Math.max(slowest, (System.nanoTime() - start) / 1_000_000);
+            Thread.sleep(5);
+        }
+        await(opened);
+        assertEquals(500_001, onFx(() -> this.tabs.selectedProperty().get().editor().area().getParagraphCount()));
+        // generous for slow machines; reading the file on the JavaFX thread fails anyway
+        assertTrue(slowest < 1000, "the user interface waited " + slowest + " ms");
     }
 
     /// Writes a file as someone else would, a little later than Albedo saw it, and reports the change.

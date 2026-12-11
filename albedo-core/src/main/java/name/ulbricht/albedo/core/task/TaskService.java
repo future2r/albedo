@@ -1,42 +1,156 @@
 package name.ulbricht.albedo.core.task;
 
+import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /// Runs work in the background, each piece on its own virtual thread.
 ///
 /// The user interface hands slow work (reading and writing files) to this service and continues with the
-/// result on its own thread.
+/// result on its own thread. Work that may take long runs as a [Task] that the user sees, with its progress, and
+/// may cancel; quick work runs unseen with [#submit(Callable)].
 public final class TaskService implements AutoCloseable {
 
+    private static final ScopedValue<Task<?>> CURRENT = ScopedValue.newInstance();
+
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
+    private final List<Task<?>> running = new CopyOnWriteArrayList<>();
+    private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
 
     /// Creates the service.
     public TaskService() {
     }
 
-    /// Runs work in the background.
+    /// Runs work in the background, unseen by the user.
     ///
     /// @param <T> the type of the result
     /// @param work the work
-    /// @return the result, or the exception the work threw
+    /// @return the result, or the exception the work threw; after [#close()] a [RejectedExecutionException]
     public <T> CompletableFuture<T> submit(final Callable<T> work) {
         final var result = new CompletableFuture<T>();
-        this.executor.execute(() -> {
-            try {
-                result.complete(work.call());
-            } catch (final Exception e) {
-                result.completeExceptionally(e);
-            }
-        });
+        try {
+            this.executor.execute(() -> {
+                try {
+                    result.complete(work.call());
+                } catch (final Exception e) {
+                    result.completeExceptionally(e);
+                }
+            });
+        } catch (final RejectedExecutionException e) {
+            result.completeExceptionally(e);
+        }
         return result;
     }
 
-    /// Stops taking work and waits until the running work is done.
+    /// Runs work in the background as a task the user sees until it is done.
+    ///
+    /// Work that returned counts even if the task was cancelled meanwhile: it may already have written a file.
+    ///
+    /// @param <T> the type of the result
+    /// @param title what the work does, for the user
+    /// @param work the work; it may report its progress and check for cancellation with the static methods
+    /// @return the task; after [#close()] its result fails with a [RejectedExecutionException]
+    public <T> Task<T> run(final String title, final Callable<T> work) {
+        final var task = new Task<T>(title);
+        this.running.add(task);
+        changed();
+        try {
+            this.executor.execute(() -> execute(task, work));
+        } catch (final RejectedExecutionException e) {
+            ended(task);
+            task.result().completeExceptionally(e);
+        }
+        return task;
+    }
+
+    /// Returns the tasks that are running.
+    ///
+    /// @return the tasks in the order they started
+    public List<Task<?>> running() {
+        return List.copyOf(this.running);
+    }
+
+    /// Adds a listener that is called when a task starts or ends, on the thread of the task or of its caller.
+    ///
+    /// @param listener the listener
+    public void addListener(final Runnable listener) {
+        this.listeners.add(listener);
+    }
+
+    /// Reports the progress of the task that runs the calling code; without one, nothing happens.
+    ///
+    /// @param done how much is done, for example bytes
+    /// @param total how much there is in all; 0 or less while it is not known
+    public static void progress(final long done, final long total) {
+        if (CURRENT.isBound()) {
+            CURRENT.get().progress(total > 0 ? Math.clamp((double) done / total, 0, 1) : -1);
+        }
+    }
+
+    /// Stops the calling code if its task was cancelled; without a task, nothing happens.
+    ///
+    /// @throws CancellationException if the task was cancelled
+    public static void checkCancelled() {
+        if (CURRENT.isBound()) {
+            checkCancelled(CURRENT.get());
+        }
+    }
+
+    /// Stops taking work, cancels the running tasks and waits until their work has ended.
     @Override
     public void close() {
+        this.executor.shutdown();
+        this.running.forEach(Task::cancel);
         this.executor.close();
+    }
+
+    private <T> void execute(final Task<T> task, final Callable<T> work) {
+        task.thread(Thread.currentThread());
+        T value = null;
+        Exception error = null;
+        try {
+            checkCancelled(task);
+            value = ScopedValue.where(CURRENT, task).call(work::call);
+        } catch (final InterruptedException e) {
+            error = task.isCancelled() ? new CancellationException() : e;
+        } catch (final Exception e) {
+            error = task.isCancelled() && !(e instanceof CancellationException) ? cancelled(e) : e;
+        } finally {
+            task.thread(null);
+            ended(task);
+        }
+        if (error == null) {
+            task.result().complete(value);
+        } else {
+            task.result().completeExceptionally(error);
+        }
+    }
+
+    /// Removes a task that ended from the running ones before its result is completed, so whoever waits for the
+    /// result no longer finds it running.
+    private void ended(final Task<?> task) {
+        this.running.remove(task);
+        changed();
+    }
+
+    private void changed() {
+        this.listeners.forEach(Runnable::run);
+    }
+
+    private static void checkCancelled(final Task<?> task) {
+        if (task.isCancelled()) {
+            throw new CancellationException();
+        }
+    }
+
+    private static CancellationException cancelled(final Exception cause) {
+        final var e = new CancellationException();
+        e.initCause(cause);
+        return e;
     }
 }

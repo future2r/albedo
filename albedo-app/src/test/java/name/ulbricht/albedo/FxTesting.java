@@ -6,6 +6,8 @@ import java.util.concurrent.TimeUnit;
 
 import javafx.application.Platform;
 
+import name.ulbricht.albedo.core.task.Blocking;
+
 /// Runs test code on the JavaFX thread, without a window.
 public final class FxTesting {
 
@@ -61,7 +63,8 @@ public final class FxTesting {
 
     private static void start() {
         try {
-            Platform.startup(() -> { });
+            // file access on the JavaFX thread fails, so every test proves that it never blocks
+            Platform.startup(() -> Blocking.forbid(Thread.currentThread()));
         } catch (IllegalStateException _) {
             // already running
         }

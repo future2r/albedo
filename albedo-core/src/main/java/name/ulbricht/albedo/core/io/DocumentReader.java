@@ -2,6 +2,7 @@ package name.ulbricht.albedo.core.io;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.Arrays;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.CodingErrorAction;
@@ -9,6 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import name.ulbricht.albedo.core.task.Blocking;
+import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
@@ -24,6 +27,10 @@ public final class DocumentReader {
 
     /// How many bytes at the start of a file are checked for NUL bytes.
     static final int BINARY_CHECK = 8192;
+
+    private static final int CHUNK = 1 << 20;
+    // the text of a larger file does not fit into a string
+    private static final long MAX_SIZE = Integer.MAX_VALUE / 2;
 
     private final Charset fallback;
     private final LineSeparator defaultSeparator;
@@ -51,7 +58,12 @@ public final class DocumentReader {
     /// @throws BinaryFileException if the file is not a text file
     /// @throws IOException if the file cannot be read
     public TextFile read(final Path file) throws IOException {
-        return decode(file, Files.readAllBytes(file));
+        final var bytes = readBytes(file);
+        // how long decoding takes is not known; it cannot be cancelled, so it is checked right after
+        TaskService.progress(0, 0);
+        final var content = decode(file, bytes);
+        TaskService.checkCancelled();
+        return content;
     }
 
     /// Reads a file in a charset the user chose; bytes that are invalid in it become replacement characters, and
@@ -62,7 +74,11 @@ public final class DocumentReader {
     /// @return the text, encoding and line separator of the file
     /// @throws IOException if the file cannot be read
     public TextFile read(final Path file, final Charset charset) throws IOException {
-        return decode(Files.readAllBytes(file), charset);
+        final var bytes = readBytes(file);
+        TaskService.progress(0, 0);
+        final var content = decode(bytes, charset);
+        TaskService.checkCancelled();
+        return content;
     }
 
     /// Decodes the bytes of a file and finds their charset.
@@ -102,6 +118,39 @@ public final class DocumentReader {
             return content(strict(charset, ByteBuffer.wrap(bytes, skip, bytes.length - skip)), encoding, false);
         } catch (CharacterCodingException _) {
             return content(new String(bytes, skip, bytes.length - skip, charset), encoding, true);
+        }
+    }
+
+    /// Reads all bytes of a file in pieces; inside a task it reports the progress and stops when the task was
+    /// cancelled.
+    private static byte[] readBytes(final Path file) throws IOException {
+        Blocking.check("Reading " + file);
+        try (var in = Files.newInputStream(file)) {
+            final var expected = Files.size(file);
+            if (expected > MAX_SIZE) {
+                throw new IOException("Too large: " + file);
+            }
+            var bytes = new byte[(int) expected];
+            var read = 0;
+            while (read < bytes.length) {
+                final var count = in.read(bytes, read, Math.min(CHUNK, bytes.length - read));
+                if (count < 0) {
+                    break;
+                }
+                read += count;
+                TaskService.progress(read, expected);
+                TaskService.checkCancelled();
+            }
+            if (read < bytes.length) {
+                return Arrays.copyOf(bytes, read);
+            }
+            // the file may have grown since its size was taken
+            final var rest = in.readAllBytes();
+            if (rest.length > 0) {
+                bytes = Arrays.copyOf(bytes, read + rest.length);
+                System.arraycopy(rest, 0, bytes, read, rest.length);
+            }
+            return bytes;
         }
     }
 

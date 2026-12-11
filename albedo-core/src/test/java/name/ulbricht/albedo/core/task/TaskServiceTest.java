@@ -1,12 +1,20 @@
 package name.ulbricht.albedo.core.task;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
@@ -27,6 +35,127 @@ final class TaskServiceTest {
             });
             final var e = assertThrows(ExecutionException.class, () -> result.get(5, TimeUnit.SECONDS));
             assertInstanceOf(IOException.class, e.getCause());
+        }
+    }
+
+    @Test
+    void aTaskReportsItsProgressAndIsListedWhileItRuns() throws Exception {
+        try (var tasks = new TaskService()) {
+            final var changes = new AtomicInteger();
+            tasks.addListener(changes::incrementAndGet);
+            final var halfway = new CountDownLatch(1);
+            final var finish = new CountDownLatch(1);
+            final var task = tasks.run("Counting", () -> {
+                TaskService.progress(50, 100);
+                halfway.countDown();
+                finish.await();
+                return "done";
+            });
+            halfway.await(5, TimeUnit.SECONDS);
+            assertEquals(List.of(task), tasks.running());
+            assertEquals(0.5, task.progress());
+            assertEquals("Counting", task.title());
+            finish.countDown();
+            assertEquals("done", task.result().get(5, TimeUnit.SECONDS));
+            assertTrue(tasks.running().isEmpty(), "a finished task is no longer listed");
+            assertEquals(2, changes.get(), "start and end");
+        }
+    }
+
+    @Test
+    void aCancelledTaskStopsEvenWhileItWaits() throws Exception {
+        try (var tasks = new TaskService()) {
+            final var started = new CountDownLatch(1);
+            final var task = tasks.run("Waiting", () -> {
+                started.countDown();
+                new CountDownLatch(1).await();
+                return "never";
+            });
+            started.await(5, TimeUnit.SECONDS);
+            task.cancel();
+            assertThrows(CancellationException.class, () -> task.result().get(5, TimeUnit.SECONDS));
+            assertTrue(task.isCancelled());
+        }
+    }
+
+    @Test
+    void workChecksForCancellation() throws Exception {
+        try (var tasks = new TaskService()) {
+            final var cancelled = new CountDownLatch(1);
+            final var task = tasks.run("Looping", () -> {
+                cancelled.await();
+                Thread.interrupted();
+                TaskService.checkCancelled();
+                return "not stopped";
+            });
+            task.cancel();
+            cancelled.countDown();
+            assertThrows(CancellationException.class, () -> task.result().get(5, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void workThatReturnedCountsEvenIfTheTaskWasCancelledMeanwhile() throws Exception {
+        try (var tasks = new TaskService()) {
+            final var started = new CountDownLatch(1);
+            final var cancelled = new AtomicBoolean();
+            final var task = tasks.run("Writing", () -> {
+                started.countDown();
+                // like a file that is moved into place: the work does not notice the cancel
+                while (!cancelled.get()) {
+                    Thread.onSpinWait();
+                }
+                return "written";
+            });
+            started.await(5, TimeUnit.SECONDS);
+            task.cancel();
+            cancelled.set(true);
+            assertEquals("written", task.result().get(5, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test
+    void closingCancelsTheRunningTasksAndRejectsNewWork() throws Exception {
+        final var tasks = new TaskService();
+        final var started = new CountDownLatch(1);
+        final var task = tasks.run("Waiting", () -> {
+            started.countDown();
+            new CountDownLatch(1).await();
+            return null;
+        });
+        started.await(5, TimeUnit.SECONDS);
+        tasks.close();
+        assertThrows(CancellationException.class, () -> task.result().get(5, TimeUnit.SECONDS));
+
+        final var late = tasks.run("Late", () -> null);
+        final var e = assertThrows(ExecutionException.class, () -> late.result().get(5, TimeUnit.SECONDS));
+        assertInstanceOf(RejectedExecutionException.class, e.getCause());
+        assertTrue(tasks.running().isEmpty(), "a rejected task is not listed");
+        final var unseen = assertThrows(ExecutionException.class,
+                () -> tasks.submit(() -> null).get(5, TimeUnit.SECONDS));
+        assertInstanceOf(RejectedExecutionException.class, unseen.getCause());
+    }
+
+    @Test
+    void outsideOfATaskProgressAndCancellationDoNothing() {
+        TaskService.progress(1, 2);
+        TaskService.checkCancelled();
+        assertFalse(Thread.currentThread().isInterrupted());
+    }
+
+    @Test
+    void blockingWorkFailsOnTheForbiddenThread() throws Exception {
+        try {
+            Blocking.forbid(Thread.currentThread());
+            assertThrows(IllegalStateException.class, () -> Blocking.check("Reading"));
+            try (var tasks = new TaskService()) {
+                tasks.submit(() -> {
+                    Blocking.check("Reading");
+                    return null;
+                }).get(5, TimeUnit.SECONDS);
+            }
+        } finally {
+            Blocking.forbid(null);
         }
     }
 }
