@@ -1,11 +1,16 @@
 package name.ulbricht.albedo.tabs;
 
+import java.io.IOException;
+import java.nio.charset.Charset;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
@@ -31,6 +36,7 @@ import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
+import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.dialog.ConfirmDialog;
 import name.ulbricht.albedo.dialog.EncodingDialog;
 import name.ulbricht.albedo.dialog.ErrorDialog;
@@ -42,7 +48,9 @@ import name.ulbricht.albedo.theme.ThemeManager;
 /// The open documents as tabs: new, open, save, save as and close, and the encoding and line separator of a
 /// document.
 ///
-/// Files are read and written in the background; every returned future completes on the JavaFX thread.
+/// Files are read and written in the background; every returned future completes on the JavaFX thread. The
+/// folders of the open files are watched: a file that was changed on the disk is read again, or, if its document
+/// has unsaved changes, the user decides.
 public final class EditorTabs {
 
     private static final Executor FX = Platform::runLater;
@@ -53,6 +61,8 @@ public final class EditorTabs {
     private final DocumentReader reader;
     private final FileDialogs dialogs;
     private final ThemeManager themes;
+    private final DiskWatcher watcher;
+    private CompletableFuture<Void> watching = CompletableFuture.completedFuture(null);
 
     /// Creates the tabs, without any open document.
     ///
@@ -60,12 +70,14 @@ public final class EditorTabs {
     /// @param reader reads files
     /// @param dialogs the file dialogs
     /// @param themes the theme manager, for the colours of dialogs
+    /// @param watcher watches the folders of the open files; its changes are passed to [#changedOnDisk(Set)]
     public EditorTabs(final TaskService tasks, final DocumentReader reader, final FileDialogs dialogs,
-            final ThemeManager themes) {
+            final ThemeManager themes, final DiskWatcher watcher) {
         this.tasks = tasks;
         this.reader = reader;
         this.dialogs = dialogs;
         this.themes = themes;
+        this.watcher = watcher;
         this.pane.getStyleClass().add("editor-tabs");
         this.pane.setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
         this.pane.getSelectionModel().selectedItemProperty()
@@ -125,25 +137,104 @@ public final class EditorTabs {
     /// Opens files in the background; a file that is already open is selected.
     ///
     /// @param files the files
-    public void open(final List<Path> files) {
+    /// @return completes when every file is open or its error was shown
+    public CompletableFuture<Void> open(final List<Path> files) {
+        return open(files, false);
+    }
+
+    /// Opens the files of the last session in the order of their tabs and selects one of them; files that
+    /// cannot be read any more are left out without a message.
+    ///
+    /// @param files the files
+    /// @param selected the file to select
+    /// @return completes when the files are open
+    public CompletableFuture<Void> restore(final List<Path> files, final Optional<Path> selected) {
+        return open(files, true).thenRun(() -> selected.flatMap(this::find).ifPresent(this::select));
+    }
+
+    /// Passes changes on the disk to the open files: a file that someone else changed is read again; if its
+    /// document has unsaved changes, a bar above the editor asks whether to read it again.
+    ///
+    /// @param directories the folders whose content changed
+    /// @return completes when every file in the folders was checked and, if needed, read again or asked about
+    public CompletableFuture<Void> changedOnDisk(final Set<Path> directories) {
+        return CompletableFuture.allOf(tabs().stream()
+                .flatMap(tab -> tab.document().path()
+                        .filter(file -> directories.contains(file.getParent()))
+                        .map(file -> check(tab, file))
+                        .stream())
+                .toArray(CompletableFuture[]::new));
+    }
+
+    private CompletableFuture<Void> open(final List<Path> files, final boolean quiet) {
+        // the files are read at the same time, their tabs are added in the given order
+        var done = CompletableFuture.<Void>completedFuture(null);
         for (final var file : files) {
-            final var open = find(file);
-            if (open.isPresent()) {
-                select(open.get());
-                continue;
-            }
-            this.tasks.submit(() -> this.reader.read(file)).whenCompleteAsync((content, error) -> {
-                if (error != null) {
-                    failed(Messages.format("error.open", file), cause(error));
-                } else if (find(file).isPresent()) {
+            final var read = find(file).isPresent()
+                    ? CompletableFuture.<Loaded>completedFuture(null)
+                    : this.tasks.submit(() -> read(file, null));
+            // one file that fails does not stop the others
+            done = done.exceptionally(_ -> null).thenCompose(_ -> read.handleAsync((loaded, error) -> {
+                if (find(file).isPresent()) {
                     select(find(file).get());
+                } else if (error == null && loaded == null) {
+                    // the file was open when it was asked for, and its tab was closed since
+                    return open(List.of(file), quiet);
+                } else if (error != null) {
+                    if (!quiet) {
+                        failed(Messages.format("error.open", file), cause(error));
+                    }
                 } else {
-                    final var tab = new EditorTab(Document.of(file, content));
-                    tab.editor().load(content.text());
+                    final var tab = new EditorTab(Document.of(file, loaded.content()));
+                    tab.document().modifiedTime(loaded.time());
+                    tab.editor().load(loaded.content().text());
                     add(tab);
                 }
-            }, FX);
+                return CompletableFuture.<Void>completedFuture(null);
+            }, FX).thenCompose(opened -> opened));
         }
+        return done.exceptionally(_ -> null);
+    }
+
+    /// Reads a file and the time it was last modified; the time is taken first, so a later change is noticed.
+    private Loaded read(final Path file, final Charset charset) throws IOException {
+        final var time = Files.getLastModifiedTime(file);
+        return new Loaded(charset == null ? this.reader.read(file) : this.reader.read(file, charset), time);
+    }
+
+    /// Compares the time a file was last modified with the time its document knows.
+    private CompletableFuture<Void> check(final EditorTab tab, final Path file) {
+        if (tab.isWriting()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        return this.tasks.submit(() -> Files.exists(file) ? Optional.of(Files.getLastModifiedTime(file))
+                : Optional.<FileTime>empty()).thenComposeAsync(time -> {
+                    if (time.isEmpty() || tab.isWriting() || !tabs().contains(tab) || !tab.document().isFile(file)
+                            || time.equals(tab.document().modifiedTime())) {
+                        return CompletableFuture.<Void>completedFuture(null);
+                    }
+                    if (tab.editor().isModified()) {
+                        tab.showChanged(() -> reload(tab, file), () -> tab.document().modifiedTime(time.get()));
+                        return CompletableFuture.<Void>completedFuture(null);
+                    }
+                    return reload(tab, file);
+                }, FX);
+    }
+
+    /// Reads a file again in the charset of its document; the caret stays in its line.
+    private CompletableFuture<Void> reload(final EditorTab tab, final Path file) {
+        return this.tasks.submit(() -> read(file, tab.document().encoding().charset())).handleAsync((loaded, error) -> {
+            if (error != null) {
+                failed(Messages.format("error.open", file), cause(error));
+            } else if (tabs().contains(tab)) {
+                tab.document().reloaded(loaded.content());
+                tab.document().modifiedTime(loaded.time());
+                tab.editor().showFile(loaded.content().text());
+                tab.hideChanged();
+                tab.update();
+            }
+            return null;
+        }, FX);
     }
 
     /// Saves the selected document.
@@ -258,12 +349,14 @@ public final class EditorTabs {
                 Messages.get("reopen.confirm"))) {
             return;
         }
-        this.tasks.submit(() -> this.reader.read(file.get(), charset.get())).whenCompleteAsync((content, error) -> {
+        this.tasks.submit(() -> read(file.get(), charset.get())).whenCompleteAsync((loaded, error) -> {
             if (error != null) {
                 failed(Messages.format("error.open", file.get()), cause(error));
             } else {
-                tab.document().reloaded(content);
-                tab.editor().load(content.text());
+                tab.document().reloaded(loaded.content());
+                tab.document().modifiedTime(loaded.time());
+                tab.editor().load(loaded.content().text());
+                tab.hideChanged();
                 tab.update();
             }
         }, FX);
@@ -314,14 +407,25 @@ public final class EditorTabs {
         final var editor = tab.editor();
         final var version = editor.version();
         final var content = new TextFile(editor.text(), document.encoding(), document.lineSeparator());
-        return this.tasks.submit(() -> DocumentWriter.write(file, content, replace)).handleAsync((written, error) -> {
+        tab.writing(true);
+        return this.tasks.submit(() -> {
+            final var written = DocumentWriter.write(file, content, replace);
+            return new Written(written, Files.getLastModifiedTime(file));
+        }).handleAsync((written, error) -> {
+            tab.writing(false);
             if (error == null) {
+                final var previous = document.path();
                 document.savedAs(file);
-                if (written.equals(content.text())) {
+                document.modifiedTime(written.time());
+                if (!previous.equals(document.path())) {
+                    watch(previous, false);
+                    watch(document.path(), true);
+                }
+                if (written.text().equals(content.text())) {
                     editor.saved(version);
                 } else if (editor.version() == version) {
                     // the file holds substitutes: show them, so the editor shows what was saved
-                    editor.showSaved(written);
+                    editor.showFile(written.text());
                 }
                 // otherwise the text was edited while it was saved: it differs from the file and stays modified
                 tab.update();
@@ -342,6 +446,7 @@ public final class EditorTabs {
     }
 
     private void add(final EditorTab tab) {
+        watch(tab.document().path(), true);
         tab.update();
         this.pane.getTabs().add(tab.tab());
         select(tab);
@@ -369,6 +474,23 @@ public final class EditorTabs {
 
     private void remove(final EditorTab tab) {
         this.pane.getTabs().remove(tab.tab());
+        watch(tab.document().path(), false);
+    }
+
+    /// Starts or stops watching the folder of a file, in the background and in the order of the calls.
+    private void watch(final Optional<Path> file, final boolean start) {
+        final var directory = file.map(Path::getParent);
+        if (directory.isEmpty()) {
+            return;
+        }
+        this.watching = this.watching.thenCompose(_ -> this.tasks.submit(() -> {
+            if (start) {
+                this.watcher.watch(directory.get());
+            } else {
+                this.watcher.unwatch(directory.get());
+            }
+            return null;
+        }));
     }
 
     private void failed(final String header, final Throwable error) {
@@ -388,5 +510,19 @@ public final class EditorTabs {
     private Window window() {
         final var scene = this.pane.getScene();
         return scene == null ? null : scene.getWindow();
+    }
+
+    /// A file that was read, with the time it was last modified.
+    ///
+    /// @param content what was read
+    /// @param time the time of the last modification, taken before reading
+    private record Loaded(TextFile content, FileTime time) {
+    }
+
+    /// A file that was written, with the time it was last modified.
+    ///
+    /// @param text the text as the file holds it now
+    /// @param time the time of the last modification, taken after writing
+    private record Written(String text, FileTime time) {
     }
 }

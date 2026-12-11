@@ -1,6 +1,10 @@
 package name.ulbricht.albedo.core.settings;
 
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Optional;
+import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
 /// Reads and writes the settings of Albedo in a preferences node.
@@ -18,6 +22,9 @@ public final class SettingsStore {
     private static final String HEIGHT = "height";
     private static final String MAXIMIZED = "maximized";
     private static final String FILES = "files";
+    private static final String SESSION = "session";
+    private static final String FOLDER = "folder";
+    private static final String SELECTED = "selected";
 
     private final Preferences node;
 
@@ -82,6 +89,38 @@ public final class SettingsStore {
         return new LastDirectories(this.node.node(FILES));
     }
 
+    /// Reads what was open when Albedo was closed last. Paths that are no longer valid are left out; whether the
+    /// files still exist is not checked.
+    ///
+    /// @return the session, [Session#EMPTY] if none was stored
+    public Session session() {
+        final var session = this.node.node(SESSION);
+        final var files = new ArrayList<Path>();
+        final var stored = session.node(FILES);
+        for (var i = 0; stored.get(String.valueOf(i), null) != null; i++) {
+            path(stored.get(String.valueOf(i), null)).ifPresent(files::add);
+        }
+        return new Session(path(session.get(FOLDER, null)), files, path(session.get(SELECTED, null)));
+    }
+
+    /// Writes what is open, to open it again on the next start.
+    ///
+    /// @param session the folder and the files
+    public void session(final Session session) {
+        final var node = this.node.node(SESSION);
+        put(node, FOLDER, session.folder());
+        put(node, SELECTED, session.selected());
+        final var files = node.node(FILES);
+        try {
+            files.clear();
+        } catch (BackingStoreException _) {
+            // the keys are overwritten below; an old key behind the last file could remain
+        }
+        for (var i = 0; i < session.files().size(); i++) {
+            files.put(String.valueOf(i), session.files().get(i).toString());
+        }
+    }
+
     /// Writes the bounds of the main window.
     ///
     /// @param bounds the bounds
@@ -92,5 +131,24 @@ public final class SettingsStore {
         window.putDouble(WIDTH, bounds.width());
         window.putDouble(HEIGHT, bounds.height());
         window.putBoolean(MAXIMIZED, bounds.maximized());
+    }
+
+    private static void put(final Preferences node, final String key, final Optional<Path> path) {
+        if (path.isPresent()) {
+            node.put(key, path.get().toString());
+        } else {
+            node.remove(key);
+        }
+    }
+
+    private static Optional<Path> path(final String value) {
+        if (value == null) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(Path.of(value));
+        } catch (InvalidPathException _) {
+            return Optional.empty();
+        }
     }
 }

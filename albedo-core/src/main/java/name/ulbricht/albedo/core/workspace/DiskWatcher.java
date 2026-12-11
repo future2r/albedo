@@ -1,0 +1,135 @@
+package name.ulbricht.albedo.core.workspace;
+
+import static java.nio.file.StandardWatchEventKinds.ENTRY_CREATE;
+import static java.nio.file.StandardWatchEventKinds.ENTRY_DELETE;
+import static java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY;
+
+import java.io.IOException;
+import java.nio.file.ClosedWatchServiceException;
+import java.nio.file.FileSystems;
+import java.nio.file.Path;
+import java.nio.file.WatchKey;
+import java.nio.file.WatchService;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+
+/// Watches folders on the disk and reports which of them changed: a file or folder in them was created,
+/// deleted or modified.
+///
+/// Changes that come in quick succession are reported together, on a thread of the watcher. A folder may be
+/// watched for several reasons (it is open in the tree, an open file lies in it); it is watched until each
+/// [#watch(Path)] was matched by an [#unwatch(Path)]. The methods may be called from any thread.
+public final class DiskWatcher implements AutoCloseable {
+
+    private static final long QUIET_MILLIS = 50;
+
+    private final WatchService service;
+    private final Consumer<Set<Path>> listener;
+    private final Map<Path, Watch> watched = new HashMap<>();
+    private final Thread thread;
+
+    /// Starts a watcher.
+    ///
+    /// @param listener receives the folders that changed, on the thread of the watcher
+    /// @throws IOException if the file system cannot watch folders
+    public DiskWatcher(final Consumer<Set<Path>> listener) throws IOException {
+        this.service = FileSystems.getDefault().newWatchService();
+        this.listener = listener;
+        this.thread = Thread.ofVirtual().name("disk-watcher").start(this::run);
+    }
+
+    /// Starts watching a folder, or counts one more reason to watch it. A folder that cannot be watched, for
+    /// example because it no longer exists, is ignored.
+    ///
+    /// @param directory the folder
+    public synchronized void watch(final Path directory) {
+        final var key = normalize(directory);
+        final var watch = this.watched.get(key);
+        if (watch != null) {
+            this.watched.put(key, new Watch(watch.key(), watch.count() + 1));
+            return;
+        }
+        try {
+            this.watched.put(key, new Watch(key.register(this.service, ENTRY_CREATE, ENTRY_DELETE, ENTRY_MODIFY), 1));
+        } catch (IOException | ClosedWatchServiceException _) {
+            // a folder that is gone or cannot be watched reports no changes
+        }
+    }
+
+    /// Counts one reason less to watch a folder; without any left, the folder is no longer watched.
+    ///
+    /// @param directory the folder
+    public synchronized void unwatch(final Path directory) {
+        final var key = normalize(directory);
+        final var watch = this.watched.get(key);
+        if (watch == null) {
+            return;
+        }
+        if (watch.count() > 1) {
+            this.watched.put(key, new Watch(watch.key(), watch.count() - 1));
+        } else {
+            watch.key().cancel();
+            this.watched.remove(key);
+        }
+    }
+
+    /// Tells whether a folder is watched.
+    ///
+    /// @param directory the folder
+    /// @return `true` if changes in the folder are reported
+    public synchronized boolean isWatched(final Path directory) {
+        return this.watched.containsKey(normalize(directory));
+    }
+
+    /// Stops watching and waits until the thread of the watcher has ended.
+    ///
+    /// @throws IOException if the watch service cannot be closed
+    @Override
+    public void close() throws IOException {
+        this.service.close();
+        try {
+            this.thread.join();
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    private void run() {
+        try {
+            while (true) {
+                final var changed = new LinkedHashSet<Path>();
+                collect(this.service.take(), changed);
+                // wait for the rest of a burst, such as a file written in several steps
+                for (var key = this.service.poll(QUIET_MILLIS, TimeUnit.MILLISECONDS); key != null;
+                        key = this.service.poll(QUIET_MILLIS, TimeUnit.MILLISECONDS)) {
+                    collect(key, changed);
+                }
+                this.listener.accept(Set.copyOf(changed));
+            }
+        } catch (InterruptedException | ClosedWatchServiceException _) {
+            // the watcher was closed
+        }
+    }
+
+    private void collect(final WatchKey key, final Set<Path> changed) {
+        key.pollEvents();
+        changed.add((Path) key.watchable());
+        if (!key.reset()) {
+            // the folder is gone
+            synchronized (this) {
+                this.watched.values().removeIf(watch -> watch.key() == key);
+            }
+        }
+    }
+
+    private static Path normalize(final Path directory) {
+        return directory.toAbsolutePath().normalize();
+    }
+
+    private record Watch(WatchKey key, int count) {
+    }
+}

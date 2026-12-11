@@ -1,13 +1,20 @@
 package name.ulbricht.albedo.ui;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
+import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.geometry.Rectangle2D;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
@@ -28,22 +35,27 @@ import javafx.stage.Stage;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.settings.Session;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.settings.WindowBounds;
 import name.ulbricht.albedo.core.task.TaskService;
+import name.ulbricht.albedo.core.workspace.DiskWatcher;
+import name.ulbricht.albedo.core.workspace.Workspace;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.status.StatusBar;
 import name.ulbricht.albedo.tabs.EditorTab;
 import name.ulbricht.albedo.tabs.EditorTabs;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
+import name.ulbricht.albedo.tree.WorkspaceTree;
 
 import jfx.incubator.scene.control.richtext.CodeArea;
 
 /// The main window: menu bar, the folder on the left, the editors in the middle and the status bar.
 ///
-/// For now the folder side shows a placeholder; the middle shows the most important shortcuts while no
-/// document is open.
+/// Without a folder the left side offers to open one; the middle shows the most important shortcuts while no
+/// document is open. The tree follows the selected document. The folder and the open files are restored on the
+/// next start.
 public final class MainWindow {
 
     private static final String THEME = "theme";
@@ -51,11 +63,15 @@ public final class MainWindow {
     private static final double DEFAULT_HEIGHT = 800;
     private static final double SIDE_WIDTH = 0.22;
     private static final double WELCOME_ICON = 96;
+    private static final Executor FX = Platform::runLater;
 
     private final SettingsStore settings;
     private final LanguageRegistry languages;
+    private final TaskService tasks;
+    private final FileDialogs dialogs;
     private final ThemeManager themes;
     private final EditorTabs tabs;
+    private final WorkspaceTree tree;
     private final BorderPane root = new BorderPane();
 
     /// Creates the content of the main window.
@@ -63,13 +79,22 @@ public final class MainWindow {
     /// @param settings the settings to read and write
     /// @param languages the languages Albedo knows
     /// @param tasks runs slow work in the background
-    public MainWindow(final SettingsStore settings, final LanguageRegistry languages, final TaskService tasks) {
+    /// @param watcher watches the folders of the tree and of the open files; pass its changes to
+    ///     [#changedOnDisk(Set)]
+    public MainWindow(final SettingsStore settings, final LanguageRegistry languages, final TaskService tasks,
+            final DiskWatcher watcher) {
         this.settings = settings;
         this.languages = languages;
+        this.tasks = tasks;
+        this.dialogs = new FileDialogs(settings.lastDirectories());
         this.themes = new ThemeManager(settings.get(THEME, Theme.SYSTEM));
         this.themes.themeProperty().subscribe((_, theme) -> settings.put(THEME, theme));
-        this.tabs = new EditorTabs(tasks, DocumentReader.system(), new FileDialogs(settings.lastDirectories()),
-                this.themes);
+        this.tabs = new EditorTabs(tasks, DocumentReader.system(), this.dialogs, this.themes, watcher);
+        this.tree = new WorkspaceTree(tasks, watcher, file -> this.tabs.open(List.of(file)));
+        // the tree shows the selected document, also after it was saved under another name; two tabs may have the
+        // same name, so a new selection counts on its own
+        this.tabs.selectedProperty().subscribe(_ -> revealSelected());
+        this.tabs.selectedProperty().flatMap(EditorTab::nameProperty).subscribe((_, _) -> revealSelected());
 
         this.root.getStyleClass().add("main-window");
         this.root.setTop(menuBar());
@@ -89,6 +114,21 @@ public final class MainWindow {
     /// @return the theme manager
     public ThemeManager themes() {
         return this.themes;
+    }
+
+    /// Returns the tree of the opened folder.
+    ///
+    /// @return the tree
+    public WorkspaceTree tree() {
+        return this.tree;
+    }
+
+    /// Passes changes on the disk to the tree and to the open documents; to be called on the JavaFX thread.
+    ///
+    /// @param directories the folders whose content changed
+    public void changedOnDisk(final Set<Path> directories) {
+        this.tree.changedOnDisk(directories);
+        this.tabs.changedOnDisk(directories);
     }
 
     /// Returns the open documents.
@@ -145,12 +185,53 @@ public final class MainWindow {
             }
         });
         stage.show();
+        restore();
+    }
+
+    /// Opens the folder and the files of the last session; what no longer exists is left out.
+    private void restore() {
+        final var session = this.settings.session();
+        session.folder().ifPresent(folder -> this.tasks.submit(() -> Files.isDirectory(folder))
+                .thenAcceptAsync(exists -> {
+                    if (exists && this.tree.workspaceProperty().get() == null) {
+                        openFolder(folder);
+                    }
+                }, FX));
+        this.tabs.restore(session.files(), session.selected());
+    }
+
+    /// Returns what is open, to restore it on the next start: the files of the documents as they are now, so a new
+    /// document that was saved while closing counts with its file.
+    private Session session(final List<EditorTab> open, final EditorTab selectedTab) {
+        final var files = open.stream().flatMap(tab -> tab.document().path().stream()).toList();
+        final var selected = Optional.ofNullable(selectedTab).flatMap(tab -> tab.document().path());
+        final var folder = Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root);
+        return new Session(folder, files, selected);
+    }
+
+    /// Asks for a folder and opens it in the tree.
+    private void openFolder() {
+        this.dialogs.openFolder(this.root.getScene().getWindow()).ifPresent(this::openFolder);
+    }
+
+    private void openFolder(final Path folder) {
+        this.tree.open(folder).thenRun(this::revealSelected);
+    }
+
+    private void revealSelected() {
+        Optional.ofNullable(this.tabs.selectedProperty().get())
+                .flatMap(tab -> tab.document().path())
+                .ifPresent(this.tree::reveal);
     }
 
     /// Closes the window once every document is closed; the user may keep a document with unsaved changes.
     private void exit() {
+        // the documents that are open before they are closed
+        final var open = this.tabs.tabs();
+        final var selected = this.tabs.selectedProperty().get();
         this.tabs.closeAll().thenAccept(closed -> {
             if (closed) {
+                this.settings.session(session(open, selected));
                 this.root.getScene().getWindow().hide();
             }
         });
@@ -165,6 +246,9 @@ public final class MainWindow {
         final var none = this.tabs.selectedProperty().isNull();
         final var newFile = item("menu.file.new", "Shortcut+N", this.tabs::newFile);
         final var open = item("menu.file.open", "Shortcut+O", this.tabs::open);
+        final var openFolder = item("menu.file.openFolder", "Shortcut+Shift+O", this::openFolder);
+        final var closeFolder = item("menu.file.closeFolder", null, this.tree::close);
+        closeFolder.disableProperty().bind(this.tree.workspaceProperty().isNull());
         final var save = item("menu.file.save", "Shortcut+S", this.tabs::saveSelected);
         save.disableProperty().bind(none);
         final var saveAs = item("menu.file.saveAs", "Shortcut+Shift+S", this.tabs::saveSelectedAs);
@@ -172,7 +256,8 @@ public final class MainWindow {
         final var close = item("menu.file.close", "Shortcut+W", this.tabs::closeSelected);
         close.disableProperty().bind(none);
         final var exit = item("menu.file.exit", null, this::exit);
-        final var file = new Menu(Messages.get("menu.file"), null, newFile, open, new SeparatorMenuItem(), save,
+        final var file = new Menu(Messages.get("menu.file"), null, newFile, open, openFolder, closeFolder,
+                new SeparatorMenuItem(), save,
                 saveAs, new SeparatorMenuItem(), close, new SeparatorMenuItem(), exit);
 
         final var edit = new Menu(Messages.get("menu.edit"), null,
@@ -227,9 +312,17 @@ public final class MainWindow {
     }
 
     private SplitPane workArea() {
-        final var placeholder = new Label(Messages.get("tree.empty"));
-        placeholder.getStyleClass().add("placeholder");
-        final var side = new StackPane(placeholder);
+        final var empty = new Label(Messages.get("tree.empty"));
+        empty.getStyleClass().add("placeholder");
+        final var openFolder = new Button(Messages.get("tree.openFolder"));
+        openFolder.setOnAction(_ -> openFolder());
+        final var placeholder = new VBox(empty, openFolder);
+        placeholder.getStyleClass().add("tree-placeholder");
+        final var noFolder = this.tree.workspaceProperty().isNull();
+        placeholder.visibleProperty().bind(noFolder);
+        final var view = this.tree.view();
+        view.visibleProperty().bind(noFolder.not());
+        final var side = new StackPane(placeholder, view);
         side.getStyleClass().add("side-panel");
 
         final var icon = new ImageView(AppIcons.image(128));
@@ -246,11 +339,12 @@ public final class MainWindow {
         shortcuts.getStyleClass().add("welcome-shortcuts");
         shortcuts.addRow(0, new Label(Messages.get("welcome.new")), shortcut("Shortcut+N"));
         shortcuts.addRow(1, new Label(Messages.get("welcome.open")), shortcut("Shortcut+O"));
+        shortcuts.addRow(2, new Label(Messages.get("welcome.openFolder")), shortcut("Shortcut+Shift+O"));
         welcome.getChildren().add(shortcuts);
         final var editors = this.tabs.pane();
-        final var empty = Bindings.isEmpty(editors.getTabs());
-        welcome.visibleProperty().bind(empty);
-        editors.visibleProperty().bind(empty.not());
+        final var noTabs = Bindings.isEmpty(editors.getTabs());
+        welcome.visibleProperty().bind(noTabs);
+        editors.visibleProperty().bind(noTabs.not());
         final var center = new StackPane(welcome, editors);
         center.getStyleClass().add("editor-area");
 

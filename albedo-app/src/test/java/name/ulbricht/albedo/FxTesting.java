@@ -10,6 +10,7 @@ import javafx.application.Platform;
 public final class FxTesting {
 
     private static final long TIMEOUT = 30;
+    private static final long POLL_MILLIS = 20;
 
     private FxTesting() {
     }
@@ -41,6 +42,21 @@ public final class FxTesting {
     /// @throws Exception what the future failed with, or a timeout
     public static <T> T await(final CompletableFuture<T> future) throws Exception {
         return future.get(TIMEOUT, TimeUnit.SECONDS);
+    }
+
+    /// Waits until a condition, checked on the JavaFX thread, holds, for example after work in the background.
+    ///
+    /// @param message what is awaited, for the failure
+    /// @param condition the condition
+    /// @throws Exception what the condition threw, or an [AssertionError] after the timeout
+    public static void eventually(final String message, final Callable<Boolean> condition) throws Exception {
+        final var end = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT);
+        while (!onFx(condition)) {
+            if (System.nanoTime() > end) {
+                throw new AssertionError("not reached: " + message);
+            }
+            Thread.sleep(POLL_MILLIS);
+        }
     }
 
     private static void start() {

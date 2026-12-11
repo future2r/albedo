@@ -4,8 +4,10 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -24,6 +26,7 @@ import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
 import name.ulbricht.albedo.core.testing.TestLanguage;
+import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
 import name.ulbricht.albedo.ui.MainWindow;
@@ -34,14 +37,15 @@ import org.junit.jupiter.api.Test;
 /// Writes PNGs of the user interface without opening a window, in English:
 /// `mvnw test -pl albedo-app -am -Dtest=ScreenshotTest -Dsurefire.failIfNoSpecifiedTests=false
 /// -Dscreenshot=<file>` writes the main window in the light theme;
-/// `-Dshots=<directory>` writes the main window, the main window with two documents and the about dialog in
-/// the light and the dark theme.
+/// `-Dshots=<directory>` writes the main window, the main window with two documents, the main window with an
+/// opened folder and the about dialog in the light and the dark theme.
 /// Without the properties the tests are skipped.
 final class ScreenshotTest {
 
     private static final double WIDTH = 1040;
     private static final double HEIGHT = 640;
     private static final TaskService TASKS = new TaskService();
+    private static final DiskWatcher WATCHER = watcher();
 
     @Test
     void readmeScreenshot() throws Exception {
@@ -60,6 +64,7 @@ final class ScreenshotTest {
             final var suffix = theme.name().toLowerCase(Locale.ROOT);
             render(() -> window(theme), WIDTH, HEIGHT, directory.resolve("window-" + suffix + ".png"));
             render(() -> editor(theme), WIDTH, HEIGHT, directory.resolve("editor-" + suffix + ".png"));
+            render(() -> folder(theme), WIDTH, HEIGHT, directory.resolve("folder-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
                     directory.resolve("about-" + suffix + ".png"));
         }
@@ -71,7 +76,7 @@ final class ScreenshotTest {
     }
 
     private static MainWindow mainWindow(final Theme theme) {
-        final var window = new MainWindow(new SettingsStore(InMemoryPreferences.root()), languages(), TASKS);
+        final var window = new MainWindow(new SettingsStore(InMemoryPreferences.root()), languages(), TASKS, WATCHER);
         window.themes().themeProperty().set(theme);
         return window;
     }
@@ -86,8 +91,53 @@ final class ScreenshotTest {
         return new Shot(window.root(), window.themes());
     }
 
+    /// The main window with a folder of sample files, one of them open; the folder lies below `target`, one for
+    /// each theme (the window of the other theme still watches its own), and is created anew on every run.
+    private static Shot folder(final Theme theme) {
+        final var folder = Path.of("target", "sample-" + theme.name().toLowerCase(Locale.ROOT), "notes")
+                .toAbsolutePath();
+        final Path file;
+        try {
+            delete(folder.getParent());
+            Files.createDirectories(folder);
+            Files.createDirectories(folder.resolve("docs"));
+            Files.createDirectories(folder.resolve("src").resolve("notes"));
+            Files.writeString(folder.resolve("docs").resolve("guide.txt"), "A guide\n");
+            file = Files.writeString(folder.resolve("src").resolve("notes").resolve("ideas.txt"),
+                    "Ideas\n\n- a tree of the opened folder\n- tabs that follow changes on the disk\n");
+            Files.writeString(folder.resolve("src").resolve("notes").resolve("todo.txt"), "");
+            Files.writeString(folder.resolve("README.txt"), "Albedo\n");
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        final var window = mainWindow(theme);
+        final var ready = window.tree().open(folder)
+                .thenCompose(_ -> window.tabs().open(List.of(file)))
+                .thenCompose(_ -> window.tree().reveal(file));
+        return new Shot(window.root(), window.themes(), ready);
+    }
+
     private static Shot about(final Theme theme) {
         return new Shot(UiTesting.about(languages()), new ThemeManager(theme));
+    }
+
+    private static void delete(final Path folder) throws IOException {
+        if (!Files.exists(folder)) {
+            return;
+        }
+        try (var paths = Files.walk(folder)) {
+            for (final var path : paths.sorted(Comparator.reverseOrder()).toList()) {
+                Files.delete(path);
+            }
+        }
+    }
+
+    private static DiskWatcher watcher() {
+        try {
+            return new DiskWatcher(_ -> { });
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static LanguageRegistry languages() {
@@ -109,11 +159,21 @@ final class ScreenshotTest {
                 final var root = shot.root();
                 final var scene = width > 0 ? new Scene(root, width, height) : new Scene(root);
                 shot.themes().install(scene);
-                root.applyCss();
-                root.layout();
-                write(scene, file);
-                done.complete(null);
-            } catch (final IOException | RuntimeException e) {
+                // the snapshot waits for work in the background, such as listing a folder
+                shot.ready().whenComplete((_, error) -> Platform.runLater(() -> {
+                    try {
+                        if (error != null) {
+                            throw new IllegalStateException(error);
+                        }
+                        root.applyCss();
+                        root.layout();
+                        write(scene, file);
+                        done.complete(null);
+                    } catch (final IOException | RuntimeException e) {
+                        done.completeExceptionally(e);
+                    }
+                }));
+            } catch (final RuntimeException e) {
                 done.completeExceptionally(e);
             }
         });
@@ -147,11 +207,16 @@ final class ScreenshotTest {
         }
     }
 
-    /// A node to render with the theme manager that styles its scene.
+    /// A node to render with the theme manager that styles its scene, once it is ready.
     ///
     /// @param root the root of the scene
     /// @param themes the theme manager
-    private record Shot(Parent root, ThemeManager themes) {
+    /// @param ready completes when the node shows everything
+    private record Shot(Parent root, ThemeManager themes, CompletableFuture<?> ready) {
+
+        Shot(final Parent root, final ThemeManager themes) {
+            this(root, themes, CompletableFuture.completedFuture(null));
+        }
     }
 
     /// Creates the node to render, on the JavaFX thread.

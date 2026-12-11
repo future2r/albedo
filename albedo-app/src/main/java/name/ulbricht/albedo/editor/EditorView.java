@@ -51,11 +51,12 @@ public final class EditorView {
         saved(this.version);
     }
 
-    /// Shows the text as it was saved, when saving changed it, and keeps the caret in its line. The text counts
-    /// as saved; the undo history starts anew.
+    /// Shows the text of the file again, when it differs from the text in the editor: after saving with
+    /// substitutes or after the file was changed on the disk. The caret stays in its line, the text counts as
+    /// saved and the undo history starts anew.
     ///
-    /// @param text the saved text with `\n` as line separator
-    public void showSaved(final String text) {
+    /// @param text the text of the file with `\n` as line separator
+    public void showFile(final String text) {
         final var caret = this.area.getCaretPosition();
         load(text);
         if (caret != null && caret.index() < this.area.getParagraphCount()) {

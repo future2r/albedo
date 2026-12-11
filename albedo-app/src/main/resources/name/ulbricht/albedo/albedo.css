@@ -52,6 +52,48 @@
     -fx-text-fill: -a-muted;
 }
 
+.tree-placeholder {
+    -fx-alignment: center;
+    -fx-spacing: 12;
+}
+
+/* The tree has the colour of the side panel; the selected row keeps the accent also without focus */
+.workspace-tree {
+    -fx-background-color: -a-panel;
+    -fx-background-insets: 0;
+    -fx-padding: 4 0;
+}
+
+.workspace-tree .tree-cell {
+    -fx-background-color: transparent;
+    -fx-text-fill: -a-text;
+    -fx-padding: 2 4;
+}
+
+.workspace-tree .tree-cell:hover {
+    -fx-background-color: -a-current-line;
+}
+
+.workspace-tree .tree-cell:selected {
+    -fx-background-color: -a-selection;
+}
+
+.workspace-tree .tree-cell .tree-disclosure-node .arrow {
+    -fx-background-color: -a-muted;
+}
+
+.changed-bar {
+    -fx-alignment: center-left;
+    -fx-spacing: 8;
+    -fx-padding: 6 8;
+    -fx-background-color: -a-line, -a-current-line;
+    -fx-background-insets: 0, 0 0 1 0;
+}
+
+.changed-bar .label {
+    -fx-text-fill: -a-text;
+}
+
 .editor-area {
     -fx-background-color: -a-editor;
 }

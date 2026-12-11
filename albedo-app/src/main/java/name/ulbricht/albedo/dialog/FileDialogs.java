@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 
+import javafx.stage.DirectoryChooser;
 import javafx.stage.FileChooser;
 import javafx.stage.Window;
 
@@ -11,7 +12,8 @@ import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.settings.LastDirectories;
 import name.ulbricht.albedo.core.settings.LastDirectories.Kind;
 
-/// The dialogs that choose files to open and to save; they start in the directory used last.
+/// The dialogs that choose files to open and to save and the folder to open; they start in the directory used
+/// last.
 public final class FileDialogs {
 
     private final LastDirectories directories;
@@ -36,6 +38,20 @@ public final class FileDialogs {
         final var paths = files.stream().map(file -> file.toPath()).toList();
         remember(paths.getFirst());
         return paths;
+    }
+
+    /// Asks for a folder to open. The next time the dialog starts in the folder that contains it.
+    ///
+    /// @param owner the window that owns the dialog
+    /// @return the chosen folder, empty if the user cancelled
+    public Optional<Path> openFolder(final Window owner) {
+        final var chooser = new DirectoryChooser();
+        chooser.setTitle(Messages.get("dialog.folder.title"));
+        this.directories.get(Kind.FOLDER).map(Path::toFile).ifPresent(chooser::setInitialDirectory);
+        final var folder = Optional.ofNullable(chooser.showDialog(owner)).map(chosen -> chosen.toPath());
+        folder.ifPresent(chosen -> this.directories.remember(Kind.FOLDER,
+                Optional.ofNullable(chosen.toAbsolutePath().getParent()).orElse(chosen)));
+        return folder;
     }
 
     /// Asks for the file to save a document in.

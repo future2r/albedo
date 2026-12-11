@@ -6,8 +6,14 @@ import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.ReadOnlyStringWrapper;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
 import javafx.scene.control.Tab;
 import javafx.scene.control.Tooltip;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.document.Document;
@@ -18,7 +24,8 @@ import name.ulbricht.albedo.editor.EditorView;
 /// One open document: its tab and its editor.
 ///
 /// The tab shows the name of the document and `●` while it has unsaved changes; the tooltip shows the file.
-/// The encoding and the line separator of the document are observable for the status bar.
+/// The encoding and the line separator of the document are observable for the status bar. When the file was
+/// changed on the disk while the document has unsaved changes, a bar above the editor asks what to keep.
 public final class EditorTab {
 
     private final Document document;
@@ -29,10 +36,13 @@ public final class EditorTab {
             new ReadOnlyObjectWrapper<>(this, "lineSeparator");
     private final ReadOnlyBooleanWrapper mixedSeparators = new ReadOnlyBooleanWrapper(this, "mixedSeparators");
     private final ReadOnlyStringWrapper displayName = new ReadOnlyStringWrapper(this, "displayName");
+    private final BorderPane content = new BorderPane();
+    private int writing;
 
     EditorTab(final Document document) {
         this.document = document;
-        this.tab.setContent(this.editor.area());
+        this.content.setCenter(this.editor.area());
+        this.tab.setContent(this.content);
         this.tab.setUserData(this);
         this.tab.setTooltip(new Tooltip());
         this.editor.modifiedProperty().subscribe(this::update);
@@ -91,6 +101,55 @@ public final class EditorTab {
     /// @return the property
     public ReadOnlyStringProperty nameProperty() {
         return this.displayName.getReadOnlyProperty();
+    }
+
+    /// Shows the bar that tells that the file was changed on the disk.
+    ///
+    /// @param reload reads the file again and discards the unsaved changes
+    /// @param keep keeps the unsaved changes; saving overwrites the file
+    void showChanged(final Runnable reload, final Runnable keep) {
+        final var text = new Label(Messages.format("changed.text", name()));
+        final var space = new Region();
+        HBox.setHgrow(space, Priority.ALWAYS);
+        final var reloadButton = new Button(Messages.get("changed.reload"));
+        reloadButton.setOnAction(_ -> {
+            hideChanged();
+            reload.run();
+        });
+        final var keepButton = new Button(Messages.get("changed.keep"));
+        keepButton.setOnAction(_ -> {
+            hideChanged();
+            keep.run();
+        });
+        final var bar = new HBox(text, space, reloadButton, keepButton);
+        bar.getStyleClass().add("changed-bar");
+        this.content.setTop(bar);
+    }
+
+    /// Hides the bar that tells that the file was changed on the disk.
+    void hideChanged() {
+        this.content.setTop(null);
+    }
+
+    /// Tells whether the bar that tells that the file was changed on the disk is shown.
+    ///
+    /// @return `true` while the bar is shown
+    boolean isChangedShown() {
+        return this.content.getTop() != null;
+    }
+
+    /// Counts a write of the file that starts or ends; changes on the disk during a write are its own.
+    ///
+    /// @param started `true` when a write starts, `false` when it ends
+    void writing(final boolean started) {
+        this.writing += started ? 1 : -1;
+    }
+
+    /// Tells whether the file is being written.
+    ///
+    /// @return `true` while a write runs
+    boolean isWriting() {
+        return this.writing > 0;
     }
 
     /// Shows the current state of the document; to be called after the document changed.

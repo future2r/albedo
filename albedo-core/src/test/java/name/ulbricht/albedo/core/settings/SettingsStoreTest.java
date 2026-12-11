@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
 import java.time.DayOfWeek;
+import java.util.List;
 import java.util.Optional;
 
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
@@ -23,6 +25,21 @@ final class SettingsStoreTest {
         assertEquals(DayOfWeek.FRIDAY, this.store.get("day", DayOfWeek.MONDAY));
         this.node.put("day", "NOT_A_DAY");
         assertEquals(DayOfWeek.MONDAY, this.store.get("day", DayOfWeek.MONDAY));
+    }
+
+    @Test
+    void theSessionIsKept() {
+        assertEquals(Session.EMPTY, this.store.session());
+        final var first = Path.of("project", "a.txt").toAbsolutePath();
+        final var second = Path.of("other", "b.txt").toAbsolutePath();
+        final var session = new Session(Optional.of(Path.of("project").toAbsolutePath()), List.of(first, second),
+                Optional.of(second));
+        this.store.session(session);
+        assertEquals(session, new SettingsStore(this.node).session());
+
+        final var fewer = new Session(Optional.empty(), List.of(second), Optional.empty());
+        this.store.session(fewer);
+        assertEquals(fewer, this.store.session(), "files of the last session are forgotten");
     }
 
     @Test

@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.core.document;
 
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.Collection;
 import java.util.Objects;
 import java.util.Optional;
@@ -21,6 +22,7 @@ public final class Document {
     private LineSeparator lineSeparator;
     private boolean mixedSeparators;
     private boolean replacedBytes;
+    private FileTime modifiedTime;
 
     private Document(final Path path, final int untitled, final Encoding encoding,
             final LineSeparator lineSeparator, final boolean mixedSeparators, final boolean replacedBytes) {
@@ -127,6 +129,21 @@ public final class Document {
     /// @return `true` if bytes were replaced when the file was read
     public boolean replacedBytes() {
         return this.replacedBytes;
+    }
+
+    /// Returns when the file was last modified as Albedo knows it, from reading or writing it; a later time on the
+    /// disk means that someone else changed the file.
+    ///
+    /// @return the time, or empty if it is not known
+    public Optional<FileTime> modifiedTime() {
+        return Optional.ofNullable(this.modifiedTime);
+    }
+
+    /// Records when the file was last modified, after it was read or written.
+    ///
+    /// @param time the time of the last modification
+    public void modifiedTime(final FileTime time) {
+        this.modifiedTime = time;
     }
 
     /// Records that the document was saved to a file, possibly a new one: its separators are no longer mixed, and

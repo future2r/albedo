@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.tabs;
 
 import static name.ulbricht.albedo.FxTesting.await;
+import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -10,7 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.nio.file.attribute.FileTime;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 import javafx.application.Platform;
@@ -21,6 +25,7 @@ import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
+import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
@@ -35,6 +40,7 @@ import jfx.incubator.scene.control.richtext.TextPos;
 final class EditorTabsTest {
 
     private final TaskService tasks = new TaskService();
+    private DiskWatcher watcher;
     private Locale locale;
     private EditorTabs tabs;
 
@@ -45,13 +51,16 @@ final class EditorTabsTest {
     void createTabs() throws Exception {
         this.locale = Locale.getDefault();
         Locale.setDefault(Locale.ROOT);
+        // the tests pass changes on the disk themselves
+        this.watcher = new DiskWatcher(_ -> { });
         this.tabs = onFx(() -> new EditorTabs(this.tasks, new DocumentReader(StandardCharsets.ISO_8859_1,
                 LineSeparator.LF), new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories()),
-                new ThemeManager(Theme.LIGHT)));
+                new ThemeManager(Theme.LIGHT), this.watcher));
     }
 
     @AfterEach
-    void stop() {
+    void stop() throws Exception {
+        this.watcher.close();
         this.tasks.close();
         Locale.setDefault(this.locale);
     }
@@ -127,7 +136,7 @@ final class EditorTabsTest {
             final var editor = this.tabs.newFile().editor();
             editor.load("a\u20AC\nb\u20ACc");
             editor.area().select(TextPos.ofLeading(1, 2));
-            editor.showSaved("a?\nb?c");
+            editor.showFile("a?\nb?c");
             return List.of(editor.text(), editor.area().getCaretPosition(), editor.isModified());
         });
         assertEquals(List.of("a?\nb?c", TextPos.ofLeading(1, 2), false), state);
@@ -148,6 +157,81 @@ final class EditorTabsTest {
         final var tab = open(Files.writeString(this.directory.resolve("a.txt"), "a"));
         assertTrue(onFx(() -> await(this.tabs.closeAll())));
         assertFalse(onFx(() -> this.tabs.tabs().contains(tab)));
+    }
+
+    @Test
+    void aFileChangedOnTheDiskIsReadAgain() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\ntwo\n");
+        final var tab = open(file);
+        eventually("the folder of an open file is watched", () -> this.watcher.isWatched(this.directory));
+        changeOnDisk(file, "one\ntwo\nthree\n");
+        assertEquals("one\ntwo\nthree\n", onFx(() -> tab.editor().text()), "read again");
+        assertFalse(onFx(() -> tab.editor().isModified()));
+    }
+
+    @Test
+    void unsavedChangesAreKeptUntilTheUserDecides() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
+        final var tab = open(file);
+        onFx(() -> {
+            tab.editor().area().appendText("mine");
+            return null;
+        });
+        changeOnDisk(file, "theirs\n");
+        assertTrue(onFx(tab::isChangedShown), "asked");
+        assertEquals("one\nmine", onFx(() -> tab.editor().text()));
+    }
+
+    @Test
+    void savingIsNoChangeOnTheDisk() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
+        final var tab = open(file);
+        onFx(() -> {
+            tab.editor().area().appendText("two");
+            return null;
+        });
+        assertTrue(save(tab));
+        await(onFx(() -> {
+            tab.editor().area().appendText("three");
+            return this.tabs.changedOnDisk(Set.of(this.directory.toAbsolutePath()));
+        }));
+        assertFalse(onFx(tab::isChangedShown));
+        assertEquals("one\ntwothree", onFx(() -> tab.editor().text()));
+    }
+
+    @Test
+    void aFileWhoseTabWasClosedWhileWaitingIsOpenedAgain() throws Exception {
+        final var waiting = Files.writeString(this.directory.resolve("waiting.txt"), "w");
+        final var other = Files.writeString(this.directory.resolve("other.txt"), "o");
+        open(waiting);
+        // the open tab of waiting.txt waits behind the reading of other.txt and is closed meanwhile
+        final var opened = onFx(() -> {
+            final var future = this.tabs.open(List.of(other, waiting));
+            await(this.tabs.close(this.tabs.selectedProperty().get()));
+            return future;
+        });
+        await(opened);
+        assertEquals(List.of("other.txt", "waiting.txt"),
+                onFx(() -> this.tabs.tabs().stream().map(EditorTab::name).toList()));
+    }
+
+    @Test
+    void theLastSessionIsRestoredInItsOrder() throws Exception {
+        final var first = Files.writeString(this.directory.resolve("first.txt"), "1");
+        final var second = Files.writeString(this.directory.resolve("second.txt"), "2");
+        final var missing = this.directory.resolve("missing.txt");
+        await(onFx(() -> this.tabs.restore(List.of(second, missing, first), Optional.of(second))));
+        assertEquals(List.of("second.txt", "first.txt"),
+                onFx(() -> this.tabs.tabs().stream().map(EditorTab::name).toList()));
+        assertEquals("second.txt", onFx(() -> this.tabs.selectedProperty().get().name()));
+    }
+
+    /// Writes a file as someone else would, a little later than Albedo saw it, and reports the change.
+    private void changeOnDisk(final Path file, final String text) throws Exception {
+        final var time = Files.getLastModifiedTime(file).toInstant();
+        Files.writeString(file, text);
+        Files.setLastModifiedTime(file, FileTime.from(time.plusSeconds(2)));
+        await(onFx(() -> this.tabs.changedOnDisk(Set.of(file.toAbsolutePath().getParent()))));
     }
 
     private EditorTab open(final Path file) throws Exception {

@@ -8,13 +8,17 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-Milestone 3 of 12: charsets and line separators. Albedo creates, opens, edits, saves and closes text files; each
-open file is a tab that marks unsaved changes and asks before they are lost. Files are read and written in the
-background. The charset of a file comes from its byte order mark (UTF-8, UTF-16 and UTF-32), otherwise it is UTF-8
-if the bytes are valid UTF-8, otherwise the charset of the system. The status bar shows the caret position, the line
-separator and the charset; their menus convert the line separators, switch the byte order mark, and reopen or
-save the file in any charset of the JDK. Characters a charset cannot hold are listed before saving. Folders and
-language support follow in the next milestones.
+Milestone 4 of 12: workspace tree. Albedo creates, opens, edits, saves and closes text files; each open file is a
+tab that marks unsaved changes and asks before they are lost. Files are read and written in the background. The
+charset of a file comes from its byte order mark (UTF-8, UTF-16 and UTF-32), otherwise it is UTF-8 if the bytes are
+valid UTF-8, otherwise the charset of the system. The status bar shows the caret position, the line separator and the
+charset; their menus convert the line separators, switch the byte order mark, and reopen or save the file in any
+charset of the JDK. Characters a charset cannot hold are listed before saving.
+
+An opened folder is shown as a tree on the left; its folders are listed when they are expanded, and a double click
+opens a file. The tree selects the file of the current tab and follows changes on the disk. A file that someone else
+changed is read again; if it has unsaved changes, a bar above the editor asks first. The folder, the open files and
+the window are restored on the next start. Language support follows in the next milestones.
 
 ## Design
 
