@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>name.ulbricht</groupId>
+        <artifactId>albedo</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>albedo-dist</artifactId>
+    <packaging>pom</packaging>
+
+    <name>Albedo Distribution</name>
+    <description>Albedo with all language modules: started with exec:exec, packaged with jlink and jpackage</description>
+
+    <properties>
+        <exec.skip>false</exec.skip>
+    </properties>
+
+    <!-- The application and every language module; only this module may depend on the language modules. -->
+    <dependencies>
+        <dependency>
+            <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-app</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-lang-properties</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-lang-json</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-lang-xml</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!--
+                mvnw -pl albedo-dist -am compile exec:exec starts the application on the module path;
+                the language modules are found as services of the core.
+            -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <configuration>
+                    <!-- a plain name: exec-maven-plugin looks it up in the JDK toolchain -->
+                    <executable>java</executable>
+                    <!-- one string, so that ${jvm.options} may hold several options or none -->
+                    <commandlineArgs>${jvm.options} --module-path %modulepath --module ${main.module}/${main.class}</commandlineArgs>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!--
+            mvnw -Ppackage package
+            Creates a runtime image with jlink (target/image) and from it a self-contained
+            application folder with jpackage (target/dist/<app.name>), and a ZIP of that folder.
+        -->
+        <profile>
+            <id>package</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-enforcer-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>require-platform</id>
+                                <goals>
+                                    <goal>enforce</goal>
+                                </goals>
+                                <configuration>
+                                    <rules>
+                                        <requireProperty>
+                                            <property>javafx.platform</property>
+                                            <message>No platform profile matches ${os.name} ${os.arch}; packaging is not supported here.</message>
+                                        </requireProperty>
+                                    </rules>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <!-- jlink and jpackage refuse to write into existing folders. -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-clean-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>remove-images</id>
+                                <phase>prepare-package</phase>
+                                <goals>
+                                    <goal>clean</goal>
+                                </goals>
+                                <configuration>
+                                    <excludeDefaultDirectories>true</excludeDefaultDirectories>
+                                    <filesets>
+                                        <fileset>
+                                            <directory>${project.build.directory}/image</directory>
+                                        </fileset>
+                                        <fileset>
+                                            <directory>${project.build.directory}/dist</directory>
+                                        </fileset>
+                                        <fileset>
+                                            <directory>${project.build.directory}/modules</directory>
+                                        </fileset>
+                                    </filesets>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <!--
+                        The modules for jlink: the platform jars of JavaFX (the plain JavaFX jars are
+                        empty) and the jars of the Albedo modules.
+                    -->
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-dependency-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>copy-javafx</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>copy-dependencies</goal>
+                                </goals>
+                                <configuration>
+                                    <includeScope>runtime</includeScope>
+                                    <includeGroupIds>org.openjfx</includeGroupIds>
+                                    <classifier>${javafx.platform}</classifier>
+                                    <outputDirectory>${project.build.directory}/modules</outputDirectory>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>copy-albedo</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>copy-dependencies</goal>
+                                </goals>
+                                <configuration>
+                                    <includeScope>runtime</includeScope>
+                                    <includeGroupIds>${project.groupId}</includeGroupIds>
+                                    <outputDirectory>${project.build.directory}/modules</outputDirectory>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>jlink</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>jlink</executable>
+                                    <!-- one string, so that an empty ${jlink.options} adds no argument -->
+                                    <arguments combine.self="override"/>
+                                    <commandlineArgs>--module-path "${project.build.directory}/modules" --add-modules ${jlink.modules} ${jlink.options} --strip-debug --no-header-files --no-man-pages --output "${project.build.directory}/image"</commandlineArgs>
+                                </configuration>
+                            </execution>
+                            <execution>
+                                <id>jpackage</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>exec</goal>
+                                </goals>
+                                <configuration>
+                                    <executable>jpackage</executable>
+                                    <!-- one string, so that empty ${app.icon.args} and ${app.content.args} add no argument -->
+                                    <arguments combine.self="override"/>
+                                    <commandlineArgs>--type app-image --name "${app.name}" --app-version ${app.version} --description "${project.parent.description}" ${app.icon.args} ${app.content.args} --runtime-image "${project.build.directory}/image" --module ${main.module}/${main.class} --dest "${project.build.directory}/dist"</commandlineArgs>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>zip</id>
+                                <phase>package</phase>
+                                <goals>
+                                    <goal>run</goal>
+                                </goals>
+                                <configuration>
+                                    <target>
+                                        <zip destfile="${project.build.directory}/albedo-${project.version}-${javafx.platform}.zip"
+                                             basedir="${project.build.directory}/dist"/>
+                                    </target>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>
