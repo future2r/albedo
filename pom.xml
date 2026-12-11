@@ -247,6 +247,12 @@
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>exec-maven-plugin</artifactId>
                     <version>${exec-maven-plugin.version}</version>
+                    <configuration>
+                        <!-- only albedo-dist runs something, so exec:exec with -am passes the other modules;
+                             the plugin checks for an executable before it looks at skip -->
+                        <skip>true</skip>
+                        <executable>java</executable>
+                    </configuration>
                 </plugin>
                 <plugin>
                     <groupId>org.codehaus.mojo</groupId>

@@ -76,6 +76,7 @@
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
                 <configuration>
+                    <skip>false</skip>
                     <!-- a plain name: exec-maven-plugin looks it up in the JDK toolchain -->
                     <executable>java</executable>
                     <!-- one string, so that ${jvm.options} may hold several options or none -->
