@@ -60,6 +60,15 @@ can be undone, and the selection stays on the lines. Shift+Alt+Right grows the s
 to the string or other token, to the content of the enclosing brackets, to the brackets with it and on outward, to
 whole lines and to all of the text; Shift+Alt+Left takes the steps back.
 
+Edit > Find in Files (Ctrl+Shift+F) searches every file of the opened folder, in the background on the side where the
+tree is; the switch on top of the side goes back to the folder. It takes the same switches as the find bar and globs
+of files to include and to exclude (`target` and `node_modules` unless the user says otherwise), skips hidden files and
+folders, files that are not text and files over 10 MB, and reads each file with the charset it would be opened with.
+An open document is searched as it is in its editor, unsaved changes included (marked with ●). The matches arrive
+grouped by file while the search runs, with their lines and the matches highlighted; Enter or a double click opens
+the file at a match, and F4 and Shift+F4 go to the next and the previous match from anywhere. A changed switch
+searches again; the switches and globs are kept in the settings.
+
 Typing an opening bracket or a quote inserts its partner after the caret, where code goes on: not in a string or a
 comment, and not right before a word. Typing the partner then steps over it, Backspace between it and its opening
 deletes both, and a bracket or quote typed on a selection encloses it. A language can complete more: XML completes
@@ -113,7 +122,7 @@ or follow the system, also when it changes. The user interface speaks English an
 A language may also check a text, lay it out, escape characters and bring commands. Its validator runs in the
 background when typing pauses; problems get a wavy line, red for errors and yellow for warnings, and the status bar
 counts them and lists them in its menu. The mouse resting on a wavy line shows its message, and F8 and Shift+F8 select
-the next and the previous problem, from the last one back to the first. The Code menu formats the document (Ctrl+Shift+F) with the options the user chose for its
+the next and the previous problem, from the last one back to the first. The Code menu formats the document (Shift+Alt+F) with the options the user chose for its
 language (Format Options…) and lists the commands of the language; both replace only the lines that change, as one
 edit that can be undone; a change of more than a million characters starts the undo history anew. When a charset
 cannot hold some characters, the language can write them as escapes instead of substitutes.

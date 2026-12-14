@@ -8,6 +8,7 @@ import java.util.function.Consumer;
 
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
+import javafx.beans.value.ObservableValue;
 import javafx.collections.ListChangeListener;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
@@ -19,6 +20,7 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
@@ -36,6 +38,7 @@ import javafx.stage.Window;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.dialog.ErrorDialog;
 import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.search.SearchView;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.status.StatusBarView;
 import name.ulbricht.albedo.theme.Theme;
@@ -63,6 +66,8 @@ final class MainController {
 
     private final MainViewModel model;
     private final StatusBarView status;
+    // the search in the files of the folder, on the side instead of the tree
+    private SearchView searchView;
     // how many lines the wheel turned with the shortcut key held, not yet enough for a step of the zoom
     private double zoomScroll;
     // when the zoom last took a step, in nanoseconds
@@ -115,6 +120,18 @@ final class MainController {
     @FXML
     private MenuItem plugins;
     @FXML
+    private MenuItem findInFiles;
+    @FXML
+    private MenuItem nextResult;
+    @FXML
+    private MenuItem previousResult;
+    @FXML
+    private Node sideSwitch;
+    @FXML
+    private ToggleButton showFolder;
+    @FXML
+    private ToggleButton showSearch;
+    @FXML
     private StackPane side;
     @FXML
     private Node treePlaceholder;
@@ -158,6 +175,11 @@ final class MainController {
         this.close.disableProperty().bind(noDocument);
         // every item of the Edit menu acts on the selected document
         this.edit.getItems().forEach(item -> item.disableProperty().bind(noDocument));
+        // but the search acts on the opened folder
+        final var search = this.model.search();
+        rebind(this.findInFiles, this.model.noFolderProperty());
+        rebind(this.nextResult, search.foundProperty().not());
+        rebind(this.previousResult, search.foundProperty().not());
         // the shortcut is the character "/", which needs Shift on many keyboards
         this.toggleComment.setAccelerator(new KeyCharacterCombination("/", KeyCombination.SHORTCUT_DOWN,
                 KeyCombination.SHIFT_ANY));
@@ -178,11 +200,7 @@ final class MainController {
         themeMenu();
         viewMenu();
 
-        final var tree = this.model.tree().view();
-        this.side.getChildren().add(tree);
-        final var noFolder = this.model.noFolderProperty();
-        this.treePlaceholder.visibleProperty().bind(noFolder);
-        tree.visibleProperty().bind(noFolder.map(none -> !none));
+        side();
 
         final var editors = this.model.tabs().pane();
         this.editorArea.getChildren().add(editors);
@@ -532,6 +550,64 @@ final class MainController {
     @FXML
     private void goToLine() {
         this.model.withSelected(this.model.tabs()::goToLine);
+    }
+
+    /// Puts the tree and the search on the left side: without a folder it offers to open one; with a folder the
+    /// switch on top shows the tree or the search.
+    private void side() {
+        final var tree = this.model.tree().view();
+        this.searchView = SearchView.load(this.model.search());
+        final var search = this.searchView.node();
+        this.side.getChildren().addAll(tree, search);
+        final var noFolder = this.model.noFolderProperty();
+        final var shown = this.model.search().shownProperty();
+        this.treePlaceholder.visibleProperty().bind(noFolder);
+        tree.visibleProperty().bind(Bindings.createBooleanBinding(() -> !noFolder.getValue() && !shown.get(),
+                noFolder, shown));
+        search.visibleProperty().bind(Bindings.createBooleanBinding(() -> !noFolder.getValue() && shown.get(),
+                noFolder, shown));
+        this.sideSwitch.visibleProperty().bind(noFolder.map(none -> !none));
+        this.sideSwitch.managedProperty().bind(this.sideSwitch.visibleProperty());
+        shown.subscribe(this::selectSide);
+    }
+
+    private void selectSide(final boolean search) {
+        this.showFolder.setSelected(!search);
+        this.showSearch.setSelected(search);
+    }
+
+    @FXML
+    private void showFolder() {
+        this.model.search().shownProperty().set(false);
+        // a click on the switch that is already on leaves it on
+        selectSide(false);
+    }
+
+    @FXML
+    private void showSearch() {
+        this.model.search().shownProperty().set(true);
+        selectSide(true);
+    }
+
+    @FXML
+    private void findInFiles() {
+        this.searchView.open();
+    }
+
+    @FXML
+    private void nextResult() {
+        this.model.search().next(true);
+    }
+
+    @FXML
+    private void previousResult() {
+        this.model.search().next(false);
+    }
+
+    /// Binds whether an item is disabled anew.
+    private static void rebind(final MenuItem item, final ObservableValue<Boolean> disabled) {
+        item.disableProperty().unbind();
+        item.disableProperty().bind(disabled);
     }
 
     @FXML

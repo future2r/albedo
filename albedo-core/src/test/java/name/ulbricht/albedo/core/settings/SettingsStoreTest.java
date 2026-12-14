@@ -140,6 +140,14 @@ final class SettingsStoreTest {
     }
 
     @Test
+    void searchSettingsAreKept() {
+        assertEquals(SearchSettings.DEFAULTS, this.store.searchSettings());
+        final var chosen = new SearchSettings(true, false, true, "*.json, docs/**", "", true);
+        this.store.searchSettings(chosen);
+        assertEquals(chosen, new SettingsStore(this.node).searchSettings());
+    }
+
+    @Test
     void windowBoundsAreKept() {
         assertTrue(this.store.windowBounds().isEmpty());
         final var bounds = new WindowBounds(10, -20, 800, 600, true);

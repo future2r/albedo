@@ -84,6 +84,7 @@ final class ScreenshotTest {
             render(() -> editor(theme), WIDTH, HEIGHT, directory.resolve("editor-" + suffix + ".png"));
             render(() -> whitespace(theme), WIDTH, HEIGHT, directory.resolve("whitespace-" + suffix + ".png"));
             render(() -> folder(theme), WIDTH, HEIGHT, directory.resolve("folder-" + suffix + ".png"));
+            render(() -> search(theme), WIDTH, HEIGHT, directory.resolve("search-" + suffix + ".png"));
             render(() -> compare(theme), WIDTH, HEIGHT, directory.resolve("compare-" + suffix + ".png"));
             render(() -> recent(theme), WIDTH, HEIGHT, directory.resolve("recent-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
@@ -154,6 +155,40 @@ final class ScreenshotTest {
         final var ready = window.tree().open(folder)
                 .thenCompose(_ -> window.tabs().open(List.of(file, highlighted)))
                 .thenCompose(_ -> window.tree().reveal(highlighted));
+        return new Shot(window.root(), window.themes(), ready);
+    }
+
+    /// The main window with the search in a folder of sample files, one of them open with an unsaved change; no match
+    /// is opened, as a snapshot cannot draw a selection in the editor. The folder lies below `target` like the folder
+    /// of [#folder(Theme)].
+    private static Shot search(final Theme theme) {
+        final var folder = Path.of("target", "search-" + theme.name().toLowerCase(Locale.ROOT), "notes")
+                .toAbsolutePath();
+        final Path open;
+        try {
+            delete(folder.getParent());
+            Files.createDirectories(folder.resolve("docs"));
+            Files.createDirectories(folder.resolve("src").resolve("notes"));
+            Files.writeString(folder.resolve("docs").resolve("guide.txt"),
+                    "A guide\n\nThe tree shows the opened folder.\nEvery tab follows its file on the disk.\n");
+            open = Files.writeString(folder.resolve("src").resolve("notes").resolve("ideas.txt"),
+                    "Ideas\n\n- a tree of the opened folder\n- tabs that follow changes on the disk\n");
+            Files.writeString(folder.resolve("README.txt"), "Albedo\n\nOpen a folder to see its tree.\n");
+            Files.write(folder.resolve("icon.bin"), new byte[] {'t', 'r', 'e', 'e', 0, 1});
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        final var window = mainWindow(theme);
+        final var search = window.search();
+        final var ready = window.tree().open(folder)
+                .thenCompose(_ -> window.tabs().open(List.of(open)))
+                .thenCompose(_ -> {
+                    window.tabs().selectedProperty().get().editor().area().appendText("- a search in the tree\n");
+                    search.shownProperty().set(true);
+                    search.textProperty().set("tree");
+                    search.search();
+                    return until(() -> !search.runningProperty().get() && search.foundProperty().get());
+                });
         return new Shot(window.root(), window.themes(), ready);
     }
 

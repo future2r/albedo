@@ -16,6 +16,7 @@ module name.ulbricht.albedo {
     // The FXML loader injects the fields of the controllers and calls their handlers
     opens name.ulbricht.albedo.compare to javafx.fxml;
     opens name.ulbricht.albedo.dialog to javafx.fxml;
+    opens name.ulbricht.albedo.search to javafx.fxml;
     opens name.ulbricht.albedo.status to javafx.fxml;
     opens name.ulbricht.albedo.tabs to javafx.fxml;
     opens name.ulbricht.albedo.ui to javafx.fxml;

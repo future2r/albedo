@@ -18,11 +18,14 @@ import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ObservableValue;
 
 import name.ulbricht.albedo.Messages;
+import name.ulbricht.albedo.core.edit.Search.Match;
+import name.ulbricht.albedo.core.editorconfig.EditorConfigLookup;
 import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.language.LanguageResolver;
 import name.ulbricht.albedo.core.language.PluginCalls;
+import name.ulbricht.albedo.core.search.FileSearch;
 import name.ulbricht.albedo.core.settings.Session;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.settings.ViewSettings;
@@ -32,6 +35,7 @@ import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.core.workspace.Workspace;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.search.SearchViewModel;
 import name.ulbricht.albedo.spi.FormatOption;
 import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.spi.Formatter;
@@ -67,6 +71,7 @@ final class MainViewModel {
     private final RecentViewModel recent;
     // how the editors show their text, switched in the View menu
     private final ObjectProperty<ViewSettings> view;
+    private final SearchViewModel search;
 
     /// Creates the view model.
     ///
@@ -82,8 +87,8 @@ final class MainViewModel {
         this.dialogs = new FileDialogs(settings.lastDirectories());
         this.themes = new ThemeManager(settings.get(THEME, Theme.SYSTEM));
         this.themes.themeProperty().subscribe((_, theme) -> settings.put(THEME, theme));
-        this.tabs = new EditorTabs(tasks, DocumentReader.system(), new LanguageResolver(languages), this.dialogs,
-                this.themes, watcher);
+        final var resolver = new LanguageResolver(languages);
+        this.tabs = new EditorTabs(tasks, DocumentReader.system(), resolver, this.dialogs, this.themes, watcher);
         this.tabs.editorSettings(settings.editorSettings());
         this.view = new SimpleObjectProperty<>(settings.viewSettings());
         this.tabs.viewSettings(this.view.get());
@@ -101,6 +106,18 @@ final class MainViewModel {
         // same name, so a new selection counts on its own
         this.tabs.selectedProperty().subscribe(_ -> revealSelected());
         this.tabs.selectedProperty().flatMap(EditorTab::pathProperty).subscribe((_, _) -> revealSelected());
+        this.search = new SearchViewModel(tasks,
+                new FileSearch(DocumentReader.system(), resolver::byFileName, new EditorConfigLookup()), settings,
+                new SearchContext());
+        // the matches belong to the folder they were found in
+        this.tree.workspaceProperty().subscribe((_, _) -> this.search.reset());
+    }
+
+    /// Returns the search in the files of the opened folder.
+    ///
+    /// @return the view model of the search
+    SearchViewModel search() {
+        return this.search;
     }
 
     /// Returns the theme manager.
@@ -474,5 +491,43 @@ final class MainViewModel {
         Optional.ofNullable(this.tabs.selectedProperty().get())
                 .flatMap(tab -> tab.document().path())
                 .ifPresentOrElse(this.tree::reveal, this.tree::unselect);
+    }
+
+    /// What the search needs of the window: the folder of the tree and the open documents.
+    private final class SearchContext implements SearchViewModel.Context {
+
+        @Override
+        public Optional<Path> folder() {
+            return Optional.ofNullable(MainViewModel.this.tree.workspaceProperty().get()).map(Workspace::root);
+        }
+
+        @Override
+        public Map<Path, FileSearch.OpenText> openTexts(final Path folder) {
+            return MainViewModel.this.tabs.openTexts(folder);
+        }
+
+        @Override
+        public Optional<String> selectedText() {
+            return Optional.ofNullable(MainViewModel.this.tabs.selectedProperty().get()).flatMap(tab -> {
+                final var area = tab.editor().area();
+                final var selection = area.getSelection();
+                if (selection == null || !area.hasNonEmptySelection()
+                        || selection.getMin().index() != selection.getMax().index()) {
+                    return Optional.empty();
+                }
+                final var line = area.getPlainText(selection.getMin().index());
+                return Optional.of(line.substring(selection.getMin().offset(), selection.getMax().offset()));
+            });
+        }
+
+        @Override
+        public CompletableFuture<Void> open(final Path file, final Match match) {
+            return MainViewModel.this.tabs.openAt(file, match.line(), match.start(), match.end());
+        }
+
+        @Override
+        public void focusEditor() {
+            withSelected(tab -> tab.editor().area().requestFocus());
+        }
     }
 }

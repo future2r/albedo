@@ -9,6 +9,7 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +50,7 @@ import name.ulbricht.albedo.core.io.UnmappableException;
 import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageResolver;
 import name.ulbricht.albedo.core.language.PluginCalls;
+import name.ulbricht.albedo.core.search.FileSearch;
 import name.ulbricht.albedo.core.settings.EditorSettings;
 import name.ulbricht.albedo.core.settings.ViewSettings;
 import name.ulbricht.albedo.core.task.TaskService;
@@ -531,6 +533,42 @@ public final class EditorTabs {
         final var caret = area.getCaretPosition();
         GoToLineDialog.ask(window(), this.themes, area.getParagraphCount(), caret == null ? 1 : caret.index() + 1)
                 .ifPresent(position -> tab.editor().moveTo(position.line() - 1, position.column() - 1));
+    }
+
+    /// Opens a file, or selects its tab, selects a part of one of its lines and gives the editor the focus. If the
+    /// line is shorter by now, the caret goes to its start.
+    ///
+    /// @param file the file
+    /// @param line the index of the line
+    /// @param start the column of the first character to select
+    /// @param end the column after the last character to select
+    /// @return completes when the part is selected, or the file could not be opened
+    public CompletableFuture<Void> openAt(final Path file, final int line, final int start, final int end) {
+        return open(List.of(file)).thenRunAsync(() -> find(file).ifPresent(tab -> {
+            final var editor = tab.editor();
+            final var area = editor.area();
+            if (line < area.getParagraphCount() && end <= area.getPlainText(line).length()) {
+                editor.select(line, start, end);
+            } else {
+                editor.moveTo(line, 0);
+            }
+            focus(area);
+        }), FX);
+    }
+
+    /// Returns the texts of the open documents with a file in a folder, for a search in that folder.
+    ///
+    /// @param folder the folder, absolute and normalized
+    /// @return the lines of each document and whether it has unsaved changes, by its file
+    public Map<Path, FileSearch.OpenText> openTexts(final Path folder) {
+        final var texts = new HashMap<Path, FileSearch.OpenText>();
+        for (final var tab : tabs()) {
+            tab.document().path().map(path -> path.toAbsolutePath().normalize())
+                    .filter(path -> path.startsWith(folder))
+                    .ifPresent(path -> texts.put(path,
+                            new FileSearch.OpenText(tab.editor().lines(), tab.editor().isModified())));
+        }
+        return Map.copyOf(texts);
     }
 
     /// Saves the selected document.

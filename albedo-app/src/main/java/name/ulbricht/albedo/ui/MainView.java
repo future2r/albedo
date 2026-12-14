@@ -18,6 +18,7 @@ import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.settings.WindowBounds;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
+import name.ulbricht.albedo.search.SearchViewModel;
 import name.ulbricht.albedo.status.StatusBarView;
 import name.ulbricht.albedo.tabs.EditorTab;
 import name.ulbricht.albedo.tabs.EditorTabs;
@@ -81,6 +82,13 @@ public final class MainView {
     /// @return the tabs of the documents
     public EditorTabs tabs() {
         return this.model.tabs();
+    }
+
+    /// Returns the search in the files of the opened folder.
+    ///
+    /// @return the view model of the search
+    public SearchViewModel search() {
+        return this.model.search();
     }
 
     /// Passes changes on the disk to the tree and to the open documents; to be called on the JavaFX thread.

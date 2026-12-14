@@ -12,8 +12,9 @@ import java.util.regex.PatternSyntaxException;
 /// `*` matches any characters but `/`, `**` any characters, `?` one character but `/`, `[abc]` and `[a-z]` one of
 /// the characters, `[!abc]` one character that is not among them, `{a,b}` one of the comma-separated globs and
 /// `{1..10}` an integer in the range; `\` takes the next character as it is. A glob without `/` matches a file name
-/// in any folder below; a glob with `/` matches the path from the folder of its file on.
-final class Glob {
+/// in any folder below; a glob with `/` matches the path from the folder of its file on. The search in files matches
+/// the same globs against paths relative to the opened folder.
+public final class Glob {
 
     private static final Pattern RANGE = Pattern.compile("([+-]?\\d+)\\.\\.([+-]?\\d+)");
 
@@ -30,7 +31,7 @@ final class Glob {
     ///
     /// @param glob the glob as written between the brackets of a section
     /// @return the glob; one that matches no path if the glob is not valid, such as `[z-a]`
-    static Glob of(final String glob) {
+    public static Glob of(final String glob) {
         final var regex = new StringBuilder();
         final var ranges = new ArrayList<BigInteger[]>();
         if (hasSeparator(glob)) {
@@ -50,7 +51,7 @@ final class Glob {
     ///
     /// @param path the path relative to the folder of the EditorConfig file, with `/` as separator
     /// @return `true` if it matches
-    boolean matches(final String path) {
+    public boolean matches(final String path) {
         final var matcher = this.pattern.matcher(path);
         if (!matcher.matches()) {
             return false;

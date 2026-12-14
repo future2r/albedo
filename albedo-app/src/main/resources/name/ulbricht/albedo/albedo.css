@@ -500,6 +500,115 @@
     -fx-text-fill: -a-mark-error;
 }
 
+/* The switch on top of the side shows the folder or the search; the one that is on has a line of the accent */
+.side-switch {
+    -fx-border-color: transparent transparent -a-line transparent;
+}
+
+.side-switch .toggle-button {
+    -fx-background-color: transparent;
+    -fx-background-radius: 0;
+    -fx-text-fill: -a-muted;
+    -fx-padding: 5 0 5 0;
+    -fx-font-size: 0.9em;
+}
+
+.side-switch .toggle-button:selected {
+    -fx-text-fill: -a-text;
+    -fx-border-color: transparent transparent -a-accent transparent;
+    -fx-border-width: 0 0 2 0;
+}
+
+.side-switch .toggle-button:hover {
+    -fx-text-fill: -a-text;
+}
+
+/* The search in files: its fields on top, the matches by file below */
+.search-view {
+    -fx-background-color: -a-panel;
+    -fx-padding: 6 0 0 0;
+    -fx-spacing: 4;
+}
+
+.search-fields {
+    -fx-padding: 0 8 0 8;
+    -fx-spacing: 4;
+}
+
+.search-row {
+    -fx-spacing: 3;
+}
+
+.search-label {
+    -fx-text-fill: -a-muted;
+    -fx-font-size: 0.9em;
+    -fx-padding: 2 0 0 0;
+}
+
+.search-summary {
+    -fx-spacing: 2;
+    -fx-padding: 4 0 0 0;
+}
+
+.search-summary-text {
+    -fx-text-fill: -a-muted;
+    -fx-font-size: 0.9em;
+}
+
+.search-results {
+    -fx-background-color: -a-panel;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.search-results .tree-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 1 6 1 0;
+}
+
+.search-results .tree-cell:selected {
+    -fx-background-color: -a-selection;
+}
+
+.search-file {
+    -fx-spacing: 6;
+    -fx-alignment: center-left;
+}
+
+.search-folder,
+.search-count {
+    -fx-text-fill: -a-muted;
+    -fx-font-size: 0.9em;
+}
+
+.search-line {
+    -fx-alignment: center-left;
+}
+
+.search-line-number {
+    -fx-text-fill: -a-muted;
+    -fx-min-width: 3em;
+    -fx-padding: 0 6 0 0;
+}
+
+.search-line .label {
+    -fx-padding: 0;
+    -fx-label-padding: 0;
+}
+
+.search-view .text-field {
+    -fx-prompt-text-fill: -a-muted;
+}
+
+.search-hit {
+    -fx-background-color: -a-search-match;
+    -fx-text-fill: -a-text;
+}
+
+.search-text {
+    -fx-text-fill: -a-text;
+}
+
 .format-options {
     -fx-hgap: 10;
     -fx-vgap: 10;

@@ -6,6 +6,7 @@
 <?import javafx.scene.control.MenuItem?>
 <?import javafx.scene.control.SeparatorMenuItem?>
 <?import javafx.scene.control.SplitPane?>
+<?import javafx.scene.control.ToggleButton?>
 <?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.GridPane?>
@@ -60,6 +61,13 @@
                 <MenuItem text="%menu.edit.findPrevious" accelerator="Shift+F3" onAction="#findPrevious"/>
                 <MenuItem text="%menu.edit.goToLine" accelerator="Shortcut+G" onAction="#goToLine"/>
                 <SeparatorMenuItem/>
+                <!-- they act on the opened folder, not on the selected document -->
+                <MenuItem fx:id="findInFiles" text="%menu.edit.findInFiles" accelerator="Shortcut+Shift+F"
+                          onAction="#findInFiles"/>
+                <MenuItem fx:id="nextResult" text="%menu.edit.nextResult" accelerator="F4" onAction="#nextResult"/>
+                <MenuItem fx:id="previousResult" text="%menu.edit.previousResult" accelerator="Shift+F4"
+                          onAction="#previousResult"/>
+                <SeparatorMenuItem/>
                 <!-- their keys work only while the editor has the focus, see MainController -->
                 <MenuItem fx:id="expandSelection" text="%menu.edit.expandSelection" accelerator="Shift+Alt+Right"
                           onAction="#expandSelection"/>
@@ -82,7 +90,7 @@
                 <MenuItem text="%menu.edit.previousProblem" accelerator="Shift+F8" onAction="#previousProblem"/>
             </Menu>
             <Menu fx:id="code" text="%menu.code" onShowing="#codeMenuShowing">
-                <MenuItem fx:id="format" text="%menu.code.format" accelerator="Shortcut+Shift+F" onAction="#format"/>
+                <MenuItem fx:id="format" text="%menu.code.format" accelerator="Shift+Alt+F" onAction="#format"/>
                 <MenuItem fx:id="formatOptions" text="%menu.code.formatOptions" onAction="#formatOptions"/>
             </Menu>
             <Menu text="%menu.view">
@@ -105,12 +113,25 @@
     </top>
     <center>
         <SplitPane dividerPositions="0.22">
-            <StackPane fx:id="side" styleClass="side-panel" SplitPane.resizableWithParent="false">
-                <VBox fx:id="treePlaceholder" styleClass="tree-placeholder">
-                    <Label text="%tree.empty" styleClass="placeholder"/>
-                    <Button text="%tree.openFolder" onAction="#openFolder"/>
-                </VBox>
-            </StackPane>
+            <!-- with a folder open, the switch on top shows the folder or the search -->
+            <BorderPane styleClass="side-panel" SplitPane.resizableWithParent="false">
+                <top>
+                    <HBox fx:id="sideSwitch" styleClass="side-switch">
+                        <ToggleButton fx:id="showFolder" text="%side.folder" maxWidth="Infinity" HBox.hgrow="ALWAYS"
+                                      focusTraversable="false" onAction="#showFolder"/>
+                        <ToggleButton fx:id="showSearch" text="%side.search" maxWidth="Infinity" HBox.hgrow="ALWAYS"
+                                      focusTraversable="false" onAction="#showSearch"/>
+                    </HBox>
+                </top>
+                <center>
+                    <StackPane fx:id="side">
+                        <VBox fx:id="treePlaceholder" styleClass="tree-placeholder">
+                            <Label text="%tree.empty" styleClass="placeholder"/>
+                            <Button text="%tree.openFolder" onAction="#openFolder"/>
+                        </VBox>
+                    </StackPane>
+                </center>
+            </BorderPane>
             <StackPane fx:id="editorArea" styleClass="editor-area">
                 <VBox fx:id="welcome" styleClass="welcome">
                     <ImageView fx:id="welcomeIcon" fitWidth="96" fitHeight="96" smooth="true"/>

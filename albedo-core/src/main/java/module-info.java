@@ -14,6 +14,7 @@ module name.ulbricht.albedo.core {
     exports name.ulbricht.albedo.core.highlight;
     exports name.ulbricht.albedo.core.io;
     exports name.ulbricht.albedo.core.language;
+    exports name.ulbricht.albedo.core.search;
     exports name.ulbricht.albedo.core.settings;
     exports name.ulbricht.albedo.core.task;
     exports name.ulbricht.albedo.core.text;

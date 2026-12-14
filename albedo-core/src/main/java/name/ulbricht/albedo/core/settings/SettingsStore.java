@@ -51,6 +51,13 @@ public final class SettingsStore {
     private static final String WRAP = "wrap";
     private static final String WHITESPACE = "whitespace";
     private static final String ZOOM = "zoom";
+    private static final String SEARCH = "search";
+    private static final String MATCH_CASE = "matchCase";
+    private static final String WHOLE_WORD = "wholeWord";
+    private static final String REGEX = "regex";
+    private static final String INCLUDE = "include";
+    private static final String EXCLUDE = "exclude";
+    private static final String SHOWN = "shown";
 
     private final Preferences node;
 
@@ -310,6 +317,31 @@ public final class SettingsStore {
         node.putBoolean(WRAP, settings.wrap());
         node.putBoolean(WHITESPACE, settings.whitespace());
         node.putInt(ZOOM, settings.zoom());
+    }
+
+    /// Reads how the search in files was set, in the child node `search`.
+    ///
+    /// @return the settings; a value that was never written has its value in [SearchSettings#DEFAULTS]
+    public SearchSettings searchSettings() {
+        final var defaults = SearchSettings.DEFAULTS;
+        final var node = this.node.node(SEARCH);
+        return new SearchSettings(node.getBoolean(MATCH_CASE, defaults.matchCase()),
+                node.getBoolean(WHOLE_WORD, defaults.wholeWord()), node.getBoolean(REGEX, defaults.regex()),
+                node.get(INCLUDE, defaults.include()), node.get(EXCLUDE, defaults.exclude()),
+                node.getBoolean(SHOWN, defaults.shown()));
+    }
+
+    /// Writes how the search in files is set.
+    ///
+    /// @param settings the settings
+    public void searchSettings(final SearchSettings settings) {
+        final var node = this.node.node(SEARCH);
+        node.putBoolean(MATCH_CASE, settings.matchCase());
+        node.putBoolean(WHOLE_WORD, settings.wholeWord());
+        node.putBoolean(REGEX, settings.regex());
+        node.put(INCLUDE, settings.include());
+        node.put(EXCLUDE, settings.exclude());
+        node.putBoolean(SHOWN, settings.shown());
     }
 
     private static Double decimal(final String value) {

@@ -1,0 +1,52 @@
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.control.ToggleButton?>
+<?import javafx.scene.control.Tooltip?>
+<?import javafx.scene.control.TreeView?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<!--
+    The search in the files of the opened folder, on the left side of the window: the text with the switches of the
+    find bar, the globs of the files to include and to exclude, what was found, and the matches by file. The
+    controller adds the cells of the matches.
+-->
+<VBox xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+      fx:controller="name.ulbricht.albedo.search.SearchController"
+      fx:id="root" styleClass="search-view" onKeyPressed="#keyPressed">
+    <!-- the fields keep a distance from the edges; the matches go from one edge to the other -->
+    <VBox styleClass="search-fields">
+        <HBox styleClass="search-row" alignment="CENTER_LEFT">
+            <TextField fx:id="text" promptText="%search.prompt" styleClass="find-field" HBox.hgrow="ALWAYS"
+                       onAction="#search"/>
+            <ToggleButton fx:id="matchCase" text="Aa" minWidth="-Infinity" focusTraversable="false">
+                <tooltip><Tooltip text="%find.matchCase"/></tooltip>
+            </ToggleButton>
+            <ToggleButton fx:id="wholeWord" text="W" minWidth="-Infinity" focusTraversable="false">
+                <tooltip><Tooltip text="%find.wholeWord"/></tooltip>
+            </ToggleButton>
+            <ToggleButton fx:id="regex" text=".*" minWidth="-Infinity" focusTraversable="false">
+                <tooltip><Tooltip text="%find.regex"/></tooltip>
+            </ToggleButton>
+        </HBox>
+        <Label text="%search.include" styleClass="search-label"/>
+        <TextField fx:id="include" promptText="%search.includePrompt" onAction="#search"/>
+        <Label text="%search.exclude" styleClass="search-label"/>
+        <TextField fx:id="exclude" onAction="#search"/>
+        <HBox styleClass="search-summary" alignment="CENTER_LEFT">
+            <Label fx:id="summary" styleClass="search-summary-text" maxWidth="Infinity" HBox.hgrow="ALWAYS"/>
+            <Button fx:id="cancel" text="■" onAction="#cancel" focusTraversable="false">
+                <tooltip><Tooltip text="%search.cancel"/></tooltip>
+            </Button>
+            <Button text="⊟" onAction="#collapse" focusTraversable="false">
+                <tooltip><Tooltip text="%search.collapse"/></tooltip>
+            </Button>
+            <Button text="⟳" onAction="#search" focusTraversable="false">
+                <tooltip><Tooltip text="%search.again"/></tooltip>
+            </Button>
+        </HBox>
+    </VBox>
+    <TreeView fx:id="results" showRoot="false" styleClass="search-results" VBox.vgrow="ALWAYS"
+              onKeyPressed="#resultsKeyPressed"/>
+</VBox>
