@@ -29,6 +29,7 @@ import name.ulbricht.albedo.quickopen.QuickOpenViewModel.LineRow;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel.Message;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel.Row;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel.Section;
+import name.ulbricht.albedo.quickopen.QuickOpenViewModel.SymbolRow;
 
 /// The controller of `QuickOpenView.fxml`: binds the field and the list to the [QuickOpenViewModel], moves through
 /// the list with the keys of the field and closes Quick Open when the focus or a click goes elsewhere.
@@ -178,6 +179,7 @@ final class QuickOpenController {
             setGraphic(switch (row) {
                 case FileRow file -> file(file);
                 case LineRow(_, final var text) -> label(text, "quick-open-line");
+                case SymbolRow symbol -> symbol(symbol);
                 case Section(final var title) -> {
                     getStyleClass().add("quick-open-section-cell");
                     yield label(title, "quick-open-section");
@@ -187,6 +189,21 @@ final class QuickOpenController {
                     yield message(text, detail);
                 }
             });
+        }
+
+        private HBox symbol(final SymbolRow symbol) {
+            final var name = hits(symbol.name(), symbol.nameHits(), "quick-open-name");
+            final var lines = new VBox(name, hits(symbol.path(), List.of(), "quick-open-folder"));
+            lines.getStyleClass().add("quick-open-file-lines");
+            lines.setMinWidth(0);
+            HBox.setHgrow(lines, Priority.ALWAYS);
+            final var box = new HBox(lines);
+            box.getStyleClass().add("quick-open-file");
+            if (!symbol.detail().isEmpty()) {
+                box.getChildren().add(tag(symbol.detail(), "quick-open-tag"));
+            }
+            box.getChildren().add(tag(Messages.format("quickOpen.line", symbol.position().line()), "quick-open-goto"));
+            return box;
         }
 
         private HBox file(final FileRow file) {

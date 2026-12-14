@@ -14,6 +14,7 @@ import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Match;
+import name.ulbricht.albedo.spi.Outliner;
 import name.ulbricht.albedo.spi.Validator;
 
 /// Properties files, as `java.util.Properties` and `java.util.ResourceBundle` read them.
@@ -77,6 +78,12 @@ public final class PropertiesLanguage implements Language {
     @Override
     public Optional<Validator> validator() {
         return Optional.of(new PropertiesValidator());
+    }
+
+    /// The keys, as [PropertiesOutliner] finds them.
+    @Override
+    public Optional<Outliner> outliner() {
+        return Optional.of(new PropertiesOutliner());
     }
 
     @Override

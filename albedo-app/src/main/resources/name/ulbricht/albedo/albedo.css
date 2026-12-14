@@ -897,6 +897,11 @@
 .activity-search {
     -fx-shape: "M8 2A6 6 0 1 1 8 14A6 6 0 1 1 8 2ZM8 3.8A4.2 4.2 0 1 0 8 12.2A4.2 4.2 0 1 0 8 3.8ZM11.6 13L13 11.6L18.4 17L17 18.4Z";
 }
+
+/* lines indented below each other, like the parts of a structure */
+.activity-structure {
+    -fx-shape: "M2 3H5.5V6.5H2ZM7.5 4H18V5.6H7.5ZM5 9H8.5V12.5H5ZM10.5 10H18V11.6H10.5ZM5 15H8.5V18.5H5ZM10.5 16H18V17.6H10.5Z";
+}
 /* The search in files: its fields on top, the matches by file below */
 .search-view {
     -fx-background-color: -a-panel;
@@ -1197,4 +1202,101 @@
 
 .unmappable-list {
     -fx-spacing: 4;
+}
+
+/* The structure of the selected document: a filter on top, the parts as a tree below */
+.outline-view {
+    -fx-background-color: -a-panel;
+    -fx-padding: 6 0 0 0;
+    -fx-spacing: 4;
+}
+
+.outline-fields {
+    -fx-padding: 0 8 0 8;
+}
+
+.outline-view .text-field {
+    -fx-prompt-text-fill: -a-muted;
+}
+
+.outline-tree {
+    -fx-background-color: -a-panel;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.outline-tree .tree-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 1 6 1 0;
+}
+
+.outline-tree .tree-cell:selected {
+    -fx-background-color: -a-selection;
+}
+
+.outline-tree .tree-cell .label {
+    -fx-text-fill: -a-text;
+}
+
+.outline-tree .tree-cell .outline-detail {
+    -fx-text-fill: -a-muted;
+}
+
+.outline-node {
+    -fx-spacing: 6;
+    -fx-alignment: center-left;
+}
+
+.outline-node .label {
+    -fx-padding: 0;
+    -fx-label-padding: 0;
+}
+
+.outline-detail {
+    -fx-text-fill: -a-muted;
+}
+
+.outline-placeholder {
+    -fx-padding: 16 8 0 8;
+    -fx-text-alignment: center;
+}
+
+.outline-incomplete {
+    -fx-text-fill: -a-mark-warning;
+    -fx-font-size: 0.9em;
+    -fx-padding: 4 8 4 8;
+}
+
+/* the icon of a part says its kind by its shape and its colour, in the colours of the tokens */
+.outline-icon {
+    -fx-min-width: 10;
+    -fx-min-height: 10;
+    -fx-max-width: 10;
+    -fx-max-height: 10;
+    -fx-background-color: -a-muted;
+}
+
+.outline-object {
+    -fx-shape: "M0 1Q0 0 1 0H9Q10 0 10 1V9Q10 10 9 10H1Q0 10 0 9Z";
+    -fx-background-color: -a-token-keyword;
+}
+
+.outline-array {
+    -fx-shape: "M0 0H4V2H2V8H4V10H0ZM6 0H10V10H6V8H8V2H6Z";
+    -fx-background-color: -a-token-number;
+}
+
+.outline-property,
+.outline-entry {
+    -fx-shape: "M5 0A5 5 0 1 1 5 10A5 5 0 1 1 5 0Z";
+    -fx-background-color: -a-token-name;
+}
+
+.outline-element {
+    -fx-shape: "M5 0L10 5L5 10L0 5Z";
+    -fx-background-color: -a-token-attribute;
+}
+
+.outline-other {
+    -fx-shape: "M5 2A3 3 0 1 1 5 8A3 3 0 1 1 5 2Z";
 }

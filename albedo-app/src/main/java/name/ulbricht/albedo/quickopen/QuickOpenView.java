@@ -51,6 +51,11 @@ public final class QuickOpenView {
         this.controller.focusLater(1);
     }
 
+    /// Shows Quick Open with `@`, to go to a part of the structure of the selected document.
+    public void openSymbols() {
+        open(QuickOpenViewModel.SYMBOL);
+    }
+
     /// Shows Quick Open, or hides it if it is shown.
     public void toggle() {
         if (this.model.shownProperty().get()) {

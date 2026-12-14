@@ -99,7 +99,11 @@ final class JsonPath {
         }
     }
 
-    private static String segment(final String name) {
+    /// Returns how a name of a member continues a path: after a dot or in brackets and quotes.
+    ///
+    /// @param name the name
+    /// @return the part of the path, such as `.name` or `['two words']`
+    static String segment(final String name) {
         if (IDENTIFIER.matcher(name).matches()) {
             return "." + name;
         }

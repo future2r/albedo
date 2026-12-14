@@ -12,6 +12,7 @@ import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Match;
+import name.ulbricht.albedo.spi.Outliner;
 import name.ulbricht.albedo.spi.Validator;
 
 /// JSON files as RFC 8259 defines them: no comments, no comma before a closing bracket. They are UTF-8, which is
@@ -58,6 +59,12 @@ public final class JsonLanguage implements Language {
     @Override
     public Optional<Validator> validator() {
         return Optional.of(new JsonValidator(false));
+    }
+
+    /// The members and elements, as [JsonOutliner] finds them.
+    @Override
+    public Optional<Outliner> outliner() {
+        return Optional.of(new JsonOutliner());
     }
 
     @Override

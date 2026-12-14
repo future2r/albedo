@@ -483,6 +483,29 @@ final class EditorTabsTest {
     }
 
     @Test
+    void theStructureIsFoundWhenAFileIsOpenedAndWhenTypingPauses() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("outlined.alpha"), "[one]\na=1\n"));
+        eventually("found after opening", () -> tab.outlineProperty().get().nodes().size() == 2);
+        assertEquals("one › a", onFx(() -> tab.outlineProperty().get().nodes().get(1).path()));
+        onFx(() -> tab.editor().area().insertText(TextPos.ofLeading(2, 0), "b=2", StyleAttributeMap.EMPTY));
+        eventually("found again after typing", () -> tab.outlineProperty().get().nodes().size() == 3);
+        onFx(() -> tab.editor().area().insertText(TextPos.ofLeading(2, 0), "[!]\n", StyleAttributeMap.EMPTY));
+        eventually("a failing outliner leaves the structure empty",
+                () -> tab.outlineProperty().get().nodes().isEmpty() && !tab.outlineProperty().get().complete());
+        assertTrue(onFx(() -> tab.outlineProperty().get().available()));
+        onFx(() -> {
+            this.tabs.chooseLanguage(tab, Optional.empty());
+            return null;
+        });
+        assertFalse(onFx(() -> tab.outlineProperty().get().available()), "plain text has no outliner");
+        assertTrue(onFx(() -> {
+            this.tabs.chooseLanguage(tab, Optional.of(ALPHA));
+            return tab.outlineProperty().get().pending();
+        }), "while the structure is found it is on its way, not missing");
+        eventually("found again", () -> !tab.outlineProperty().get().pending());
+    }
+
+    @Test
     void problemsAreMarkedWhenAFileIsOpenedAndWhenTypingPauses() throws Exception {
         final var tab = open(Files.writeString(this.directory.resolve("marked.alpha"), "a bad word\nodd"));
         eventually("marked after opening", () -> tab.editor().marksProperty().get().size() == 2);

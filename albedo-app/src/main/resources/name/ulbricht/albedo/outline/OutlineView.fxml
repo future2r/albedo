@@ -1,0 +1,24 @@
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.control.TreeView?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<!--
+    The structure of the selected document, on the left side of the window: a filter, the parts as a tree, or a
+    notice when there is nothing to show, and a note when parts are missing. The controller adds the parts.
+-->
+<VBox xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+      fx:controller="name.ulbricht.albedo.outline.OutlineController"
+      fx:id="root" styleClass="outline-view">
+    <VBox styleClass="outline-fields">
+        <TextField fx:id="filter" promptText="%outline.filter" onKeyPressed="#filterKeyPressed"/>
+    </VBox>
+    <StackPane VBox.vgrow="ALWAYS">
+        <TreeView fx:id="tree" showRoot="false" styleClass="outline-tree" onKeyPressed="#treeKeyPressed"/>
+        <Label fx:id="placeholder" styleClass="placeholder,outline-placeholder" wrapText="true"
+               StackPane.alignment="TOP_CENTER"/>
+    </StackPane>
+    <Label fx:id="incomplete" text="%outline.incomplete" styleClass="outline-incomplete" maxWidth="Infinity"
+           wrapText="true"/>
+</VBox>

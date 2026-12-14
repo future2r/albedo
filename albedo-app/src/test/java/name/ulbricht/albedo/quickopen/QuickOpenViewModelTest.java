@@ -15,6 +15,7 @@ import java.util.stream.IntStream;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.edit.LinePosition;
+import name.ulbricht.albedo.core.outline.OutlineIndex;
 import name.ulbricht.albedo.core.search.FileIndex;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel.FileRow;
@@ -23,6 +24,11 @@ import name.ulbricht.albedo.quickopen.QuickOpenViewModel.Message;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel.OpenDocument;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel.Row;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel.Section;
+import name.ulbricht.albedo.quickopen.QuickOpenViewModel.SymbolRow;
+import name.ulbricht.albedo.spi.Outline;
+import name.ulbricht.albedo.spi.Outliner;
+import name.ulbricht.albedo.spi.Symbol;
+import name.ulbricht.albedo.spi.SymbolKind;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -132,6 +138,45 @@ final class QuickOpenViewModelTest {
                 rows.getFirst());
         assertEquals(List.of(new Message(Messages.format("quickOpen.lineInvalid", 40), "")), rows.getLast());
         assertEquals(List.of("line " + new LinePosition(12, 5)), this.context.calls);
+    }
+
+    @Test
+    void anAtFindsAPartOfTheStructureOfTheSelectedDocument() throws Exception {
+        this.context.lines = OptionalInt.of(3);
+        final var server = Symbol.leaf("server", "", SymbolKind.PROPERTY, 9, 15, 9);
+        final var port = Symbol.leaf("port", "80", SymbolKind.PROPERTY, 18, 22, 18);
+        final var outline = new Outline(List.of(new Symbol("config", "", SymbolKind.OBJECT, 0, 22, 0,
+                List.of(server, port))), true);
+        final Outliner paths = _ -> outline;
+        this.context.outline = OutlineIndex.of(outline, paths, List.of("config", "  server", "  port"));
+        final var rows = onFx(() -> {
+            this.model.open("@");
+            final var all = describe(this.model.rows());
+            this.model.queryProperty().set("@prt");
+            final var found = describe(this.model.rows());
+            final var status = this.model.statusProperty().get();
+            this.model.accept();
+            return List.of(all, found, List.of(status));
+        });
+        assertEquals(List.of("@config 1", "@config › server 2", "@config › port 3"), rows.get(0));
+        assertEquals(List.of("@config › port 3"), rows.get(1));
+        assertEquals(Messages.format("quickOpen.symbols", 1, 3), rows.get(2).getFirst());
+        assertEquals(List.of("line " + new LinePosition(3, 3)), this.context.calls);
+    }
+
+    @Test
+    void anAtSaysWhenTheLanguageFindsNoStructure() throws Exception {
+        this.context.lines = OptionalInt.of(3);
+        final var rows = onFx(() -> {
+            this.model.open("@x");
+            return List.copyOf(this.model.rows());
+        });
+        assertEquals(List.of(new Message(Messages.get("quickOpen.noStructure"), "")), rows);
+        this.context.outline = OutlineIndex.PENDING;
+        assertEquals(List.of(new Message(Messages.get("quickOpen.structurePending"), "")), onFx(() -> {
+            this.model.queryProperty().set("@xy");
+            return List.copyOf(this.model.rows());
+        }), "shown again when it is found");
     }
 
     @Test
@@ -269,6 +314,7 @@ final class QuickOpenViewModelTest {
             case FileRow file -> file.name() + " " + file.folder() + (file.open() ? " open" : "");
             case Section(final var title) -> "[" + title + "]";
             case LineRow line -> line.text();
+            case SymbolRow symbol -> "@" + symbol.path() + " " + symbol.position().line();
             case Message message -> message.text();
         }).toList();
     }
@@ -284,6 +330,7 @@ final class QuickOpenViewModelTest {
         private final List<String> events = new ArrayList<>();
         private FileIndex.Snapshot index = FileIndex.Snapshot.EMPTY;
         private OptionalInt lines = OptionalInt.empty();
+        private OutlineIndex outline = OutlineIndex.EMPTY;
 
         void indexed(final String... files) {
             this.index = new FileIndex.Snapshot(Optional.of(ROOT), List.of(files).stream()
@@ -320,6 +367,11 @@ final class QuickOpenViewModelTest {
         @Override
         public String excluded() {
             return "target, node_modules";
+        }
+
+        @Override
+        public OutlineIndex outline() {
+            return this.outline;
         }
 
         @Override

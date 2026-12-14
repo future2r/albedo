@@ -24,6 +24,7 @@ import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Match;
+import name.ulbricht.albedo.spi.Outliner;
 import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.spi.ValidationContext;
 import name.ulbricht.albedo.spi.Validator;
@@ -35,7 +36,8 @@ import name.ulbricht.albedo.spi.Validator;
 /// [TestHighlighter]. Its validator marks the word `bad` as an error and `odd` as a warning, and the word
 /// `lonely` as a warning unless another file of its extension in the same folder has it too; its formatter removes
 /// white space at the end of lines, writes upper case if [#UPPER] is set, and fails at `!!`; its escaper writes
-/// `\x{HEX}`, and its only command reverses the order of the lines.
+/// `\x{HEX}`, and its only command reverses the order of the lines. Its structure comes from [TestOutliner]:
+/// sections `[name]` with entries `key=value`.
 ///
 /// @param id the identifier
 /// @param displayName the display name
@@ -198,5 +200,10 @@ public record TestLanguage(String id, String displayName, Set<String> extensions
     @Override
     public Optional<Highlighter> highlighter() {
         return Optional.of(new TestHighlighter());
+    }
+
+    @Override
+    public Optional<Outliner> outliner() {
+        return Optional.of(new TestOutliner());
     }
 }

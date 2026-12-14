@@ -34,6 +34,7 @@ import name.ulbricht.albedo.spi.Formatter;
 import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
+import name.ulbricht.albedo.spi.Outliner;
 import name.ulbricht.albedo.spi.Validator;
 
 /// The view model of the dialog "Plugins": every plugin as a row that can be searched and filtered, the details of the
@@ -243,6 +244,7 @@ final class PluginsViewModel {
         final Optional<Highlighter> highlighter = call(language, "highlighter", language::highlighter,
                 Optional.empty());
         final Optional<Validator> validator = call(language, "validator", language::validator, Optional.empty());
+        final Optional<Outliner> outliner = call(language, "outliner", language::outliner, Optional.empty());
         final Optional<Formatter> formatter = call(language, "formatter", language::formatter, Optional.empty());
         final Optional<CharacterEscaper> escaper = call(language, "escaper", language::escaper, Optional.empty());
         final List<LanguageCommand> commands = call(language, "commands", language::commands, List.of());
@@ -252,6 +254,7 @@ final class PluginsViewModel {
         final var capabilities = List.of(
                 new Capability(Messages.get("plugins.capability.highlighter"), highlighter.isPresent()),
                 new Capability(Messages.get("plugins.capability.validator"), validator.isPresent()),
+                new Capability(Messages.get("plugins.capability.outliner"), outliner.isPresent()),
                 new Capability(options == 0 ? Messages.get("plugins.capability.formatter")
                         : Messages.format("plugins.capability.formatterOptions", options), formatter.isPresent()),
                 new Capability(Messages.get("plugins.capability.escaper"), escaper.isPresent()),

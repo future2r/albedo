@@ -12,6 +12,7 @@ import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Match;
+import name.ulbricht.albedo.spi.Outliner;
 import name.ulbricht.albedo.spi.Validator;
 
 /// JSON files with comments (`//` to the end of the line and `/* */`), as many configuration files use them; a
@@ -61,6 +62,12 @@ public final class JsoncLanguage implements Language {
     @Override
     public Optional<Validator> validator() {
         return Optional.of(new JsonValidator(true));
+    }
+
+    /// The members and elements, as [JsonOutliner] finds them.
+    @Override
+    public Optional<Outliner> outliner() {
+        return Optional.of(new JsonOutliner());
     }
 
     @Override

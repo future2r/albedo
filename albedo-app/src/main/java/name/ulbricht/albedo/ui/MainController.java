@@ -40,6 +40,7 @@ import javafx.stage.Window;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.dialog.ErrorDialog;
 import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.outline.OutlineView;
 import name.ulbricht.albedo.quickopen.QuickOpenView;
 import name.ulbricht.albedo.search.SearchView;
 import name.ulbricht.albedo.spi.Language;
@@ -72,6 +73,8 @@ final class MainController {
     private final BiConsumer<Window, PluginsDialog.Request> pluginsDialog;
     // the search in the files of the folder, on the side instead of the tree
     private SearchView searchView;
+    // the structure of the selected document, on the side instead of the tree
+    private OutlineView outlineView;
     // finds a file of the folder or a line of the selected document, over the editors
     private QuickOpenView quickOpenView;
     // how many lines the wheel turned with the shortcut key held, not yet enough for a step of the zoom
@@ -141,11 +144,17 @@ final class MainController {
     @FXML
     private Tooltip searchTip;
     @FXML
+    private Tooltip structureTip;
+    @FXML
+    private MenuItem structureSide;
+    @FXML
     private SplitPane split;
     @FXML
     private ToggleButton showFolder;
     @FXML
     private ToggleButton showSearch;
+    @FXML
+    private ToggleButton showStructure;
     @FXML
     private StackPane side;
     @FXML
@@ -584,30 +593,44 @@ final class MainController {
         this.quickOpenView.toggle();
     }
 
-    /// Puts the tree and the search on the left side: without a folder it offers to open one; with a folder the
-    /// bar on the left shows the tree or the search. A click on the button of what the side shows hides the side.
+    /// Shows Quick Open with `@`, to go to a part of the structure of the selected document.
+    @FXML
+    private void goToSymbol() {
+        this.quickOpenView.openSymbols();
+    }
+
+    /// Puts the tree, the search and the structure on the left side: without a folder it offers to open one; with a
+    /// folder the bar on the left shows the tree or the search; the structure needs no folder. A click on the button of
+    /// what the side shows hides the side.
     private void side() {
         final var tree = this.model.tree().view();
         this.searchView = SearchView.load(this.model.search());
         final var search = this.searchView.node();
-        this.side.getChildren().addAll(tree, search);
+        this.outlineView = OutlineView.load(this.model.outline());
+        final var structure = this.outlineView.node();
+        this.side.getChildren().addAll(tree, search, structure);
         final var noFolder = this.model.noFolderProperty();
-        final var sideSearch = this.model.sideSearchProperty();
-        this.treePlaceholder.visibleProperty().bind(noFolder);
+        final var shown = this.model.sideProperty();
+        final var folder = shown.map(which -> which == Side.FOLDER);
+        this.treePlaceholder.visibleProperty().bind(Bindings.createBooleanBinding(
+                () -> noFolder.getValue() && folder.getValue(), noFolder, folder));
         tree.visibleProperty().bind(Bindings.createBooleanBinding(
-                () -> !noFolder.getValue() && !sideSearch.getValue(), noFolder, sideSearch));
-        search.visibleProperty().bind(sideSearch);
+                () -> !noFolder.getValue() && folder.getValue(), noFolder, folder));
+        search.visibleProperty().bind(shown.map(which -> which == Side.SEARCH));
+        structure.visibleProperty().bind(shown.map(which -> which == Side.STRUCTURE));
         this.showSearch.disableProperty().bind(noFolder);
         this.folderTip.setText(Messages.format("side.tip", Messages.get("side.folder"),
                 this.folderSide.getAccelerator().getDisplayText()));
         this.searchTip.setText(Messages.format("side.tip", Messages.get("side.search"),
                 this.findInFiles.getAccelerator().getDisplayText()));
+        this.structureTip.setText(Messages.format("side.tip", Messages.get("side.structure"),
+                this.structureSide.getAccelerator().getDisplayText()));
         this.sideDivider = this.split.getDividerPositions()[0];
         final var hidden = this.model.sideHiddenProperty();
         hidden.subscribe(this::hideSide);
         hidden.subscribe(shut -> this.sideBar.setSelected(!shut));
         hidden.subscribe(this::selectSide);
-        sideSearch.subscribe(this::selectSide);
+        shown.subscribe(this::selectSide);
         selectSide();
     }
 
@@ -635,27 +658,40 @@ final class MainController {
 
     @FXML
     private void showFolderSide() {
-        this.model.showSide(false);
+        this.model.showSide(Side.FOLDER);
+    }
+
+    @FXML
+    private void showStructureSide() {
+        this.model.showSide(Side.STRUCTURE);
+        this.outlineView.focus();
     }
 
     /// Marks the button of what the side shows; none while it is hidden.
     private void selectSide() {
         final var shown = !this.model.sideHiddenProperty().get();
-        final boolean search = this.model.sideSearchProperty().getValue();
-        this.showFolder.setSelected(shown && !search);
-        this.showSearch.setSelected(shown && search);
+        final var which = this.model.sideProperty().getValue();
+        this.showFolder.setSelected(shown && which == Side.FOLDER);
+        this.showSearch.setSelected(shown && which == Side.SEARCH);
+        this.showStructure.setSelected(shown && which == Side.STRUCTURE);
     }
 
     @FXML
     private void showFolder() {
-        this.model.side(false);
+        this.model.side(Side.FOLDER);
         // the button changed itself on the click
         selectSide();
     }
 
     @FXML
     private void showSearch() {
-        this.model.side(true);
+        this.model.side(Side.SEARCH);
+        selectSide();
+    }
+
+    @FXML
+    private void showStructure() {
+        this.model.side(Side.STRUCTURE);
         selectSide();
     }
 

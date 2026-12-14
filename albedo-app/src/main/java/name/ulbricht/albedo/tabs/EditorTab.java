@@ -23,6 +23,7 @@ import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.compare.CompareView;
 import name.ulbricht.albedo.core.document.Document;
 import name.ulbricht.albedo.core.language.LanguageChoice;
+import name.ulbricht.albedo.core.outline.OutlineIndex;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.editor.EditorView;
@@ -46,6 +47,8 @@ public final class EditorTab {
     private final ReadOnlyStringWrapper displayName = new ReadOnlyStringWrapper(this, "displayName");
     private final ReadOnlyObjectWrapper<LanguageChoice> language = new ReadOnlyObjectWrapper<>(this, "language");
     private final ReadOnlyObjectWrapper<Indent> indent = new ReadOnlyObjectWrapper<>(this, "indent");
+    private final ReadOnlyObjectWrapper<OutlineIndex> outline =
+            new ReadOnlyObjectWrapper<>(this, "outline", OutlineIndex.EMPTY);
     private final ReadOnlyObjectWrapper<Optional<Path>> path =
             new ReadOnlyObjectWrapper<>(this, "path", Optional.empty());
     private final BorderPane content = new BorderPane();
@@ -149,6 +152,20 @@ public final class EditorTab {
     /// @param value the indentation
     void indent(final Indent value) {
         this.indent.set(value);
+    }
+
+    /// Returns the structure of the document, as the outliner of its language found it when typing paused last.
+    ///
+    /// @return the property; [OutlineIndex#EMPTY] while the language has no outliner
+    public ReadOnlyObjectProperty<OutlineIndex> outlineProperty() {
+        return this.outline.getReadOnlyProperty();
+    }
+
+    /// Shows the structure of the document.
+    ///
+    /// @param value the structure
+    void outline(final OutlineIndex value) {
+        this.outline.set(value);
     }
 
     /// The file of the document, which changes when it is saved under another name.

@@ -13,6 +13,7 @@ import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.IndentRule;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.Match;
+import name.ulbricht.albedo.spi.Outliner;
 import name.ulbricht.albedo.spi.Validator;
 
 /// XML files, also schemas, stylesheets, SVG graphics and Maven POMs. The charset comes from the XML declaration
@@ -92,6 +93,12 @@ public final class XmlLanguage implements Language {
     @Override
     public Optional<Validator> validator() {
         return Optional.of(new XmlValidator());
+    }
+
+    /// The elements, as [XmlOutliner] finds them.
+    @Override
+    public Optional<Outliner> outliner() {
+        return Optional.of(new XmlOutliner());
     }
 
     @Override

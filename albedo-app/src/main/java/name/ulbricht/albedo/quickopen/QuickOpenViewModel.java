@@ -29,6 +29,7 @@ import javafx.collections.ObservableList;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.edit.LinePosition;
+import name.ulbricht.albedo.core.outline.OutlineIndex;
 import name.ulbricht.albedo.core.search.FileIndex;
 import name.ulbricht.albedo.core.search.FuzzyMatch;
 import name.ulbricht.albedo.core.task.TaskService;
@@ -40,8 +41,11 @@ import name.ulbricht.albedo.core.task.TaskService;
 /// open documents and files used last, whose characters it has in its order ([FuzzyMatch]); open documents and files
 /// used last rank higher. `name:line:column` opens the file at a position, `:line:column` alone goes there in the
 /// selected document. Many files are rated in the background; only the result for the latest query is shown.
+/// `@name` finds the parts of the structure of the selected document by their names, the same way, and goes to one.
 public final class QuickOpenViewModel {
 
+    /// What a query starts with to find a part of the structure of the selected document.
+    static final String SYMBOL = "@";
     /// How many files are listed at most.
     static final int SHOWN = 50;
     /// How many files are rated on the JavaFX thread; more are rated in the background.
@@ -153,7 +157,8 @@ public final class QuickOpenViewModel {
         this.queries++;
     }
 
-    /// Shows the files anew, after the index of the folder changed; nothing happens while Quick Open is hidden.
+    /// Shows the rows anew, after the index of the folder or the structure of the selected document changed; nothing
+    /// happens while Quick Open is hidden.
     public void indexChanged() {
         if (this.shown.get()) {
             update();
@@ -214,6 +219,10 @@ public final class QuickOpenViewModel {
                 hide();
                 this.context.goToLine(position);
             }
+            case SymbolRow row -> {
+                hide();
+                this.context.goToLine(row.position());
+            }
             case Section _, Message _ -> {
                 // nothing to open
             }
@@ -223,6 +232,12 @@ public final class QuickOpenViewModel {
     /// Shows the rows for what the user typed now.
     private void update() {
         final var id = ++this.queries;
+        if (this.query.get().startsWith(SYMBOL)) {
+            final var found = symbols(this.query.get().substring(SYMBOL.length()).strip(),
+                    this.context.lines().isPresent(), this.context.outline());
+            show(id, found.rows(), found.status());
+            return;
+        }
         final var split = LinePosition.split(this.query.get());
         final var name = split.name().strip();
         if (split.suffixed() && name.isEmpty()) {
@@ -296,6 +311,50 @@ public final class QuickOpenViewModel {
                         ? Messages.format("quickOpen.goToLine", position.line(), count)
                         : Messages.format("quickOpen.goToColumn", position.line(), position.column(), count))))
                 .orElseGet(() -> List.of(new Message(Messages.format("quickOpen.lineInvalid", count), "")));
+    }
+
+    /// The parts of the structure of the selected document whose names hold the characters of a query, the best
+    /// first; without a query every part in the order of the text. There are few enough parts to rate them at once.
+    private static Symbols symbols(final String name, final boolean document, final OutlineIndex outline) {
+        if (!document) {
+            return new Symbols(List.of(new Message(Messages.get("quickOpen.noDocument"), "")), "");
+        }
+        if (!outline.available()) {
+            return new Symbols(List.of(new Message(Messages.get("quickOpen.noStructure"), "")), "");
+        }
+        if (outline.pending()) {
+            // shown again when it is found
+            return new Symbols(List.of(new Message(Messages.get("quickOpen.structurePending"), "")), "");
+        }
+        final var nodes = outline.nodes();
+        final var rated = new ArrayList<RatedSymbol>();
+        for (var i = 0; i < nodes.size(); i++) {
+            final var node = nodes.get(i);
+            final var order = i;
+            FuzzyMatch.match(name, node.symbol().name())
+                    .ifPresent(match -> rated.add(new RatedSymbol(node, match, order)));
+        }
+        if (!name.isEmpty()) {
+            rated.sort(Comparator.comparingInt((final RatedSymbol found) -> found.match().score()).reversed()
+                    .thenComparingInt(RatedSymbol::order));
+        }
+        final List<Row> rows = rated.stream().limit(SHOWN)
+                .map(found -> (Row) new SymbolRow(found.node().symbol().name(), found.match().positions(),
+                        found.node().path(), found.node().symbol().detail(),
+                        new LinePosition(found.node().line() + 1, found.node().column() + 1)))
+                .toList();
+        return new Symbols(rows.isEmpty() ? List.of(new Message(Messages.get("quickOpen.noSymbol"), "")) : rows,
+                Messages.format("quickOpen.symbols", rated.size(), nodes.size()));
+    }
+
+    private record RatedSymbol(OutlineIndex.Node node, FuzzyMatch.Match match, int order) {
+    }
+
+    /// The parts of the structure for a query.
+    ///
+    /// @param rows the rows of the best parts, or a message
+    /// @param status what the footer says
+    private record Symbols(List<Row> rows, String status) {
     }
 
     /// The open documents and the files used last that are not open.
@@ -457,7 +516,7 @@ public final class QuickOpenViewModel {
     }
 
     /// A row of the list.
-    public sealed interface Row permits FileRow, LineRow, Section, Message {
+    public sealed interface Row permits FileRow, LineRow, SymbolRow, Section, Message {
 
         /// Tells whether the row can be selected and opened.
         ///
@@ -529,6 +588,32 @@ public final class QuickOpenViewModel {
         }
     }
 
+    /// A part of the structure of the selected document to go to.
+    ///
+    /// @param name its name
+    /// @param nameHits where the characters of the query are in the name
+    /// @param path its path, as its language writes it
+    /// @param detail a short addition, such as its value; empty for none
+    /// @param position where it is
+    public record SymbolRow(String name, List<Integer> nameHits, String path, String detail, LinePosition position)
+            implements Row {
+
+        /// Copies the list.
+        public SymbolRow {
+            nameHits = List.copyOf(nameHits);
+        }
+
+        @Override
+        public boolean selectable() {
+            return true;
+        }
+
+        @Override
+        public String accessibleText() {
+            return String.join(", ", this.name, this.path, Messages.format("quickOpen.line", this.position.line()));
+        }
+    }
+
     /// The heading of a part of the list.
     ///
     /// @param title the heading
@@ -592,6 +677,11 @@ public final class QuickOpenViewModel {
         ///
         /// @return the globs separated by commas; blank for none
         String excluded();
+
+        /// Returns the structure of the selected document.
+        ///
+        /// @return the structure; [OutlineIndex#EMPTY] without a selected document or if its language finds none
+        OutlineIndex outline();
 
         /// Returns how many lines the selected document has.
         ///

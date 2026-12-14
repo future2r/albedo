@@ -63,6 +63,7 @@
                 <MenuItem text="%menu.edit.findNext" accelerator="F3" onAction="#findNext"/>
                 <MenuItem text="%menu.edit.findPrevious" accelerator="Shift+F3" onAction="#findPrevious"/>
                 <MenuItem text="%menu.edit.goToLine" accelerator="Shortcut+G" onAction="#goToLine"/>
+                <MenuItem text="%menu.edit.goToSymbol" accelerator="Shortcut+R" onAction="#goToSymbol"/>
                 <SeparatorMenuItem/>
                 <!-- they act on the opened folder, not on the selected document -->
                 <MenuItem fx:id="findInFiles" text="%menu.edit.findInFiles" accelerator="Shortcut+Shift+F"
@@ -105,10 +106,12 @@
                 <MenuItem fx:id="zoomOut" text="%menu.view.zoomOut" onAction="#zoomOut"/>
                 <MenuItem text="%menu.view.resetZoom" accelerator="Shortcut+0" onAction="#resetZoom"/>
                 <SeparatorMenuItem/>
-                <!-- the side with the folder or the search, as the buttons of the bar on the left show it -->
+                <!-- the side with the folder, the search or the structure, as the buttons of the bar on the left show it -->
                 <CheckMenuItem fx:id="sideBar" text="%menu.view.side" onAction="#toggleSide"/>
                 <MenuItem fx:id="folderSide" text="%menu.view.folder" accelerator="Shortcut+Shift+E"
                           onAction="#showFolderSide"/>
+                <MenuItem fx:id="structureSide" text="%menu.view.structure" accelerator="Shortcut+Shift+L"
+                          onAction="#showStructureSide"/>
                 <SeparatorMenuItem/>
                 <Menu fx:id="theme" text="%menu.view.theme"/>
             </Menu>
@@ -119,7 +122,10 @@
             </Menu>
         </MenuBar>
     </top>
-    <!-- the bar on the left shows the side with the folder or the search; a click on the one shown hides the side -->
+    <!--
+        the bar on the left shows the side with the folder, the search or the structure of the selected document; a click
+        on the one shown hides the side
+    -->
     <left>
         <VBox styleClass="activity-bar">
             <ToggleButton fx:id="showFolder" accessibleText="%side.folder" focusTraversable="false"
@@ -138,6 +144,15 @@
                 </graphic>
                 <tooltip>
                     <Tooltip fx:id="searchTip"/>
+                </tooltip>
+            </ToggleButton>
+            <ToggleButton fx:id="showStructure" accessibleText="%side.structure" focusTraversable="false"
+                          onAction="#showStructure">
+                <graphic>
+                    <Region styleClass="activity-icon, activity-structure"/>
+                </graphic>
+                <tooltip>
+                    <Tooltip fx:id="structureTip"/>
                 </tooltip>
             </ToggleButton>
         </VBox>

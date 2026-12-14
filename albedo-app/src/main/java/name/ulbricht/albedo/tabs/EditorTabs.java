@@ -56,6 +56,7 @@ import name.ulbricht.albedo.core.io.UnmappableException;
 import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageResolver;
 import name.ulbricht.albedo.core.language.PluginCalls;
+import name.ulbricht.albedo.core.outline.OutlineIndex;
 import name.ulbricht.albedo.core.search.FileSearch;
 import name.ulbricht.albedo.core.settings.EditorSettings;
 import name.ulbricht.albedo.core.settings.ViewSettings;
@@ -85,6 +86,7 @@ import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.spi.IndentRule;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
+import name.ulbricht.albedo.spi.Outline;
 import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.spi.ValidationContext;
 import name.ulbricht.albedo.theme.ThemeManager;
@@ -110,6 +112,9 @@ public final class EditorTabs {
     // the documents being checked in the background, and those to check again once that is done
     private final Set<EditorTab> validating = new HashSet<>();
     private final Set<EditorTab> validateAgain = new HashSet<>();
+    // the documents whose structure is being found in the background, and those to look at again once that is done
+    private final Set<EditorTab> outlining = new HashSet<>();
+    private final Set<EditorTab> outlineAgain = new HashSet<>();
     // the documents whose last check compared them with other files in their folder, with the names of the files read
     private final Map<EditorTab, Set<String>> comparing = new HashMap<>();
     private final ReadOnlyObjectWrapper<EditorTab> selected = new ReadOnlyObjectWrapper<>(this, "selected");
@@ -455,7 +460,7 @@ public final class EditorTabs {
                 tab.document().reloaded(loaded.content());
                 tab.document().modifiedTime(loaded.time());
                 tab.editor().showFile(loaded.model());
-                validate(tab);
+                analyse(tab);
                 validateNeighbours(tab);
                 tab.hideChanged();
                 tab.update();
@@ -805,7 +810,7 @@ public final class EditorTabs {
                 tab.document().reloaded(loaded.content());
                 tab.document().modifiedTime(loaded.time());
                 tab.editor().load(loaded.model());
-                validate(tab);
+                analyse(tab);
                 validateNeighbours(tab);
                 tab.hideChanged();
                 tab.update();
@@ -953,7 +958,7 @@ public final class EditorTabs {
                     this.tasks.submit(() -> EditorView.model(written.substitutes())).thenAcceptAsync(model -> {
                         if (editor.version() == version) {
                             editor.showFile(model);
-                            validate(tab);
+                            analyse(tab);
                             validateNeighbours(tab);
                             tab.update();
                         }
@@ -1014,7 +1019,7 @@ public final class EditorTabs {
                 language::editingRules, EditingRules.NONE)).orElse(EditingRules.NONE));
         applyIndent(tab);
         tab.update();
-        validate(tab);
+        analyse(tab);
         if (document.path().isEmpty() && !editorConfigFile(document).equals(configFile)) {
             // a new document with another extension may match other sections
             lookUpEditorConfig(tab);
@@ -1171,7 +1176,7 @@ public final class EditorTabs {
                     ? this.resolver.changed(current, tab.editor().head(LanguageResolver.HEAD))
                     : current;
             if (detected.equals(current)) {
-                validate(tab);
+                analyse(tab);
             } else {
                 language(tab, detected);
             }
@@ -1181,9 +1186,79 @@ public final class EditorTabs {
         tab.editor().addEditListener(pause::playFromStart);
     }
 
+    /// Checks the text of a document and finds its structure, both in the background.
+    private void analyse(final EditorTab tab) {
+        // both read the same lines, which are copied on the JavaFX thread: once is enough
+        final var lines = new Lines(tab.editor());
+        validate(tab, lines);
+        outline(tab, lines);
+    }
+
+    /// The lines of a document as they are now, copied the first time they are needed.
+    private static final class Lines {
+
+        private final EditorView editor;
+        private List<String> lines;
+
+        Lines(final EditorView editor) {
+            this.editor = editor;
+        }
+
+        List<String> get() {
+            if (this.lines == null) {
+                this.lines = this.editor.lines();
+            }
+            return this.lines;
+        }
+    }
+
+    /// Finds the structure of the text of a document in the background with the outliner of its language, unless
+    /// the text was edited meanwhile. An outliner that fails leaves the structure empty and not complete.
+    private void outline(final EditorTab tab, final Lines text) {
+        final var editor = tab.editor();
+        final var choice = tab.document().language();
+        final var language = choice.language();
+        final var outliner = language.flatMap(module -> PluginCalls.call(module, "outliner", module::outliner,
+                Optional.empty()));
+        if (outliner.isEmpty()) {
+            tab.outline(OutlineIndex.EMPTY);
+            return;
+        }
+        if (!tab.outlineProperty().get().available()) {
+            // the language has just got an outliner: its structure is on its way
+            tab.outline(OutlineIndex.PENDING);
+        }
+        if (!this.outlining.add(tab)) {
+            // one look at a document at a time: the next one starts when the running one is done
+            this.outlineAgain.add(tab);
+            return;
+        }
+        final var version = editor.version();
+        final var lines = text.get();
+        final var module = language.get();
+        this.tasks.submit(() -> PluginCalls.call(module, "outline",
+                () -> OutlineIndex.of(outliner.get().outline(String.join("\n", lines)), outliner.get(), lines),
+                OutlineIndex.of(new Outline(List.of(), false), _ -> Outline.EMPTY, lines)))
+                .whenCompleteAsync((index, _) -> {
+                    this.outlining.remove(tab);
+                    if (index != null && editor.version() == version && choice.equals(tab.document().language())
+                            && tabs().contains(tab)) {
+                        tab.outline(index);
+                    }
+                    if (this.outlineAgain.remove(tab) && tabs().contains(tab)) {
+                        outline(tab, new Lines(editor));
+                    }
+                }, FX);
+    }
+
     /// Checks the text of a document in the background with the validator of its language and marks the
     /// problems, unless the text was edited meanwhile.
     private void validate(final EditorTab tab) {
+        validate(tab, new Lines(tab.editor()));
+    }
+
+    /// Checks the text of a document as [#validate(EditorTab)] does, with its lines taken once for more work.
+    private void validate(final EditorTab tab, final Lines text) {
         final var editor = tab.editor();
         final var language = tab.document().language();
         final var validator = language.language().flatMap(Language::validator);
@@ -1197,7 +1272,7 @@ public final class EditorTabs {
             return;
         }
         final var version = editor.version();
-        final var lines = editor.lines();
+        final var lines = text.get();
         final var context = tab.document().path().map(this::folderContext);
         this.tasks.submit(() -> Mark.of(validator.get().validate(String.join("\n", lines),
                 context.map(ValidationContext.class::cast).orElse(ValidationContext.NONE)), lines))

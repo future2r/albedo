@@ -84,6 +84,17 @@ grouped by file while the search runs, with their lines and the matches highligh
 the file at a match, and F4 and Shift+F4 go to the next and the previous match from anywhere. A changed switch
 searches again; the switches and globs are kept in the settings.
 
+View > Structure (Ctrl+Shift+L), the third button of the bar on the left, shows the structure of the selected
+document on the side, also without an opened folder: the members and elements of JSON, the elements of XML with
+the value of their attribute `id`, `name` or `key`, and the keys of Properties with the start of their values. It
+is found again in the background whenever typing pauses; an error does not empty it, the structure up to the error
+stays and a line below says that parts are missing, as it does when an object or element has more than 1000 parts
+or the document more than 20 000. The part at the caret is selected as the caret moves, a click or Enter goes to a
+part, and a field above filters the parts by name and keeps the parts around them. Edit > Go to Symbol… (Ctrl+R)
+shows Quick Open with `@`, which finds the parts of the selected document by the characters of their names, as
+Quick Open finds files, and lists them with their path in the notation of the language, such as
+`$.servers[2].name` or `/project/build/plugins/plugin[2]`, and their line.
+
 Typing an opening bracket or a quote inserts its partner after the caret, where code goes on: not in a string or a
 comment, and not right before a word. Typing the partner then steps over it, Backspace between it and its opening
 deletes both, and a bracket or quote typed on a selection encloses it. A language can complete more: XML completes
@@ -203,7 +214,9 @@ Albedo knows only plain text by itself. Every file format is a language module t
 lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig`, the
 user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own. A validator that
 overrides `Validator.validate(String, ValidationContext)` learns the name of its file and may list and read the other
-files in the same folder, but nothing outside it.
+files in the same folder, but nothing outside it. An outliner finds the symbols of a document as a tree that
+knows only names, kinds and ranges; core turns them into lines and paths for the structure view and Go to Symbol, and
+the language writes a path in its own notation.
 
 The user interface is made of views in FXML. Each view has a class that loads `<View>.fxml` from next to it, a
 controller that binds the controls and runs their actions, and, where it has state or logic, a view model with
@@ -227,7 +240,7 @@ there, and the error goes to the standard error stream.
 Help > Plugins… lists every plugin in a table with its version, its languages and its state: loaded, not loaded or
 switched off. A search field finds plugins by file name, module, language or extension, and a filter shows one state
 only. The details of the selected plugin give its path and modules, the reason why it was not loaded, and for each
-language its identifier, extensions, file names and charset with what it brings: highlighting, checks, formatting,
+language its identifier, extensions, file names and charset with what it brings: highlighting, checks, structure, formatting,
 escapes, commands, comments and brackets; Copy Details puts them into the clipboard, Open Plugin Folder shows the
 folder. The check box of a plugin switches it off without deleting it: from the next start on it is not loaded, none
 of its code runs, and it no longer counts when modules or languages come twice; the dialog says that a restart is

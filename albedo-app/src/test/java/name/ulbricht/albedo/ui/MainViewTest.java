@@ -482,6 +482,33 @@ final class MainViewTest {
     }
 
     @Test
+    void theStructureIsShownWithoutAFolderAndGivesWayToTheSearch() throws Exception {
+        final var store = new SettingsStore(InMemoryPreferences.root());
+        final var registry = new LanguageRegistry(List.of(TestLanguage.of("alpha")));
+        final var window = onFx(() -> MainView.load(store, registry, this.tasks, this.watcher));
+        final var structureButton = onFx(() -> activity(window, 2));
+        click(structureButton);
+        assertEquals(List.of(false, false, true, 2), onFx(() -> side(window)), "the folder is not shown");
+        assertEquals(List.of(true, true), onFx(() -> List.of(structureButton.isSelected(),
+                sideNode(window, ".outline-view").isVisible())), "the structure needs no folder");
+        assertFalse(onFx(() -> sideNode(window, ".tree-placeholder").isVisible()));
+
+        final var folder = Files.createDirectory(this.directory.resolve("folder"));
+        await(onFx(() -> window.tree().open(folder)));
+        assertEquals(List.of(false, false, false, 2), onFx(() -> side(window)), "the structure stays");
+        assertTrue(onFx(structureButton::isSelected));
+        onFx(() -> {
+            window.search().open();
+            return null;
+        });
+        assertEquals(List.of(false, true, false, 2), onFx(() -> side(window)), "the search takes its place");
+        assertFalse(onFx(structureButton::isSelected));
+        click(structureButton);
+        click(structureButton);
+        assertEquals(List.of(false, false, false, 1), onFx(() -> side(window)), "a second click hides the side");
+    }
+
+    @Test
     void theViewMenuHidesAndShowsTheSide() throws Exception {
         final var sideBar = (CheckMenuItem) onFx(() -> item("menu.view", "menu.view.side"));
         final var folder = onFx(() -> item("menu.view", "menu.view.folder"));
@@ -525,6 +552,13 @@ final class MainViewTest {
     /// Returns a button of the bar on the left; called on the JavaFX thread.
     private static ToggleButton activity(final MainView window, final int index) {
         return (ToggleButton) ((Parent) window.root().lookup(".activity-bar")).getChildrenUnmodifiable().get(index);
+    }
+
+    /// Finds a node on the side, which is not looked up from the root before the split pane has its skin; called on
+    /// the JavaFX thread.
+    private static Node sideNode(final MainView window, final String selector) {
+        final var split = (SplitPane) ((BorderPane) window.root()).getCenter();
+        return split.getItems().getFirst().lookup(selector);
     }
 
     /// Tells whether the buttons of the folder and the search are marked, whether the search is disabled, and how

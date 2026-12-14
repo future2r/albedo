@@ -90,6 +90,13 @@ public interface Language {
         return Optional.empty();
     }
 
+    /// Returns the outliner that finds the structure of the text.
+    ///
+    /// @return the outliner; empty by default, then the text has no structure to show
+    default Optional<Outliner> outliner() {
+        return Optional.empty();
+    }
+
     /// Returns the escaper that writes characters a charset cannot hold in the way of the format.
     ///
     /// @return the escaper; empty by default, then such characters can only be replaced by substitutes

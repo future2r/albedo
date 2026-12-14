@@ -113,6 +113,9 @@ final class ScreenshotTest {
                     directory.resolve("quick-open-" + suffix + ".png"));
             render(() -> quickOpen(theme, ":3"), WIDTH, HEIGHT,
                     directory.resolve("quick-open-line-" + suffix + ".png"));
+            render(() -> structure(theme, false), WIDTH, HEIGHT, directory.resolve("structure-" + suffix + ".png"));
+            render(() -> structure(theme, true), WIDTH, HEIGHT,
+                    directory.resolve("quick-open-symbol-" + suffix + ".png"));
             render(() -> plugins(theme), PLUGINS_WIDTH, PLUGINS_HEIGHT,
                     directory.resolve("plugins-" + suffix + ".png"));
             render(() -> menu(theme), WIDTH, HEIGHT, directory.resolve("menu-" + suffix + ".png"));
@@ -287,6 +290,39 @@ final class ScreenshotTest {
                     // the files of the folder are indexed in the background
                     return until(() -> query.startsWith(":") || list.getItems().size() > 2);
                 });
+        return new Shot(window.root(), window.themes(), ready);
+    }
+
+    /// The main window with the structure of a document on the side, the part at the caret selected, or with Quick
+    /// Open finding a part of it by its name; the file lies below `target` like the folder of [#folder(Theme)].
+    private static Shot structure(final Theme theme, final boolean symbols) {
+        final Path file;
+        try {
+            final var folder = Path.of("target", "structure-" + theme.name().toLowerCase(Locale.ROOT)).toAbsolutePath();
+            delete(folder);
+            Files.createDirectories(folder);
+            file = Files.writeString(folder.resolve("settings.one"), "[window]\nwidth=1200\nheight=800\n"
+                    + "maximized=false\n\n[editor]\nfont=Cascadia Mono\nsize=13\nwrap=true\n\n[[broken\n"
+                    + "[recent]\nfirst=notes/ideas.txt\nsecond=docs/guide.txt\n");
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        final var window = mainWindow(theme);
+        final var ready = window.tabs().open(List.of(file)).thenCompose(_ -> {
+            final var tab = window.tabs().selectedProperty().get();
+            tab.editor().moveTo(7, 3);
+            final var root = window.root();
+            root.applyCss();
+            final var bar = (MenuBar) ((BorderPane) root).getTop();
+            final var menu = symbols ? bar.getMenus().get(1) : bar.getMenus().get(3);
+            final var key = symbols ? "menu.edit.goToSymbol" : "menu.view.structure";
+            menu.getItems().stream().filter(candidate -> Messages.get(key).equals(candidate.getText())).findFirst()
+                    .orElseThrow().fire();
+            if (symbols) {
+                ((TextField) root.lookup(".quick-open-field")).setText("@wi");
+            }
+            return until(() -> tab.outlineProperty().get().nodes().size() > 3);
+        });
         return new Shot(window.root(), window.themes(), ready);
     }
 
