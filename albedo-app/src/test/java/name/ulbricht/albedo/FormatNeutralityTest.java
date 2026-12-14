@@ -25,7 +25,7 @@ final class FormatNeutralityTest {
 
     private static final List<Pattern> FORBIDDEN = List.of(
             // names and extensions of formats
-            Pattern.compile("(?i)\\b(?:jsonc?|xml|xsd|xslt?|ini|markdown|md|csv|tsv|html?)\\b"),
+            Pattern.compile("(?i)\\b(?:jsonc?|xml|xsd|xslt?|ini|markdown|md|csv|tsv|html?|ya?ml)\\b"),
             // a format's extension or identifier as a string
             Pattern.compile("(?i)\"\\.?(?:properties|log)\""),
             // markers of formats in the text

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>name.ulbricht</groupId>
+        <artifactId>albedo</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>albedo-lang-yaml</artifactId>
+
+    <name>Albedo YAML</name>
+    <description>Support of YAML files in Albedo</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-spi</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- A language module sees only the SPI. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>spi-only</id>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>name.ulbricht:albedo-core</exclude>
+                                        <exclude>name.ulbricht:albedo-app</exclude>
+                                        <exclude>name.ulbricht:albedo-lang-*</exclude>
+                                        <exclude>org.openjfx</exclude>
+                                    </excludes>
+                                    <message>A language module may depend on albedo-spi only.</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -1123,7 +1123,8 @@ public final class EditorTabs {
         final var language = rules.indent().unit();
         final var unit = prescribedIndent(tab).orElse(language);
         tab.editor().editingRules(unit.equals(language) ? rules
-                : rules.withIndent(new IndentRule(unit, rules.indent().opens())));
+                : rules.withIndent(new IndentRule(unit, rules.indent().opens(), rules.indent().fixed(),
+                        rules.indent().next())));
         final var width = document.editorConfig().tabWidth();
         tab.editor().tabSize(width.isPresent() ? width : this.settings.tabWidth());
         final Indent.Source source;

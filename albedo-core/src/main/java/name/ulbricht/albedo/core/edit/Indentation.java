@@ -3,6 +3,7 @@ package name.ulbricht.albedo.core.edit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.spi.Continuer.Continuation;
@@ -24,7 +25,7 @@ public final class Indentation {
     /// @param rules the rules of the language
     /// @return the text to insert and where the caret goes in it
     public static Insertion newLine(final String before, final String after, final EditingRules rules) {
-        return newLine(before, after, rules, false);
+        return newLine(before, after, () -> before, rules, false);
     }
 
     /// Returns what Enter inserts, like [#newLine(String, String, EditingRules)], but on a line of literal code the
@@ -37,10 +38,34 @@ public final class Indentation {
     /// @return the text to insert and where the caret goes in it
     public static Insertion newLine(final String before, final String after, final EditingRules rules,
             final boolean literal) {
+        return newLine(before, after, () -> before, rules, literal);
+    }
+
+    /// Returns what Enter inserts, like [#newLine(String, String, EditingRules, boolean)], but lets a language that
+    /// finds the indentation of a new line itself see the text up to the caret.
+    ///
+    /// @param before the line up to the caret
+    /// @param after the line after the caret
+    /// @param head the text up to the caret, asked for only if the language finds the indentation itself
+    /// @param rules the rules of the language
+    /// @param literal `true` if the line is literal code, such as a line of a code block within text
+    /// @return the text to insert and where the caret goes in it
+    public static Insertion newLine(final String before, final String after, final Supplier<String> head,
+            final EditingRules rules, final boolean literal) {
         final var indent = before.substring(0, indentation(before));
-        final var opens = rules.indent().opens();
-        final var opening = PluginCalls.call(opens, "opens", () -> opens.test(before), false);
-        final var inner = indent + rules.indent().unit();
+        final var rule = rules.indent();
+        // a language that fails or answers with more than white space leaves it to opens
+        final var found = rule.next().flatMap(next -> PluginCalls.call(next, "next",
+                () -> Optional.ofNullable(next.apply(head.get(), rule.unit())), Optional.<String>empty()))
+                .filter(next -> next.chars().allMatch(character -> character == ' ' || character == '\t'));
+        final boolean opening;
+        if (found.isPresent()) {
+            opening = found.get().length() > indent.length();
+        } else {
+            final var opens = rule.opens();
+            opening = PluginCalls.call(opens, "opens", () -> opens.test(before), false);
+        }
+        final var inner = found.orElse(indent + rule.unit());
         final var end = before.stripTrailing();
         final var next = after.stripLeading();
         final var closes = opening && !end.isEmpty() && !next.isEmpty() && rules.brackets().stream()
@@ -56,7 +81,7 @@ public final class Indentation {
             final var text = continuation.replace() ? continuation.start() : "\n" + continuation.start();
             return new Insertion(text, text.length(), continuation.replace() ? before.length() : 0);
         }
-        final var text = "\n" + (opening ? inner : indent);
+        final var text = "\n" + found.orElse(opening ? inner : indent);
         return new Insertion(text, text.length());
     }
 
