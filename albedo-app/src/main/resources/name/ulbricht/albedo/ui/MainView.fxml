@@ -55,6 +55,12 @@
                 <MenuItem text="%menu.edit.findPrevious" accelerator="Shift+F3" onAction="#findPrevious"/>
                 <MenuItem text="%menu.edit.goToLine" accelerator="Shortcut+G" onAction="#goToLine"/>
                 <SeparatorMenuItem/>
+                <!-- their keys work only while the editor has the focus, see MainController -->
+                <MenuItem fx:id="expandSelection" text="%menu.edit.expandSelection" accelerator="Shift+Alt+Right"
+                          onAction="#expandSelection"/>
+                <MenuItem fx:id="shrinkSelection" text="%menu.edit.shrinkSelection" accelerator="Shift+Alt+Left"
+                          onAction="#shrinkSelection"/>
+                <SeparatorMenuItem/>
                 <MenuItem fx:id="toggleComment" text="%menu.edit.toggleComment" onAction="#toggleComment"/>
                 <SeparatorMenuItem/>
                 <!-- their keys work only while the editor has the focus, see MainController -->

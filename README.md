@@ -49,7 +49,9 @@ shown, Ctrl+/ comments the selected lines out and in again, Enter keeps the inde
 after an opening bracket or a start tag, Tab and Shift+Tab move the selected lines, and a closing bracket typed on
 an empty line moves it back. The Edit menu works on whole lines too: Ctrl+D duplicates the selected lines below
 them, Alt+Up and Alt+Down move them past the line next to them, and Ctrl+Shift+K deletes them; each is one edit that
-can be undone, and the selection stays on the lines.
+can be undone, and the selection stays on the lines. Shift+Alt+Right grows the selection step by step: to the word,
+to the string or other token, to the content of the enclosing brackets, to the brackets with it and on outward, to
+whole lines and to all of the text; Shift+Alt+Left takes the steps back.
 
 Typing an opening bracket or a quote inserts its partner after the caret, where code goes on: not in a string or a
 comment, and not right before a word. Typing the partner then steps over it, Backspace between it and its opening

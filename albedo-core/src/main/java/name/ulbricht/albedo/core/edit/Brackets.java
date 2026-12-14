@@ -41,6 +41,47 @@ public final class Brackets {
         return Optional.empty();
     }
 
+    /// Finds the innermost pair of brackets that encloses a place: the nearest opening bracket before it that is
+    /// not closed before it and has a partner, and that partner.
+    ///
+    /// @param lines returns a line of the text
+    /// @param count the number of lines
+    /// @param pairs the bracket pairs of the language
+    /// @param line the line of the place
+    /// @param column the column of the place, between two characters
+    /// @param counts tells whether a bracket at a line and column counts; brackets in strings and comments do not
+    /// @return the opening bracket and its partner, empty if no bracket encloses the place
+    public static Optional<Pair> enclosing(final IntFunction<String> lines, final int count,
+            final List<BracketPair> pairs, final int line, final int column, final Position counts) {
+        if (pairs.isEmpty() || line < 0 || line >= count) {
+            return Optional.empty();
+        }
+        final var depths = new int[pairs.size()];
+        for (var index = line; index >= Math.max(0, line - MAX_LINES); index--) {
+            final var text = lines.apply(index);
+            for (var at = (index == line ? Math.min(column, text.length()) : text.length()) - 1; at >= 0; at--) {
+                final var character = text.charAt(at);
+                for (var which = 0; which < depths.length; which++) {
+                    final var pair = pairs.get(which);
+                    if (character == pair.close() && counts.test(index, at)) {
+                        depths[which]++;
+                    } else if (character == pair.open() && counts.test(index, at)) {
+                        if (depths[which] == 0) {
+                            final var found = scan(lines, count, pair, index, at, true, counts);
+                            // a bracket without partner yet, while the user types, encloses nothing
+                            if (found.isPresent()) {
+                                return found;
+                            }
+                        } else {
+                            depths[which]--;
+                        }
+                    }
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
     private static Optional<Pair> partner(final IntFunction<String> lines, final int count,
             final List<BracketPair> pairs, final int line, final int column, final char bracket,
             final Position counts) {

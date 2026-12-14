@@ -138,10 +138,25 @@ final class HighlightDecorator implements SyntaxDecorator {
     ///
     /// @return the test, for one search of brackets
     Brackets.Position code() {
+        return code(false);
+    }
+
+    /// Returns a test whether a character is code, like [#code()], but it highlights the lines it is asked about
+    /// first, if they are at most [#REACH] lines beyond the highlighted ones; a character further down counts as
+    /// not code.
+    ///
+    /// @return the test, for one search of brackets
+    Brackets.Position codeNear() {
+        return code(true);
+    }
+
+    private Brackets.Position code(final boolean near) {
         if (this.highlighting.isEmpty()) {
             return Brackets.Position.ALL;
         }
         final var highlighter = this.highlighting.get();
+        // counted from the lines highlighted when the search starts, so it does not run on with them
+        final var limit = highlighter.known() + REACH;
         return new Brackets.Position() {
 
             private int line = -1;
@@ -149,7 +164,10 @@ final class HighlightDecorator implements SyntaxDecorator {
 
             @Override
             public boolean test(final int index, final int column) {
-                if (index >= highlighter.known() - 1) {
+                if (near && index >= limit) {
+                    return false;
+                }
+                if (!near && index >= highlighter.known() - 1) {
                     return true;
                 }
                 if (index != this.line) {
@@ -195,6 +213,18 @@ final class HighlightDecorator implements SyntaxDecorator {
             return code(tokens, 0);
         }
         return code(tokens, column - 1) || column < length && code(tokens, column);
+    }
+
+    /// Returns the tokens of a line, for growing a selection. Like [#inCode] it highlights the lines up to it first,
+    /// if they are at most [#REACH] lines beyond the highlighted ones.
+    ///
+    /// @param line the index of the line
+    /// @return the tokens, empty if the line is too far down or nothing is highlighted
+    List<Token> tokensNear(final int line) {
+        if (this.highlighting.isEmpty() || line >= this.highlighting.get().known() + REACH) {
+            return List.of();
+        }
+        return this.highlighting.get().tokens(line);
     }
 
     /// Tells whether the character in a column is not part of a string or a comment.

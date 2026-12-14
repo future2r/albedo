@@ -86,6 +86,10 @@ final class MainController {
     @FXML
     private MenuItem deleteLines;
     @FXML
+    private MenuItem expandSelection;
+    @FXML
+    private MenuItem shrinkSelection;
+    @FXML
     private Menu code;
     @FXML
     private MenuItem format;
@@ -142,11 +146,13 @@ final class MainController {
         // the shortcut is the character "/", which needs Shift on many keyboards
         this.toggleComment.setAccelerator(new KeyCharacterCombination("/", KeyCombination.SHORTCUT_DOWN,
                 KeyCombination.SHIFT_ANY));
-        // the keys of the line commands change the document only from its editor, not while the user types in the
-        // find bar or moves in the tree: there they reach the window, which would run the commands of the menu
-        final var lineCommands = List.of(this.duplicateLines, this.moveLinesUp, this.moveLinesDown, this.deleteLines);
+        // the keys of the line and selection commands act on the document only from its editor, not while the user
+        // types in the find bar or moves in the tree: there they reach the window, which would run the commands of
+        // the menu
+        final var editorCommands = List.of(this.duplicateLines, this.moveLinesUp, this.moveLinesDown, this.deleteLines,
+                this.expandSelection, this.shrinkSelection);
         this.root.addEventHandler(KeyEvent.KEY_PRESSED, event -> {
-            if (lineCommands.stream().anyMatch(item -> item.getAccelerator().match(event))
+            if (editorCommands.stream().anyMatch(item -> item.getAccelerator().match(event))
                     && !inSelectedEditor(event.getTarget())) {
                 event.consume();
             }
@@ -433,6 +439,16 @@ final class MainController {
             }
         }
         return false;
+    }
+
+    @FXML
+    private void expandSelection() {
+        this.model.withSelected(tab -> tab.editor().expandSelection());
+    }
+
+    @FXML
+    private void shrinkSelection() {
+        this.model.withSelected(tab -> tab.editor().shrinkSelection());
     }
 
     @FXML

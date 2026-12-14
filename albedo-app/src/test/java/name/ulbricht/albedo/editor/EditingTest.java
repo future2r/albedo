@@ -15,6 +15,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.StackPane;
 
 import name.ulbricht.albedo.core.edit.Search.Match;
+import name.ulbricht.albedo.core.testing.TestHighlighter;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.spi.Completer;
 import name.ulbricht.albedo.spi.Severity;
@@ -334,6 +335,63 @@ final class EditingTest {
         });
         assertEquals(List.of("<a>\n    x\n</a>", "2:4", "<a>\n    x\n    <"), seen,
                 "the line gets the indentation of the completion, and undo takes back both at once");
+    }
+
+    @Test
+    void theSelectionGrowsAndShrinksStepByStep() throws Exception {
+        final var seen = onFx(() -> {
+            final var editor = editor("f(ab, c)\nnext");
+            editor.area().select(TextPos.ofLeading(0, 3));
+            final var steps = new ArrayList<String>();
+            for (var step = 0; step < 5; step++) {
+                editor.expandSelection();
+                steps.add(selection(editor));
+            }
+            for (var step = 0; step < 6; step++) {
+                editor.shrinkSelection();
+                steps.add(selection(editor));
+            }
+            return steps;
+        });
+        assertEquals(List.of("0:2-0:4", "0:2-0:7", "0:1-0:8", "0:0-0:8", "0:0-1:4",
+                "0:0-0:8", "0:1-0:8", "0:2-0:7", "0:2-0:4", "0:3-0:3", "0:3-0:3"), seen,
+                "word, content of the brackets, the brackets, the line, all; then back to the caret");
+    }
+
+    @Test
+    void aHighlightedTokenIsAStepAndItsBracketsDoNotCount() throws Exception {
+        final var seen = onFx(() -> {
+            final var editor = editor("f(a /* b (c) */, d)");
+            editor.highlighter(Optional.of(new TestHighlighter()));
+            editor.area().select(TextPos.ofLeading(0, 10));
+            final var steps = new ArrayList<String>();
+            for (var step = 0; step < 3; step++) {
+                editor.expandSelection();
+                steps.add(selection(editor));
+            }
+            return steps;
+        });
+        assertEquals(List.of("0:10-0:11", "0:4-0:15", "0:2-0:18"), seen,
+                "the word, the comment, the content of the brackets outside the comment");
+    }
+
+    @Test
+    void anEditOrAnotherSelectionEndsTheSteps() throws Exception {
+        final var seen = onFx(() -> {
+            final var editor = editor("f(ab, c)");
+            editor.area().select(TextPos.ofLeading(0, 3));
+            editor.expandSelection();
+            editor.expandSelection();
+            editor.area().select(TextPos.ofLeading(0, 6), TextPos.ofLeading(0, 7));
+            editor.shrinkSelection();
+            final var moved = selection(editor);
+            editor.area().select(TextPos.ofLeading(0, 3));
+            editor.expandSelection();
+            editor.area().appendText("!");
+            editor.shrinkSelection();
+            return List.of(moved, selection(editor));
+        });
+        assertEquals(List.of("0:6-0:7", "0:2-0:4"), seen, "the steps end, and shrinking leaves the selection");
     }
 
     @Test

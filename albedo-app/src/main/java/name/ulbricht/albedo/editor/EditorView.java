@@ -1,6 +1,8 @@
 package name.ulbricht.albedo.editor;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -30,6 +32,7 @@ import name.ulbricht.albedo.core.edit.Brackets;
 import name.ulbricht.albedo.core.edit.Comments;
 import name.ulbricht.albedo.core.edit.Indentation;
 import name.ulbricht.albedo.core.edit.Lines;
+import name.ulbricht.albedo.core.edit.Selections;
 import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.spi.EditingRules;
@@ -114,6 +117,11 @@ public final class EditorView {
     private final Tooltip problemTip = new Tooltip();
     private boolean problemTipShown;
     private List<Mark> problemMarks = List.of();
+    // the selections before each step of expandSelection, the last on top, and the selection and text version the
+    // last step left; another selection or an edit ends the steps
+    private final Deque<Selections.Range> expansions = new ArrayDeque<>();
+    private Selections.Range expanded;
+    private long expandedAt;
 
     /// Creates an empty editor.
     public EditorView() {
@@ -143,6 +151,10 @@ public final class EditorView {
         keys.disableKeyBinding(KeyBinding.shortcut(KeyCode.D));
         keys.disableKeyBinding(KeyBinding.alt(KeyCode.UP));
         keys.disableKeyBinding(KeyBinding.alt(KeyCode.DOWN));
+        // the Edit menu grows and shrinks the selection with Shift+Alt+Right and Shift+Alt+Left; on macOS these are
+        // Shift+Option+Right and Shift+Option+Left, which select to the end of a word, and are given up for it
+        keys.disableKeyBinding(KeyBinding.builder(KeyCode.RIGHT).shift().alt().build());
+        keys.disableKeyBinding(KeyBinding.builder(KeyCode.LEFT).shift().alt().build());
         this.area.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
         this.area.addEventFilter(KeyEvent.KEY_TYPED, this::keyTyped);
         this.area.addEventHandler(MouseEvent.MOUSE_MOVED, this::hover);
@@ -648,6 +660,55 @@ public final class EditorView {
             select(mark.line(), Math.min(mark.start(), length), Math.min(mark.end(), length));
             this.area.requestFocus();
         });
+    }
+
+    /// Grows the selection one step along the structure of the text: to the word, the token, the content of the
+    /// enclosing brackets, the brackets with it, whole lines and all of the text.
+    public void expandSelection() {
+        final var selection = this.area.getSelection();
+        final var model = this.area.getModel();
+        if (selection == null || model == null) {
+            return;
+        }
+        final var current = range(selection.getMin(), selection.getMax());
+        if (!current.equals(this.expanded) || this.version != this.expandedAt) {
+            this.expansions.clear();
+        }
+        final var decorator = model instanceof final CodeTextModel code
+                && code.getDecorator() instanceof final HighlightDecorator found ? found : null;
+        final var counts = decorator == null ? Brackets.Position.ALL : decorator.codeNear();
+        Selections.expand(this.area::getPlainText, model.size(), current,
+                line -> decorator == null ? List.of() : decorator.tokensNear(line), this.rules.brackets(), counts)
+                .ifPresent(larger -> {
+                    this.expansions.push(current);
+                    selectRange(larger);
+                });
+    }
+
+    /// Takes back the last step of [#expandSelection], as long as neither the selection nor the text changed
+    /// since.
+    public void shrinkSelection() {
+        final var selection = this.area.getSelection();
+        if (selection == null || this.expansions.isEmpty()) {
+            return;
+        }
+        if (!range(selection.getMin(), selection.getMax()).equals(this.expanded)
+                || this.version != this.expandedAt) {
+            this.expansions.clear();
+            return;
+        }
+        selectRange(this.expansions.pop());
+    }
+
+    private static Selections.Range range(final TextPos start, final TextPos end) {
+        return new Selections.Range(start.index(), start.offset(), end.index(), end.offset());
+    }
+
+    private void selectRange(final Selections.Range range) {
+        this.area.select(TextPos.ofLeading(range.startLine(), range.startColumn()),
+                TextPos.ofLeading(range.endLine(), range.endColumn()));
+        this.expanded = range;
+        this.expandedAt = this.version;
     }
 
     /// Returns the messages of the problems marked at a character, one per line.

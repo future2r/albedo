@@ -37,4 +37,21 @@ final class BracketsTest {
     private static Optional<Pair> match(final int line, final int column, final Position counts) {
         return Brackets.match(LINES::get, LINES.size(), PAIRS, line, column, counts);
     }
+
+    @Test
+    void findsTheInnermostPairAroundAPlace() {
+        assertEquals(Optional.of(new Pair(0, 7, 1, 3)), enclosing(0, 9, CODE));
+        assertEquals(Optional.of(new Pair(0, 11, 1, 2)), enclosing(0, 12, CODE), "right after the opening bracket");
+        assertEquals(Optional.of(new Pair(0, 0, 2, 0)), enclosing(1, 5, CODE), "pairs closed before do not count");
+        assertEquals(Optional.of(new Pair(0, 0, 2, 0)), enclosing(1, 14, CODE), "nor brackets in a string");
+        assertEquals(Optional.empty(), enclosing(0, 0, CODE), "before the first bracket");
+        assertEquals(Optional.empty(), Brackets.enclosing(LINES::get, LINES.size(), List.of(), 0, 9, CODE));
+        final var typing = List.of("{", "  [1, 2", "}");
+        assertEquals(Optional.of(new Pair(0, 0, 2, 0)), Brackets.enclosing(typing::get, typing.size(), PAIRS, 1, 7,
+                Position.ALL), "a bracket without partner encloses nothing");
+    }
+
+    private static Optional<Pair> enclosing(final int line, final int column, final Position counts) {
+        return Brackets.enclosing(LINES::get, LINES.size(), PAIRS, line, column, counts);
+    }
 }
