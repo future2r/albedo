@@ -9,6 +9,7 @@ module name.ulbricht.albedo.core {
 
     exports name.ulbricht.albedo.core.document;
     exports name.ulbricht.albedo.core.edit;
+    exports name.ulbricht.albedo.core.editorconfig;
     exports name.ulbricht.albedo.core.highlight;
     exports name.ulbricht.albedo.core.io;
     exports name.ulbricht.albedo.core.language;

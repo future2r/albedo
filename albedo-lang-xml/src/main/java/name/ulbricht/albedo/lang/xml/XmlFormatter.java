@@ -45,7 +45,7 @@ final class XmlFormatter implements Formatter {
         final var items = Markup.items(text);
         final var ends = new HashMap<Integer, Integer>();
         final var kept = kept(text, items, ends);
-        final var unit = " ".repeat(settings.get(INDENT));
+        final var unit = settings.indentUnit(INDENT);
         final var out = new StringBuilder(text.length());
         var depth = 0;
         var blank = false;

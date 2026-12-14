@@ -287,7 +287,8 @@ final class MainController {
     @FXML
     private void formatOptions() {
         this.model.formatChoice().ifPresent(choice -> FormatOptionsDialog.choose(window(), this.model.themes(),
-                choice.language(), choice.options(), choice.current()).ifPresent(choice.store()));
+                choice.language(), choice.options(), choice.current(), choice.indentPrescribed())
+                .ifPresent(choice.store()));
     }
 
     /// Shows the plugin folder in the file manager.

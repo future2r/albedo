@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.Optional;
 import java.util.Properties;
 
 import name.ulbricht.albedo.spi.FormatSettings;
@@ -28,6 +29,8 @@ final class PropertiesFormatterTest {
                         FormatSettings.defaults()));
         assertEquals("a = x\\\n  y", this.formatter.format("a=x\\\ny",
                 FormatSettings.defaults().with(PropertiesFormatter.INDENT, 2)));
+        assertEquals("a = x\\\n\ty", this.formatter.format("a=x\\\ny",
+                FormatSettings.defaults().withIndent(Optional.of("\t"))));
     }
 
     @Test

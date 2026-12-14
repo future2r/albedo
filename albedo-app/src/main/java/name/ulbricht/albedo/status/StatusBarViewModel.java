@@ -22,6 +22,7 @@ import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.tabs.EditorTab;
 import name.ulbricht.albedo.tabs.EditorTabs;
+import name.ulbricht.albedo.tabs.Indent;
 
 import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.SelectionSegment;
@@ -34,6 +35,9 @@ final class StatusBarViewModel {
 
     /// How many problems the menu of the marks lists.
     static final int LISTED = 20;
+
+    /// The numbers of spaces the menu of the indentation offers.
+    static final List<Integer> SPACES = List.of(2, 4, 8);
 
     private final EditorTabs tabs;
     private final TaskStatus tasks;
@@ -154,6 +158,21 @@ final class StatusBarViewModel {
         return this.selected.flatMap(EditorTab::languageProperty).map(StatusBarViewModel::language).orElse("");
     }
 
+    /// How the lines of the selected document are indented.
+    ///
+    /// @return the text of the field
+    ObservableValue<String> indentProperty() {
+        return this.selected.flatMap(EditorTab::indentProperty).map(StatusBarViewModel::indent).orElse("");
+    }
+
+    /// Whether the indentation of the selected document comes from an EditorConfig file.
+    ///
+    /// @return `true` if it does
+    ObservableValue<Boolean> configuredProperty() {
+        return this.selected.flatMap(EditorTab::indentProperty)
+                .map(indent -> indent.source() == Indent.Source.EDITOR_CONFIG).orElse(false);
+    }
+
     /// Whether the language of the selected document was only detected from its content.
     ///
     /// @return `true` for a detected language
@@ -202,6 +221,46 @@ final class StatusBarViewModel {
                         choice == tab.lineSeparatorProperty().get() && !tab.mixedSeparatorsProperty().get(),
                         () -> this.tabs.changeLineSeparator(tab, choice)))
                 .toList();
+    }
+
+    /// Returns the menu of the indentation: the user chooses spaces or tabs for the document or follows the
+    /// EditorConfig files and the language again; below, the EditorConfig properties that apply and their files,
+    /// each of which it opens.
+    ///
+    /// @return the entries
+    List<MenuEntry> indentEntries() {
+        final var tab = this.selected.getValue();
+        if (tab == null || tab.indentProperty().get() == null) {
+            return List.of();
+        }
+        final var current = tab.indentProperty().get();
+        final var chosen = current.source() == Indent.Source.USER;
+        final var entries = new ArrayList<MenuEntry>();
+        for (final var spaces : SPACES) {
+            final var unit = " ".repeat(spaces);
+            entries.add(MenuEntry.radio(Messages.format("menu.indent.spaces", spaces),
+                    chosen && current.unit().equals(unit),
+                    () -> this.tabs.chooseIndent(tab, Optional.of(unit))));
+        }
+        entries.add(MenuEntry.radio(Messages.get("menu.indent.tabs"), chosen && current.tabs(),
+                () -> this.tabs.chooseIndent(tab, Optional.of("\t"))));
+        entries.add(MenuEntry.radio(Messages.get("menu.indent.follow"), !chosen,
+                () -> this.tabs.chooseIndent(tab, Optional.empty())));
+        entries.add(MenuEntry.separator());
+        final var config = tab.document().editorConfig();
+        if (config.isEmpty()) {
+            entries.add(MenuEntry.plain(Messages.get("menu.indent.none"), () -> { }).disabled(true));
+        }
+        config.values().forEach((key, value) -> entries.add(MenuEntry.plain(key + " = " + value, () -> { })
+                .disabled(true).verbatim()));
+        if (!config.sources().isEmpty()) {
+            entries.add(MenuEntry.separator());
+        }
+        for (final var source : config.sources()) {
+            entries.add(MenuEntry.plain(Messages.format("menu.indent.open", source),
+                    () -> this.tabs.open(List.of(source))).verbatim());
+        }
+        return entries;
     }
 
     /// Returns the menu of the encoding, which reopens or saves the document in another charset and switches the
@@ -300,6 +359,15 @@ final class StatusBarViewModel {
     /// @return the text of the field
     static String separator(final LineSeparator separator, final boolean mixed) {
         return mixed ? Messages.format("status.separator.mixed", separator.name()) : separator.name();
+    }
+
+    /// Describes the indentation of a document: the number of spaces of one level, or the width of a tab.
+    ///
+    /// @param indent the indentation
+    /// @return the text of the field
+    static String indent(final Indent indent) {
+        return indent.tabs() ? Messages.format("status.indent.tabs", indent.tabWidth())
+                : Messages.format("status.indent.spaces", indent.unit().length());
     }
 
     /// Describes an encoding: the name of the charset, and whether the file starts with a byte order mark.

@@ -10,6 +10,7 @@
       fx:id="root" styleClass="status-bar">
     <fx:define>
         <Tooltip fx:id="detectedTip" text="%status.language.detected"/>
+        <Tooltip fx:id="configuredTip" text="%status.indent.config"/>
     </fx:define>
 
     <Label fx:id="taskField" styleClass="status-field,status-menu-field,task-field" onMouseClicked="#showTaskMenu">
@@ -21,6 +22,7 @@
     <Region HBox.hgrow="ALWAYS"/>
     <Label fx:id="marksField" styleClass="status-field,status-menu-field,marks-field" onMouseClicked="#showMarksMenu"/>
     <Label fx:id="positionField" styleClass="status-field" onMouseClicked="#goToLine"/>
+    <Label fx:id="indentField" styleClass="status-field,status-menu-field" onMouseClicked="#showIndentMenu"/>
     <Label fx:id="separatorField" styleClass="status-field,status-menu-field" onMouseClicked="#showSeparatorMenu"/>
     <Label fx:id="encodingField" styleClass="status-field,status-menu-field" onMouseClicked="#showEncodingMenu"/>
     <Label fx:id="languageField" styleClass="status-field,status-menu-field" onMouseClicked="#showLanguageMenu"/>

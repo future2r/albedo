@@ -37,7 +37,7 @@ record JsonFormatter(boolean comments) implements Formatter {
         if (error.isPresent()) {
             throw new FormatException(error.get().message(), error.get().offset());
         }
-        final var writer = new Writer(text, settings.get(COMPACT), " ".repeat(settings.get(INDENT)));
+        final var writer = new Writer(text, settings.get(COMPACT), settings.indentUnit(INDENT));
         writer.write(new Lexer(text, false));
         return writer.result(text.endsWith("\n"));
     }

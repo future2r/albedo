@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-All 12 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
+All 13 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
 Ctrl+Shift+S, Ctrl+W); a window without documents shows the first shortcuts. Each open file is a tab that marks
 unsaved changes and asks before they are lost; undoing back to the saved text removes the mark. Save As onto a file
 that is open in another tab closes that tab, after asking if it has unsaved changes. The charset of a file comes from its byte
@@ -36,6 +36,17 @@ in the status bar goes to a line. The rules of the language add more: the bracke
 shown, Ctrl+/ comments the selected lines out and in again, Enter keeps the indentation and goes one level deeper
 after an opening bracket or a start tag, Tab and Shift+Tab move the selected lines, and a closing bracket typed on
 an empty line moves it back.
+
+Albedo follows the `.editorconfig` files of a file: those in its folder and above, up to one with `root = true`, the
+nearer and the later sections winning. `indent_style` and `indent_size` decide what Tab, Enter and Shift+Tab insert
+and how Format indents, before the unit of the language; `tab_width` is the width of a tab. `charset` and
+`end_of_line` never change an existing file: the charset is taken only for bytes that are not valid UTF-8, after a
+byte order mark and a declaration in the file, and the line separator only for a file with a single line; a new
+document takes both from the files of the opened folder. Before saving, `trim_trailing_whitespace` and
+`insert_final_newline` clean up the text as one edit that can be undone; Save As follows the files of the new name.
+The files are read when a document is opened or gets another name, not again when they change. The status bar shows
+the indentation (in italics when it comes from `.editorconfig`); its menu chooses spaces or tabs for the document,
+lists the properties that apply and opens their files.
 
 Files are read and written in the background, on virtual threads, in pieces of one megabyte; the editor receives
 the text of a large file ready to show, so the window never stops responding. Work that takes longer than a moment
@@ -91,7 +102,8 @@ HTML.
 
 Albedo knows only plain text by itself. Every file format is a language module that implements
 `name.ulbricht.albedo.spi.Language`; Properties, JSON and XML are the first ones. Everything that concerns one format
-lives in its module only, and the build checks that.
+lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig` or
+the user prescribes in `FormatSettings.indent()` and prefers it to an option of its own.
 
 The user interface is made of views in FXML. Each view has a class that loads `<View>.fxml` from next to it, a
 controller that binds the controls and runs their actions, and, where it has state or logic, a view model with

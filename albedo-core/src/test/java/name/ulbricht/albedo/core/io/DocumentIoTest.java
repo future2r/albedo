@@ -16,10 +16,12 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 
+import name.ulbricht.albedo.core.editorconfig.EditorConfig;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
@@ -215,6 +217,27 @@ final class DocumentIoTest {
         final var valid = write("valid.txt", "caf\u00e9".getBytes(StandardCharsets.UTF_8));
         assertEquals(Encoding.UTF_8, withFallback.read(valid, Optional.of(new Falling())).encoding(),
                 "valid UTF-8 comes before the fallback");
+    }
+
+    @Test
+    void theEditorConfigCharsetComesAfterWhatTheFileSays() throws IOException {
+        final var latin = new EditorConfig(Map.of("charset", "latin1", "end_of_line", "crlf"), List.of());
+        final var configured = new DocumentReader(StandardCharsets.US_ASCII, LineSeparator.LF).with(latin);
+        final var bytes = "café".getBytes(StandardCharsets.ISO_8859_1);
+        assertEquals(new TextFile("café", new Encoding(StandardCharsets.ISO_8859_1, false), LineSeparator.CRLF),
+                configured.read(write("latin.txt", bytes)),
+                "before the fallback of the reader, and its separator for a single line");
+        assertEquals(Encoding.UTF_8, configured.read(write("utf8.txt", "café".getBytes(StandardCharsets.UTF_8)))
+                .encoding(), "valid UTF-8 comes first");
+        final var marked = concat(Bom.of(StandardCharsets.UTF_8), "a".getBytes(StandardCharsets.UTF_8));
+        assertEquals(new Encoding(StandardCharsets.UTF_8, true), configured.read(write("bom.txt", marked)).encoding());
+        assertEquals(LineSeparator.LF, configured.read(write("lines.txt", "a\nb".getBytes(StandardCharsets.UTF_8)))
+                .lineSeparator(), "a file with more lines keeps its separator");
+
+        final var utf8 = new DocumentReader(StandardCharsets.US_ASCII, LineSeparator.LF)
+                .with(new EditorConfig(Map.of("charset", "utf-8"), List.of()));
+        assertEquals(StandardCharsets.ISO_8859_1, utf8.read(write("invalid.txt", bytes), Optional.of(new Falling()))
+                .encoding().charset(), "UTF-8 that is not valid leaves the fallback of the language");
     }
 
     private Path write(final String name, final byte[] bytes) throws IOException {

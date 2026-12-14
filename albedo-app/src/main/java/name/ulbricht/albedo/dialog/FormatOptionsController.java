@@ -21,6 +21,8 @@ final class FormatOptionsController {
 
     @FXML
     private GridPane fields;
+    @FXML
+    private Label indentNote;
 
     FormatOptionsController(final FormatOptionsViewModel model) {
         this.model = model;
@@ -28,6 +30,8 @@ final class FormatOptionsController {
 
     @FXML
     private void initialize() {
+        this.indentNote.setVisible(this.model.indentPrescribed());
+        this.indentNote.managedProperty().bind(this.indentNote.visibleProperty());
         var row = 0;
         for (final var field : this.model.fields()) {
             switch (field) {

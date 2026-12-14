@@ -18,6 +18,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import javafx.animation.PauseTransition;
@@ -34,6 +35,9 @@ import javafx.util.Subscription;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.document.Document;
+import name.ulbricht.albedo.core.edit.Whitespace;
+import name.ulbricht.albedo.core.editorconfig.EditorConfig;
+import name.ulbricht.albedo.core.editorconfig.EditorConfigLookup;
 import name.ulbricht.albedo.core.io.BinaryFileException;
 import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.io.DocumentWriter;
@@ -62,6 +66,7 @@ import name.ulbricht.albedo.spi.Diagnostic;
 import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.FormatException;
 import name.ulbricht.albedo.spi.FormatSettings;
+import name.ulbricht.albedo.spi.IndentRule;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Severity;
@@ -92,6 +97,9 @@ public final class EditorTabs {
     private final FileDialogs dialogs;
     private final ThemeManager themes;
     private final DiskWatcher watcher;
+    private final EditorConfigLookup editorConfigs = new EditorConfigLookup();
+    // the folder whose EditorConfig files a new document follows
+    private Supplier<Optional<Path>> folder = Optional::empty;
     private CompletableFuture<Void> watching = CompletableFuture.completedFuture(null);
 
     /// Creates the tabs, without any open document.
@@ -150,7 +158,16 @@ public final class EditorTabs {
         return this.pane.getTabs().stream().map(tab -> (EditorTab) tab.getUserData()).toList();
     }
 
-    /// Opens a new, empty document and selects it.
+    /// Names the folder whose EditorConfig files a new document follows until it is saved: usually the opened
+    /// folder.
+    ///
+    /// @param supplier tells the folder, empty while none is open
+    public void editorConfigFolder(final Supplier<Optional<Path>> supplier) {
+        this.folder = supplier;
+    }
+
+    /// Opens a new, empty document and selects it. It follows the EditorConfig files of the opened folder, which are
+    /// read in the background.
     ///
     /// @return the new document
     public EditorTab newFile() {
@@ -158,6 +175,7 @@ public final class EditorTabs {
         final var tab = new EditorTab(Document.untitled(Document.nextUntitled(documents), Encoding.UTF_8,
                 LineSeparator.system()));
         add(tab);
+        lookUpEditorConfig(tab);
         return tab;
     }
 
@@ -230,6 +248,7 @@ public final class EditorTabs {
                 } else {
                     final var tab = new EditorTab(Document.of(file, loaded.content()));
                     tab.document().modifiedTime(loaded.time());
+                    tab.document().editorConfig(loaded.editorConfig());
                     tab.editor().load(loaded.model());
                     language(tab, loaded.language());
                     add(tab);
@@ -242,13 +261,15 @@ public final class EditorTabs {
 
     /// Reads a file and the time it was last modified, finds its language and puts its text into a model for the
     /// editor; the time is taken first, so a later change is noticed. The language known from the file name takes
-    /// part in finding the charset.
+    /// part in finding the charset, and so do the EditorConfig files of the file.
     private Loaded read(final Path file, final Charset charset) throws IOException {
         final var time = Files.getLastModifiedTime(file);
         final var byName = this.resolver.byFileName(file);
-        final var content = charset == null ? this.reader.read(file, byName) : this.reader.read(file, charset);
+        final var config = this.editorConfigs.lookup(file);
+        final var reader = this.reader.with(config);
+        final var content = charset == null ? reader.read(file, byName) : reader.read(file, charset);
         final var language = this.resolver.resolve(Optional.of(file), content.text());
-        return new Loaded(content, time, EditorView.model(content.text()), language);
+        return new Loaded(content, time, EditorView.model(content.text()), language, config);
     }
 
     /// Compares the time a file was last modified with the time its document knows.
@@ -313,6 +334,7 @@ public final class EditorTabs {
                             tab.editor().head(LanguageResolver.HEAD)));
                 }
                 tab.update();
+                lookUpEditorConfig(tab);
             }
         }
     }
@@ -636,7 +658,23 @@ public final class EditorTabs {
                 Messages.format("mixed.text", document.lineSeparator().name()), Messages.get("mixed.confirm"))) {
             return CompletableFuture.completedFuture(false);
         }
-        return write(tab, file, false, false);
+        // a new file follows its own EditorConfig files already when it is cleaned up
+        final var config = document.isFile(file) ? CompletableFuture.completedFuture(document.editorConfig())
+                : this.tasks.submit(() -> this.editorConfigs.lookup(file));
+        return config.thenComposeAsync(found -> cleanUp(tab, found), FX)
+                .thenCompose(_ -> write(tab, file, false, false));
+    }
+
+    /// Removes white space at the end of lines and ends the text with a line separator, as the EditorConfig files
+    /// say; as one edit in the background that can be undone, and only if the text was not edited meanwhile.
+    private CompletableFuture<Boolean> cleanUp(final EditorTab tab, final EditorConfig config) {
+        final var trim = config.trimTrailingWhitespace().orElse(false);
+        final var finalNewline = config.insertFinalNewline().orElse(false);
+        if (!trim && !finalNewline) {
+            return CompletableFuture.completedFuture(true);
+        }
+        return transform(tab, Messages.format("task.cleanUp", tab.name()), text -> String.join("\n",
+                Whitespace.cleanUp(List.of(text.split("\n", -1)), trim, finalNewline)));
     }
 
     // replace: write substitutes for what the charset cannot hold; escaped: the language escaped the text already, so
@@ -675,6 +713,7 @@ public final class EditorTabs {
                     watch(document.path(), true);
                     language(tab, this.resolver.renamed(document.language(), file,
                             editor.head(LanguageResolver.HEAD)));
+                    lookUpEditorConfig(tab);
                 }
                 if (written.substitutes() == null) {
                     // a line separator or byte order mark chosen meanwhile is not in the file yet
@@ -720,6 +759,7 @@ public final class EditorTabs {
     private void add(final EditorTab tab) {
         watch(tab.document().path(), true);
         detectWhileTyping(tab);
+        applyIndent(tab);
         tab.update();
         this.pane.getTabs().add(tab.tab());
         select(tab);
@@ -728,23 +768,131 @@ public final class EditorTabs {
     /// Changes the language of a document and colours its text accordingly.
     private void language(final EditorTab tab, final LanguageChoice choice) {
         final var document = tab.document();
-        // a document that was never saved takes the charset of its language, unless the user chose another one
-        if (document.path().isEmpty() && document.encoding().equals(defaultEncoding(document.language()))) {
-            document.encoding(defaultEncoding(choice));
+        final var configFile = editorConfigFile(document);
+        // a document that was never saved takes the charset of its EditorConfig files or of its language, unless the
+        // user chose another one
+        if (document.path().isEmpty()
+                && document.encoding().equals(newEncoding(document.editorConfig(), document.language()))) {
+            document.encoding(newEncoding(document.editorConfig(), choice));
         }
         document.language(choice);
         // a language module that fails here leaves the document without its features, as plain text
         tab.editor().highlighter(choice.language().flatMap(language -> PluginCalls.call(language, "highlighter",
                 language::highlighter, Optional.empty())));
-        tab.editor().editingRules(choice.language().map(language -> PluginCalls.call(language, "editingRules",
+        tab.languageRules(choice.language().map(language -> PluginCalls.call(language, "editingRules",
                 language::editingRules, EditingRules.NONE)).orElse(EditingRules.NONE));
+        applyIndent(tab);
         tab.update();
         validate(tab);
+        if (document.path().isEmpty() && !editorConfigFile(document).equals(configFile)) {
+            // a new document with another extension may match other sections
+            lookUpEditorConfig(tab);
+        }
     }
 
-    private static Encoding defaultEncoding(final LanguageChoice choice) {
-        return new Encoding(choice.language().map(language -> PluginCalls.call(language, "defaultCharset",
-                language::defaultCharset, StandardCharsets.UTF_8)).orElse(StandardCharsets.UTF_8), false);
+    private static Encoding newEncoding(final EditorConfig config, final LanguageChoice choice) {
+        return config.charset().orElseGet(() -> new Encoding(choice.language().map(language -> PluginCalls.call(
+                language, "defaultCharset", language::defaultCharset, StandardCharsets.UTF_8))
+                .orElse(StandardCharsets.UTF_8), false));
+    }
+
+    /// Returns the file whose EditorConfig properties a document follows: its own file, or for a new document a
+    /// file in the opened folder with the first extension of its language.
+    private Optional<Path> editorConfigFile(final Document document) {
+        if (document.path().isPresent()) {
+            return document.path();
+        }
+        final var extension = document.language().language()
+                .flatMap(language -> PluginCalls.call(language, "extensions", language::extensions, Set.<String>of())
+                        .stream().sorted().findFirst())
+                .map(name -> "." + name).orElse("");
+        return this.folder.get().map(folder -> folder.toAbsolutePath().normalize().resolve("Untitled" + extension));
+    }
+
+    /// Finds the EditorConfig properties of a document in the background and applies them, unless the document got
+    /// another file meanwhile.
+    ///
+    /// @return completes on the JavaFX thread when they are applied
+    CompletableFuture<Void> lookUpEditorConfig(final EditorTab tab) {
+        final var file = editorConfigFile(tab.document());
+        if (file.isEmpty()) {
+            editorConfig(tab, EditorConfig.NONE);
+            return CompletableFuture.completedFuture(null);
+        }
+        return this.tasks.submit(() -> this.editorConfigs.lookup(file.get())).thenAcceptAsync(config -> {
+            if (tabs().contains(tab) && editorConfigFile(tab.document()).equals(file)) {
+                editorConfig(tab, config);
+            }
+        }, FX);
+    }
+
+    /// Gives a document new EditorConfig properties. A new document takes their charset and line separator, as
+    /// long as it still has the ones the properties before gave it.
+    private void editorConfig(final EditorTab tab, final EditorConfig config) {
+        final var document = tab.document();
+        final var before = document.editorConfig();
+        if (config.equals(before)) {
+            return;
+        }
+        if (document.path().isEmpty()) {
+            if (document.encoding().equals(newEncoding(before, document.language()))) {
+                document.encoding(newEncoding(config, document.language()));
+            }
+            if (document.lineSeparator() == before.endOfLine().orElse(LineSeparator.system())) {
+                document.lineSeparator(config.endOfLine().orElse(LineSeparator.system()));
+            }
+        }
+        document.editorConfig(config);
+        applyIndent(tab);
+        tab.update();
+    }
+
+    /// Returns the indentation the user or the EditorConfig files prescribe for a document, before the one of its
+    /// language.
+    private static Optional<String> prescribedIndent(final EditorTab tab) {
+        final var document = tab.document();
+        return document.indentChoice()
+                .or(() -> document.editorConfig().indentUnit(tab.languageRules().indent().unit()));
+    }
+
+    /// Gives the editor of a document the indentation of the user, of its EditorConfig files or of its language,
+    /// and the tab width of its EditorConfig files.
+    private static void applyIndent(final EditorTab tab) {
+        final var document = tab.document();
+        final var rules = tab.languageRules();
+        final var language = rules.indent().unit();
+        final var unit = prescribedIndent(tab).orElse(language);
+        tab.editor().editingRules(unit.equals(language) ? rules
+                : rules.withIndent(new IndentRule(unit, rules.indent().opens())));
+        tab.editor().tabSize(document.editorConfig().tabWidth());
+        final Indent.Source source;
+        if (document.indentChoice().isPresent()) {
+            source = Indent.Source.USER;
+        } else if (document.editorConfig().indentUnit(language).isPresent()) {
+            source = Indent.Source.EDITOR_CONFIG;
+        } else {
+            source = Indent.Source.LANGUAGE;
+        }
+        tab.indent(new Indent(unit, tab.editor().tabSize(), source));
+    }
+
+    /// Tells whether the user or the EditorConfig files prescribe the indentation of a document; formatting uses it
+    /// instead of an option of the formatter.
+    ///
+    /// @param tab the document
+    /// @return `true` if the indentation is prescribed
+    public boolean indentPrescribed(final EditorTab tab) {
+        return prescribedIndent(tab).isPresent();
+    }
+
+    /// Makes an indentation the user's choice for a document: Tab, Enter and formatting use it.
+    ///
+    /// @param tab the document
+    /// @param unit the text of one level, such as a tab or four spaces; empty to follow the EditorConfig files and
+    ///     the language again
+    public void chooseIndent(final EditorTab tab, final Optional<String> unit) {
+        tab.document().indentChoice(unit);
+        applyIndent(tab);
     }
 
     /// Detects the language of a document again when typing pauses, as long as the language is only a guess from
@@ -804,7 +952,8 @@ public final class EditorTabs {
     /// than a million characters.
     ///
     /// @param tab the document
-    /// @param settings the values of the options of the formatter
+    /// @param settings the values of the options of the formatter; the indentation the user or the EditorConfig files
+    ///     prescribe for the document is added
     /// @return completes with `true` once the text is formatted, `false` if the language has no formatter or
     ///     the text could not be formatted
     public CompletableFuture<Boolean> format(final EditorTab tab, final FormatSettings settings) {
@@ -812,8 +961,9 @@ public final class EditorTabs {
         if (formatter.isEmpty()) {
             return CompletableFuture.completedFuture(false);
         }
+        final var prescribed = settings.withIndent(prescribedIndent(tab));
         return transform(tab, Messages.format("task.format", tab.name()),
-                text -> formatter.get().format(text, settings));
+                text -> formatter.get().format(text, prescribed));
     }
 
     /// Runs a command of the language of a document on its text, in the background; the result replaces the
@@ -948,7 +1098,9 @@ public final class EditorTabs {
     /// @param time the time of the last modification, taken before reading
     /// @param model the text as the model of the editor
     /// @param language the language of the file
-    private record Loaded(TextFile content, FileTime time, CodeTextModel model, LanguageChoice language) {
+    /// @param editorConfig the EditorConfig properties of the file
+    private record Loaded(TextFile content, FileTime time, CodeTextModel model, LanguageChoice language,
+            EditorConfig editorConfig) {
     }
 
     /// A file that was written, with the time it was last modified.

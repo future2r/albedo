@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
+import name.ulbricht.albedo.core.editorconfig.EditorConfig;
 import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.core.task.Blocking;
 import name.ulbricht.albedo.core.task.TaskService;
@@ -23,10 +24,11 @@ import name.ulbricht.albedo.spi.Language;
 /// Reads text files.
 ///
 /// The charset is found in this order: a byte order mark, then a charset the language finds declared in the file,
-/// then UTF-8 if the bytes are valid UTF-8, then the fallback charset of the language, then the fallback charset of
-/// the reader (by default the charset of the operating system, `native.encoding`). Files without a byte
-/// order mark of UTF-16 or UTF-32 that have a NUL byte in their first 8 KB are refused as binary. The line
-/// separator found most often becomes the separator of the file; files with a single line get the default.
+/// then UTF-8 if the bytes are valid UTF-8, then the charset of the EditorConfig files (see [#with(EditorConfig)]),
+/// then the fallback charset of the language, then the fallback charset of the reader (by default the charset of the
+/// operating system, `native.encoding`). Files without a byte order mark of UTF-16 or UTF-32 that have a NUL byte in
+/// their first 8 KB are refused as binary. The line separator found most often becomes the separator of the file;
+/// files with a single line get the one of the EditorConfig files, otherwise the default.
 public final class DocumentReader {
 
     /// How many bytes at the start of a file are checked for NUL bytes.
@@ -41,14 +43,34 @@ public final class DocumentReader {
 
     private final Charset fallback;
     private final LineSeparator defaultSeparator;
+    // the charset of the EditorConfig files, before the fallback of the language
+    private final Optional<Charset> configured;
 
     /// Creates a reader.
     ///
     /// @param fallback the charset for files without a byte order mark that are not valid UTF-8
     /// @param defaultSeparator the separator of files that have only one line
     public DocumentReader(final Charset fallback, final LineSeparator defaultSeparator) {
+        this(fallback, defaultSeparator, Optional.empty());
+    }
+
+    private DocumentReader(final Charset fallback, final LineSeparator defaultSeparator,
+            final Optional<Charset> configured) {
         this.fallback = fallback;
         this.defaultSeparator = defaultSeparator;
+        this.configured = configured;
+    }
+
+    /// Returns a reader that follows the EditorConfig files of the file to read: their charset is taken for bytes
+    /// that are not valid UTF-8, before the fallback of the language (UTF-8 itself is no help then), and their line
+    /// separator for a file with a single line. What the file says itself, its byte order mark, a declaration or
+    /// valid UTF-8, still comes first.
+    ///
+    /// @param config the EditorConfig properties of the file
+    /// @return the reader
+    public DocumentReader with(final EditorConfig config) {
+        return new DocumentReader(this.fallback, config.endOfLine().orElse(this.defaultSeparator),
+                config.charset().map(Encoding::charset).filter(charset -> !charset.equals(StandardCharsets.UTF_8)));
     }
 
     /// Creates a reader with the charset and the line separator of the operating system.
@@ -138,8 +160,8 @@ public final class DocumentReader {
             return content(strict(StandardCharsets.UTF_8, ByteBuffer.wrap(bytes)), Encoding.UTF_8, false);
         } catch (CharacterCodingException _) {
             // bytes the fallback cannot decode either are replaced, and the text tells about it
-            return decode(bytes, language.flatMap(known -> PluginCalls.call(known, "fallbackCharset",
-                    known::fallbackCharset, Optional.empty())).orElse(this.fallback));
+            return decode(bytes, this.configured.or(() -> language.flatMap(known -> PluginCalls.call(known,
+                    "fallbackCharset", known::fallbackCharset, Optional.empty()))).orElse(this.fallback));
         }
     }
 

@@ -1,22 +1,39 @@
 package name.ulbricht.albedo.status;
 
+import static name.ulbricht.albedo.FxTesting.await;
+import static name.ulbricht.albedo.FxTesting.onFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
+import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.language.LanguageChoice;
+import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.language.LanguageResolver;
+import name.ulbricht.albedo.core.settings.SettingsStore;
+import name.ulbricht.albedo.core.task.TaskService;
+import name.ulbricht.albedo.core.testing.InMemoryPreferences;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
+import name.ulbricht.albedo.core.workspace.DiskWatcher;
+import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.editor.Mark;
 import name.ulbricht.albedo.spi.Severity;
+import name.ulbricht.albedo.tabs.EditorTabs;
+import name.ulbricht.albedo.tabs.Indent;
+import name.ulbricht.albedo.theme.Theme;
+import name.ulbricht.albedo.theme.ThemeManager;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 final class StatusBarViewModelTest {
 
@@ -59,5 +76,41 @@ final class StatusBarViewModelTest {
         assertEquals("UTF-8", StatusBarViewModel.encoding(Encoding.UTF_8));
         assertEquals("UTF-16LE with BOM", StatusBarViewModel.encoding(new Encoding(StandardCharsets.UTF_16LE, true)));
         assertEquals("ISO-8859-1", StatusBarViewModel.encoding(new Encoding(StandardCharsets.ISO_8859_1, false)));
+    }
+
+    @Test
+    void indents() {
+        assertEquals("Spaces: 4", StatusBarViewModel.indent(new Indent("    ", 8, Indent.Source.LANGUAGE)));
+        assertEquals("Tab Size: 3", StatusBarViewModel.indent(new Indent("\t", 3, Indent.Source.EDITOR_CONFIG)));
+    }
+
+    @Test
+    void theMenuOfTheIndentationChoosesAndShowsTheEditorConfig(@TempDir final Path directory) throws Exception {
+        final var config = Files.writeString(directory.resolve(".editorconfig"), "root = true\n[*]\nindent_size = 3\n");
+        final var file = Files.writeString(directory.resolve("a.txt"), "a");
+        try (var tasks = new TaskService(); var watcher = new DiskWatcher(_ -> { })) {
+            final var tabs = onFx(() -> new EditorTabs(tasks, new DocumentReader(StandardCharsets.UTF_8,
+                    LineSeparator.LF), new LanguageResolver(new LanguageRegistry(List.of())),
+                    new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories()),
+                    new ThemeManager(Theme.LIGHT), watcher));
+            final var model = onFx(() -> new StatusBarViewModel(tabs, tasks));
+            await(onFx(() -> tabs.open(List.of(file))));
+            // plain text indents with tabs, which the size of the EditorConfig file does not change
+            assertEquals("Tab Size: 3", onFx(() -> model.indentProperty().getValue()));
+            assertEquals(false, onFx(() -> model.configuredProperty().getValue()));
+
+            final var entries = onFx(model::indentEntries);
+            assertEquals(List.of("Indent with 2 Spaces", "Indent with 4 Spaces", "Indent with 8 Spaces",
+                    "Indent with _Tabs", "_Follow .editorconfig and Language", "", "indent_size = 3", "",
+                    "Open " + config.toAbsolutePath().normalize()),
+                    entries.stream().map(MenuEntry::text).toList());
+            assertEquals(true, entries.get(4).selected());
+            onFx(() -> {
+                entries.get(1).action().run();
+                return null;
+            });
+            assertEquals("Spaces: 4", onFx(() -> model.indentProperty().getValue()));
+            assertEquals(true, onFx(() -> model.indentEntries().get(1).selected()));
+        }
     }
 }

@@ -74,6 +74,8 @@ final class MainViewModel {
         this.tabs = new EditorTabs(tasks, DocumentReader.system(), new LanguageResolver(languages), this.dialogs,
                 this.themes, watcher);
         this.tree = new WorkspaceTree(tasks, watcher, file -> this.tabs.open(List.of(file)));
+        this.tabs.editorConfigFolder(
+                () -> Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root));
         TreeActions.install(this.tree, this.tabs, tasks, this.themes, FileManager.system());
         // the tree shows the selected document, also after it was saved under another name; two tabs may have the
         // same name, so a new selection counts on its own
@@ -226,8 +228,10 @@ final class MainViewModel {
         }
         final var id = language.get().id();
         final var options = formatter.get().options();
+        final var prescribed = Optional.ofNullable(this.tabs.selectedProperty().get())
+                .map(this.tabs::indentPrescribed).orElse(false);
         return Optional.of(new FormatChoice(language.get().displayName(), options,
-                this.settings.formatSettings(id, options),
+                this.settings.formatSettings(id, options), prescribed,
                 chosen -> this.settings.formatSettings(id, options, chosen)));
     }
 
@@ -337,8 +341,9 @@ final class MainViewModel {
     /// @param language the name of the language
     /// @param options the options of its formatter
     /// @param current the values the user chose so far
+    /// @param indentPrescribed `true` if the user or an EditorConfig file prescribes the indentation of the document
     /// @param store keeps the values the user chose
     record FormatChoice(String language, List<FormatOption<?>> options, FormatSettings current,
-            Consumer<FormatSettings> store) {
+            boolean indentPrescribed, Consumer<FormatSettings> store) {
     }
 }

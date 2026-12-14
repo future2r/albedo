@@ -20,6 +20,7 @@ import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.editor.EditorView;
+import name.ulbricht.albedo.spi.EditingRules;
 
 /// One open document: its tab and its editor.
 ///
@@ -37,10 +38,13 @@ public final class EditorTab {
     private final ReadOnlyBooleanWrapper mixedSeparators = new ReadOnlyBooleanWrapper(this, "mixedSeparators");
     private final ReadOnlyStringWrapper displayName = new ReadOnlyStringWrapper(this, "displayName");
     private final ReadOnlyObjectWrapper<LanguageChoice> language = new ReadOnlyObjectWrapper<>(this, "language");
+    private final ReadOnlyObjectWrapper<Indent> indent = new ReadOnlyObjectWrapper<>(this, "indent");
     private final ReadOnlyObjectWrapper<Optional<Path>> path =
             new ReadOnlyObjectWrapper<>(this, "path", Optional.empty());
     private final BorderPane content = new BorderPane();
     private int writing;
+    // the rules of the language, before the indentation of the EditorConfig files or the user replaces its unit
+    private EditingRules languageRules = EditingRules.NONE;
     private FindBarView findBar;
 
     EditorTab(final Document document) {
@@ -89,6 +93,34 @@ public final class EditorTab {
     /// @return the property
     public ReadOnlyObjectProperty<LanguageChoice> languageProperty() {
         return this.language.getReadOnlyProperty();
+    }
+
+    /// Returns how the lines of the document are indented.
+    ///
+    /// @return the property, `null` until the language of the document is known
+    public ReadOnlyObjectProperty<Indent> indentProperty() {
+        return this.indent.getReadOnlyProperty();
+    }
+
+    /// Returns the editing rules of the language of the document, with the unit of indentation of the language.
+    ///
+    /// @return the rules
+    EditingRules languageRules() {
+        return this.languageRules;
+    }
+
+    /// Changes the editing rules of the language of the document.
+    ///
+    /// @param rules the rules
+    void languageRules(final EditingRules rules) {
+        this.languageRules = rules;
+    }
+
+    /// Shows how the lines of the document are indented.
+    ///
+    /// @param value the indentation
+    void indent(final Indent value) {
+        this.indent.set(value);
     }
 
     /// The file of the document, which changes when it is saved under another name.

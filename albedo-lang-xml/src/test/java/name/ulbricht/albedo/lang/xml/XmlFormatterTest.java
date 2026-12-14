@@ -3,6 +3,8 @@ package name.ulbricht.albedo.lang.xml;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.Optional;
+
 import name.ulbricht.albedo.spi.FormatException;
 import name.ulbricht.albedo.spi.FormatSettings;
 
@@ -40,6 +42,8 @@ final class XmlFormatterTest {
                 this.formatter.format("<doc><p>Some <b>bold</b>\n   text</p><pre xml:space=\"preserve\">\n  <x/>\n"
                         + "</pre><c><![CDATA[ <raw> ]]></c></doc>",
                         FormatSettings.defaults().with(XmlFormatter.INDENT, 4)));
+        assertEquals("<a>\n\t<b/>\n</a>", this.formatter.format("<a><b/></a>",
+                FormatSettings.defaults().withIndent(Optional.of("\t"))));
     }
 
     @Test

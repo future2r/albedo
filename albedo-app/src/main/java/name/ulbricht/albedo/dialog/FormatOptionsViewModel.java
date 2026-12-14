@@ -15,12 +15,17 @@ import name.ulbricht.albedo.spi.FormatSettings;
 final class FormatOptionsViewModel {
 
     private final List<Field> fields = new ArrayList<>();
+    private final boolean indentPrescribed;
 
     /// Creates the view model.
     ///
     /// @param options the options of the formatter
     /// @param current the values to start with
-    FormatOptionsViewModel(final List<FormatOption<?>> options, final FormatSettings current) {
+    /// @param indentPrescribed `true` if the user or an EditorConfig file prescribes the indentation of the document,
+    ///     which then comes before an option for it
+    FormatOptionsViewModel(final List<FormatOption<?>> options, final FormatSettings current,
+            final boolean indentPrescribed) {
+        this.indentPrescribed = indentPrescribed;
         for (final var option : options) {
             this.fields.add(switch (option.defaultValue()) {
                 case Boolean _ -> {
@@ -36,6 +41,13 @@ final class FormatOptionsViewModel {
                 default -> throw new IllegalArgumentException("Unknown option: " + option);
             });
         }
+    }
+
+    /// Tells whether the indentation of the document is prescribed, so an option for it does not count.
+    ///
+    /// @return `true` if it is prescribed
+    boolean indentPrescribed() {
+        return this.indentPrescribed;
     }
 
     /// Returns the values of the options, in the order of the options.

@@ -348,7 +348,8 @@
     -fx-text-fill: -a-text;
 }
 
-.status-field.detected {
+.status-field.detected,
+.status-field.configured {
     -fx-font-style: italic;
 }
 
@@ -393,6 +394,15 @@
 .format-options {
     -fx-hgap: 10;
     -fx-vgap: 10;
+}
+
+.format-options-box {
+    -fx-spacing: 12;
+}
+
+.format-note {
+    -fx-max-width: 360;
+    -fx-opacity: 0.75;
 }
 
 .task-field {

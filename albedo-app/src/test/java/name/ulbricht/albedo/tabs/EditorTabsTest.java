@@ -492,6 +492,127 @@ final class EditorTabsTest {
     }
 
     /// Writes a file as someone else would, a little later than Albedo saw it, and reports the change.
+    @Test
+    void theIndentationComesFromTheUserTheEditorConfigFilesOrTheLanguage() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), """
+                root = true
+                [*]
+                indent_style = tab
+                tab_width = 3
+                [*.alpha]
+                indent_style = space
+                indent_size = 4
+                """);
+        final var alpha = open(Files.writeString(this.directory.resolve("a.alpha"), "a"));
+        assertEquals(new Indent("    ", onFx(() -> alpha.editor().tabSize()), Indent.Source.EDITOR_CONFIG),
+                onFx(() -> alpha.indentProperty().get()));
+        assertEquals("    ", onFx(() -> alpha.editor().editingRules().indent().unit()));
+        assertTrue(onFx(() -> alpha.editor().editingRules().brackets().size() == 2), "the rules of the language stay");
+        assertTrue(onFx(() -> this.tabs.indentPrescribed(alpha)));
+
+        final var text = open(Files.writeString(this.directory.resolve("b.txt"), "b"));
+        assertEquals(new Indent("\t", 3, Indent.Source.EDITOR_CONFIG), onFx(() -> text.indentProperty().get()));
+        assertEquals(3, onFx(() -> text.editor().tabSize()));
+
+        onFx(() -> {
+            this.tabs.chooseIndent(text, Optional.of("  "));
+            return null;
+        });
+        assertEquals(new Indent("  ", 3, Indent.Source.USER), onFx(() -> text.indentProperty().get()));
+        assertEquals("  ", onFx(() -> text.editor().editingRules().indent().unit()));
+        onFx(() -> {
+            this.tabs.chooseIndent(text, Optional.empty());
+            return null;
+        });
+        assertEquals(Indent.Source.EDITOR_CONFIG, onFx(() -> text.indentProperty().get().source()));
+    }
+
+    @Test
+    void withoutEditorConfigTheLanguageIndents() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), "root = true\n");
+        final var alpha = open(Files.writeString(this.directory.resolve("a.alpha"), "a"));
+        assertEquals(new Indent("  ", onFx(() -> alpha.editor().tabSize()), Indent.Source.LANGUAGE),
+                onFx(() -> alpha.indentProperty().get()));
+        assertFalse(onFx(() -> this.tabs.indentPrescribed(alpha)));
+    }
+
+    @Test
+    void savingCleansUpWhiteSpaceAsOneEdit() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), """
+                root = true
+                [*]
+                trim_trailing_whitespace = true
+                insert_final_newline = true
+                """);
+        final var file = Files.writeString(this.directory.resolve("clean.txt"), "a  \nb\t");
+        final var tab = open(file);
+        onFx(() -> tab.editor().area().appendText(" c "));
+        assertTrue(save(tab));
+        assertEquals("a\nb\t c\n", Files.readString(file));
+        assertEquals("a\nb\t c\n", onFx(() -> tab.editor().text()));
+        assertFalse(onFx(() -> tab.editor().isModified()));
+        onFx(() -> {
+            tab.editor().area().getModel().undo(null);
+            return null;
+        });
+        assertEquals("a  \nb\t c ", onFx(() -> tab.editor().text()), "the clean-up is one edit");
+    }
+
+    @Test
+    void aNewFileFollowsTheEditorConfigFilesOfTheFolder() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), """
+                root = true
+                [*]
+                charset = latin1
+                end_of_line = crlf
+                [*.alpha]
+                indent_style = tab
+                """);
+        onFx(() -> {
+            this.tabs.editorConfigFolder(() -> Optional.of(this.directory));
+            return null;
+        });
+        final var tab = onFx(() -> this.tabs.newFile());
+        eventually("the EditorConfig files are read", () -> !tab.document().editorConfig().isEmpty());
+        assertEquals(new Encoding(StandardCharsets.ISO_8859_1, false), onFx(() -> tab.encodingProperty().get()));
+        assertEquals(LineSeparator.CRLF, onFx(() -> tab.lineSeparatorProperty().get()));
+        assertEquals(Indent.Source.LANGUAGE, onFx(() -> tab.indentProperty().get().source()));
+
+        onFx(() -> {
+            this.tabs.chooseLanguage(tab, Optional.of(ALPHA));
+            return null;
+        });
+        eventually("a new extension matches other sections",
+                () -> tab.indentProperty().get().source() == Indent.Source.EDITOR_CONFIG);
+        assertEquals("\t", onFx(() -> tab.indentProperty().get().unit()));
+        assertEquals(new Encoding(StandardCharsets.ISO_8859_1, false), onFx(() -> tab.encodingProperty().get()),
+                "the charset of the EditorConfig files comes before the one of the language");
+    }
+
+    @Test
+    void savingAsFollowsTheEditorConfigFilesOfTheNewFile() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), """
+                root = true
+                [sub/*]
+                indent_style = space
+                indent_size = 8
+                insert_final_newline = true
+                """);
+        Files.createDirectories(this.directory.resolve("sub"));
+        final var file = this.directory.resolve("sub/new.txt");
+        final var tab = onFx(() -> this.tabs.newFile());
+        final var saved = onFx(() -> {
+            tab.editor().area().appendText("text");
+            return this.tabs.saveAs(tab, file);
+        });
+        assertTrue(await(saved));
+        assertEquals("text" + LineSeparator.system().separator(), Files.readString(file),
+                "cleaned up as the new file says");
+        eventually("the new file decides the indentation",
+                () -> tab.indentProperty().get().source() == Indent.Source.EDITOR_CONFIG);
+        assertEquals(" ".repeat(8), onFx(() -> tab.indentProperty().get().unit()));
+    }
+
     private void changeOnDisk(final Path file, final String text) throws Exception {
         final var time = Files.getLastModifiedTime(file).toInstant();
         Files.writeString(file, text);

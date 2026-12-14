@@ -38,10 +38,12 @@ public final class FormatOptionsDialog {
     /// @param language the name of the language, for the title
     /// @param options the options of the formatter
     /// @param current the values so far
+    /// @param indentPrescribed `true` if the user or an EditorConfig file prescribes the indentation of the document;
+    ///     the dialog tells that it comes before an option for it
     /// @return the chosen values, empty if the user cancelled
     public static Optional<FormatSettings> choose(final Window owner, final ThemeManager themes, final String language,
-            final List<FormatOption<?>> options, final FormatSettings current) {
-        final var form = form(options, current);
+            final List<FormatOption<?>> options, final FormatSettings current, final boolean indentPrescribed) {
+        final var form = form(options, current, indentPrescribed);
         final var dialog = new Dialog<FormatSettings>();
         dialog.initOwner(owner);
         dialog.setTitle(Messages.format("formatOptions.title", language));
@@ -55,9 +57,11 @@ public final class FormatOptionsDialog {
     ///
     /// @param options the options
     /// @param current the values to show
+    /// @param indentPrescribed `true` to tell that the indentation of the document is prescribed
     /// @return the form
-    static Form form(final List<FormatOption<?>> options, final FormatSettings current) {
-        final var model = new FormatOptionsViewModel(options, current);
+    static Form form(final List<FormatOption<?>> options, final FormatSettings current,
+            final boolean indentPrescribed) {
+        final var model = new FormatOptionsViewModel(options, current, indentPrescribed);
         final var controller = new FormatOptionsController(model);
         final DialogPane pane = Views.load(FormatOptionsDialog.class, controller);
         return new Form(pane, controller.fields(), settings -> {

@@ -28,6 +28,9 @@ final class StatusBarController {
     /// The style class of the marks while the document has errors.
     static final String ERRORS = "has-errors";
 
+    /// The style class of an indentation that comes from an EditorConfig file.
+    static final String CONFIGURED = "configured";
+
     private final StatusBarViewModel model;
 
     @FXML
@@ -43,6 +46,8 @@ final class StatusBarController {
     @FXML
     private Label positionField;
     @FXML
+    private Label indentField;
+    @FXML
     private Label separatorField;
     @FXML
     private Label encodingField;
@@ -50,6 +55,8 @@ final class StatusBarController {
     private Label languageField;
     @FXML
     private Tooltip detectedTip;
+    @FXML
+    private Tooltip configuredTip;
 
     StatusBarController(final StatusBarViewModel model) {
         this.model = model;
@@ -72,6 +79,12 @@ final class StatusBarController {
         this.positionField.textProperty().bind(this.model.positionProperty());
 
         final var document = this.model.documentProperty();
+        show(this.indentField, this.model.indentProperty().map(text -> !text.isEmpty()));
+        this.indentField.textProperty().bind(this.model.indentProperty());
+        this.model.configuredProperty().subscribe(configured -> {
+            style(this.indentField, CONFIGURED, configured);
+            this.indentField.setTooltip(configured ? this.configuredTip : null);
+        });
         show(this.separatorField, document);
         this.separatorField.textProperty().bind(this.model.separatorProperty());
         show(this.encodingField, document);
@@ -109,6 +122,11 @@ final class StatusBarController {
     @FXML
     private void goToLine() {
         this.model.goToLine();
+    }
+
+    @FXML
+    private void showIndentMenu(final MouseEvent event) {
+        menu(event, this.model::indentEntries);
     }
 
     @FXML

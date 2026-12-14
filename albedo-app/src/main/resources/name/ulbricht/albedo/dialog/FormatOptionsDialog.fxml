@@ -1,8 +1,11 @@
 <?import javafx.scene.control.ButtonType?>
 <?import javafx.scene.control.DialogPane?>
+<?import javafx.scene.control.Label?>
 <?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.VBox?>
 
-<!-- Asks for the options of a formatter; the controller adds one row of the grid for each option -->
+<!-- Asks for the options of a formatter; the controller adds one row of the grid for each option. The note below is
+     shown when the indentation of the document is prescribed. -->
 <DialogPane xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
             fx:controller="name.ulbricht.albedo.dialog.FormatOptionsController">
     <buttonTypes>
@@ -10,6 +13,9 @@
         <ButtonType fx:constant="CANCEL"/>
     </buttonTypes>
     <content>
-        <GridPane fx:id="fields" styleClass="format-options"/>
+        <VBox styleClass="format-options-box">
+            <GridPane fx:id="fields" styleClass="format-options"/>
+            <Label fx:id="indentNote" styleClass="format-note" text="%formatOptions.indentPrescribed" wrapText="true"/>
+        </VBox>
     </content>
 </DialogPane>

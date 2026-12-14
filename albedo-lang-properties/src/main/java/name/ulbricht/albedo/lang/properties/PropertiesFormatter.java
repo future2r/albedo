@@ -27,7 +27,7 @@ final class PropertiesFormatter implements Formatter {
     @Override
     public String format(final String text, final FormatSettings settings) {
         final var align = settings.get(ALIGN);
-        final var indent = " ".repeat(settings.get(INDENT));
+        final var indent = settings.indentUnit(INDENT);
         final var entries = Entries.parse(text);
         final var lines = new ArrayList<String>();
         var index = 0;

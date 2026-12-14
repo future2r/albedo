@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.Objects;
 import java.util.Optional;
 
+import name.ulbricht.albedo.core.editorconfig.EditorConfig;
 import name.ulbricht.albedo.core.io.TextFile;
 import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.text.Encoding;
@@ -25,6 +26,8 @@ public final class Document {
     private boolean replacedBytes;
     private FileTime modifiedTime;
     private LanguageChoice language = new LanguageChoice.Fallback();
+    private EditorConfig editorConfig = EditorConfig.NONE;
+    private String indentChoice;
 
     private Document(final Path path, final int untitled, final Encoding encoding,
             final LineSeparator lineSeparator, final boolean mixedSeparators, final boolean replacedBytes) {
@@ -153,6 +156,35 @@ public final class Document {
     /// @param choice the new choice
     public void language(final LanguageChoice choice) {
         this.language = Objects.requireNonNull(choice, "choice");
+    }
+
+    /// Returns the EditorConfig properties that apply to the file of the document.
+    ///
+    /// @return the properties; [EditorConfig#NONE] until they are known
+    public EditorConfig editorConfig() {
+        return this.editorConfig;
+    }
+
+    /// Changes the EditorConfig properties of the document, when its file was read or got another name.
+    ///
+    /// @param config the properties
+    public void editorConfig(final EditorConfig config) {
+        this.editorConfig = Objects.requireNonNull(config, "config");
+    }
+
+    /// Returns the indentation the user chose for this document; it comes before the EditorConfig files and the
+    /// language.
+    ///
+    /// @return the text of one level, such as a tab or four spaces; empty if the user chose none
+    public Optional<String> indentChoice() {
+        return Optional.ofNullable(this.indentChoice);
+    }
+
+    /// Changes the indentation the user chose for this document.
+    ///
+    /// @param unit the text of one level, or empty to follow the EditorConfig files and the language again
+    public void indentChoice(final Optional<String> unit) {
+        this.indentChoice = unit.orElse(null);
     }
 
     /// Records when the file was last modified, after it was read or written.

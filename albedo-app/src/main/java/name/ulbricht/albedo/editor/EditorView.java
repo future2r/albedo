@@ -3,6 +3,7 @@ package name.ulbricht.albedo.editor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import javafx.application.Platform;
@@ -45,6 +46,7 @@ public final class EditorView {
     private static final long NONE = -1;
 
     private final CodeArea area = new CodeArea();
+    private final int defaultTabSize = this.area.getTabSize();
     private final ReadOnlyBooleanWrapper modified = new ReadOnlyBooleanWrapper(this, "modified");
     private final StyledTextModel.Listener edits = change -> {
         if (change.isEdit()) {
@@ -349,6 +351,20 @@ public final class EditorView {
     /// @return the rules
     public EditingRules editingRules() {
         return this.rules;
+    }
+
+    /// Changes how many columns a tab takes.
+    ///
+    /// @param columns the columns, or empty for the default of the editor
+    public void tabSize(final OptionalInt columns) {
+        this.area.setTabSize(columns.orElse(this.defaultTabSize));
+    }
+
+    /// Returns how many columns a tab takes.
+    ///
+    /// @return the columns
+    public int tabSize() {
+        return this.area.getTabSize();
     }
 
     /// Gives the matches of a search a background. They are found in the background, so a slow pattern does not

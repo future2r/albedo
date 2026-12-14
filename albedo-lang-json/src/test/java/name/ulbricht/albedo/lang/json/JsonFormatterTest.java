@@ -3,6 +3,8 @@ package name.ulbricht.albedo.lang.json;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.Optional;
+
 import name.ulbricht.albedo.spi.FormatException;
 import name.ulbricht.albedo.spi.FormatSettings;
 
@@ -27,6 +29,9 @@ final class JsonFormatterTest {
                 """, this.json.format("{\"a\":[1,2],\"b\" : { },\n\"c\":[]}\n", FormatSettings.defaults()));
         assertEquals("[\n    true\n]", this.json.format("[true]",
                 FormatSettings.defaults().with(JsonFormatter.INDENT, 4)));
+        assertEquals("[\n\ttrue\n]", this.json.format("[true]",
+                FormatSettings.defaults().with(JsonFormatter.INDENT, 4).withIndent(Optional.of("\t"))),
+                "a prescribed indentation comes first");
     }
 
     @Test

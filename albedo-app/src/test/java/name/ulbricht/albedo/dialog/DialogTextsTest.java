@@ -47,7 +47,7 @@ final class DialogTextsTest {
     void theOptionsOfAFormatterBecomeFields() throws Exception {
         final var chosen = onFx(() -> {
             final var form = FormatOptionsDialog.form(List.of(TestLanguage.UPPER, TestLanguage.WIDTH),
-                    FormatSettings.defaults().with(TestLanguage.WIDTH, 100));
+                    FormatSettings.defaults().with(TestLanguage.WIDTH, 100), false);
             final var box = (CheckBox) form.fields().getChildren().get(0);
             final var spinner = (Spinner<?>) form.fields().getChildren().get(2);
             assertEquals(100, spinner.getValue());
@@ -62,6 +62,16 @@ final class DialogTextsTest {
         final var expected = FormatSettings.defaults().with(TestLanguage.UPPER, true);
         assertEquals(List.of(expected.with(TestLanguage.WIDTH, 100), expected.with(TestLanguage.WIDTH, 120),
                 expected.with(TestLanguage.WIDTH, 120)), chosen);
+    }
+
+    @Test
+    void aPrescribedIndentationIsNoted() throws Exception {
+        final var shown = onFx(() -> List.of(
+                FormatOptionsDialog.form(List.of(TestLanguage.WIDTH), FormatSettings.defaults(), true).pane()
+                        .lookup(".format-note").isVisible(),
+                FormatOptionsDialog.form(List.of(TestLanguage.WIDTH), FormatSettings.defaults(), false).pane()
+                        .lookup(".format-note").isVisible()));
+        assertEquals(List.of(true, false), shown);
     }
 
     @Test
