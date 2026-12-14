@@ -7,6 +7,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
@@ -20,5 +21,6 @@ jobs:
           java-version: '27'
           cache: maven
 
+      # The runner has no display: the tests use the headless platform of JavaFX.
       - name: Build with Maven
-        run: ./mvnw --batch-mode verify
+        run: ./mvnw --batch-mode verify -Dtest.jvm.options=-Dglass.platform=Headless

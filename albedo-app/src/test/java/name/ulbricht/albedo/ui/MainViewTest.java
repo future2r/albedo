@@ -61,6 +61,7 @@ import name.ulbricht.albedo.theme.Theme;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 
 import jfx.incubator.scene.control.richtext.CodeArea;
@@ -315,6 +316,8 @@ final class MainViewTest {
     }
 
     @Test
+    // the headless platform of JavaFX cannot map a character to a key, which a shortcut such as Ctrl++ needs
+    @DisabledIfSystemProperty(named = "glass.platform", matches = "Headless", disabledReason = "no key for a character")
     void theKeysOfTheLineCommandsChangeTheDocumentOnlyFromItsEditor() throws Exception {
         final var file = Files.writeString(this.directory.resolve("text.alpha"), "a\nb");
         await(onFx(() -> this.window.tabs().open(List.of(file))));
@@ -335,6 +338,8 @@ final class MainViewTest {
     }
 
     @Test
+    // the headless platform of JavaFX cannot map a character to a key, which a shortcut such as Ctrl++ needs
+    @DisabledIfSystemProperty(named = "glass.platform", matches = "Headless", disabledReason = "no key for a character")
     void theViewMenuFollowsItsKeysAndTheMouseWheel() throws Exception {
         final var size = EditorView.defaultFont().getSize();
         final var seen = onFx(() -> {
