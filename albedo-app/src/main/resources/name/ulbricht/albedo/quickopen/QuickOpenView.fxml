@@ -1,0 +1,26 @@
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<!--
+    Quick Open, over the editors: a layer as large as they are, which closes Quick Open when it is clicked, and on top
+    of it the box with the field, the list of the files and a footer. The controller adds the cells of the list.
+-->
+<StackPane xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+           fx:controller="name.ulbricht.albedo.quickopen.QuickOpenController"
+           fx:id="root" styleClass="quick-open-layer" onMousePressed="#layerPressed">
+    <VBox fx:id="box" styleClass="quick-open" StackPane.alignment="TOP_CENTER" maxHeight="-Infinity">
+        <TextField fx:id="field" styleClass="quick-open-field" promptText="%quickOpen.prompt"
+                   onKeyPressed="#fieldKeyPressed"/>
+        <ListView fx:id="list" styleClass="quick-open-list" focusTraversable="false"/>
+        <HBox styleClass="quick-open-footer">
+            <Label text="%quickOpen.keys" styleClass="quick-open-keys" minWidth="-Infinity"/>
+            <Region HBox.hgrow="ALWAYS"/>
+            <Label fx:id="status" styleClass="quick-open-status"/>
+        </HBox>
+    </VBox>
+</StackPane>

@@ -20,12 +20,17 @@ public final class FileFilter {
     /// A filter that takes every file.
     public static final FileFilter ALL = of("", "");
 
+    // the globs as they were typed, to compare filters
+    private final List<String> includeText;
+    private final List<String> excludeText;
     private final List<Glob> include;
     private final List<Glob> exclude;
 
-    private FileFilter(final List<Glob> include, final List<Glob> exclude) {
-        this.include = List.copyOf(include);
-        this.exclude = List.copyOf(exclude);
+    private FileFilter(final List<String> include, final List<String> exclude) {
+        this.includeText = List.copyOf(include);
+        this.excludeText = List.copyOf(exclude);
+        this.include = include.stream().map(Glob::of).toList();
+        this.exclude = exclude.stream().map(Glob::of).toList();
     }
 
     /// Creates a filter.
@@ -34,8 +39,22 @@ public final class FileFilter {
     /// @param exclude the globs of the files and folders to exclude, separated by commas; blank for none
     /// @return the filter
     public static FileFilter of(final String include, final String exclude) {
-        return new FileFilter(split(include).stream().map(Glob::of).toList(),
-                split(exclude).stream().map(Glob::of).toList());
+        return new FileFilter(split(include), split(exclude));
+    }
+
+    /// Tells whether another filter has the same globs, in the same order.
+    ///
+    /// @param other the other object
+    /// @return `true` for a filter with the same globs
+    @Override
+    public boolean equals(final Object other) {
+        return other instanceof final FileFilter filter && this.includeText.equals(filter.includeText)
+                && this.excludeText.equals(filter.excludeText);
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * this.includeText.hashCode() + this.excludeText.hashCode();
     }
 
     /// Splits a list of globs at the commas that are not inside brackets or braces, and leaves out white space

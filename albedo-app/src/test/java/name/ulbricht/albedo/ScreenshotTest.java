@@ -27,7 +27,11 @@ import javafx.application.Platform;
 import name.ulbricht.albedo.core.task.Blocking;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.ListView;
+import javafx.scene.control.MenuBar;
+import javafx.scene.control.TextField;
 import javafx.scene.image.PixelFormat;
+import javafx.scene.layout.BorderPane;
 
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.language.Plugin;
@@ -92,6 +96,10 @@ final class ScreenshotTest {
             render(() -> search(theme), WIDTH, HEIGHT, directory.resolve("search-" + suffix + ".png"));
             render(() -> compare(theme), WIDTH, HEIGHT, directory.resolve("compare-" + suffix + ".png"));
             render(() -> recent(theme), WIDTH, HEIGHT, directory.resolve("recent-" + suffix + ".png"));
+            render(() -> quickOpen(theme, "nots"), WIDTH, HEIGHT,
+                    directory.resolve("quick-open-" + suffix + ".png"));
+            render(() -> quickOpen(theme, ":3"), WIDTH, HEIGHT,
+                    directory.resolve("quick-open-line-" + suffix + ".png"));
             render(() -> plugins(theme), PLUGINS_WIDTH, PLUGINS_HEIGHT,
                     directory.resolve("plugins-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
@@ -223,6 +231,47 @@ final class ScreenshotTest {
             return tabs.compareWithFile(tab)
                     .thenCompose(_ -> until(() -> tab.comparison().map(view -> view.count() > 0).orElse(false)));
         });
+        return new Shot(window.root(), window.themes(), ready);
+    }
+
+    /// The main window with Quick Open over a folder of sample files, one of them open; the folder lies below
+    /// `target` like the folder of [#folder(Theme)].
+    private static Shot quickOpen(final Theme theme, final String query) {
+        final var folder = Path.of("target", "quick-open-" + theme.name().toLowerCase(Locale.ROOT), "notes")
+                .toAbsolutePath();
+        final Path open;
+        try {
+            delete(folder.getParent());
+            Files.createDirectories(folder.resolve("docs"));
+            Files.createDirectories(folder.resolve("src").resolve("notes"));
+            Files.writeString(folder.resolve("docs").resolve("guide.txt"), "A guide\n");
+            Files.writeString(folder.resolve("docs").resolve("notes-on-tabs.txt"), "Tabs\n");
+            open = Files.writeString(folder.resolve("src").resolve("notes").resolve("ideas.txt"),
+                    "Ideas\n\n- a tree of the opened folder\n- tabs that follow changes on the disk\n");
+            Files.writeString(folder.resolve("src").resolve("notes").resolve("todo.txt"), "");
+            Files.writeString(folder.resolve("src").resolve("notes").resolve("next-steps.txt"), "");
+            Files.writeString(folder.resolve("README.txt"), "Albedo\n");
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        final var window = mainWindow(theme);
+        final var ready = window.tree().open(folder)
+                .thenCompose(_ -> window.tabs().open(List.of(open)))
+                .thenCompose(_ -> {
+                    final var root = window.root();
+                    root.applyCss();
+                    final var bar = (MenuBar) ((BorderPane) root).getTop();
+                    final var item = (query.startsWith(":") ? bar.getMenus().get(1) : bar.getMenus().getFirst())
+                            .getItems().stream().filter(candidate -> Messages.get(
+                                    query.startsWith(":") ? "menu.edit.goToLine" : "menu.file.quickOpen")
+                                    .equals(candidate.getText()))
+                            .findFirst().orElseThrow();
+                    item.fire();
+                    ((TextField) root.lookup(".quick-open-field")).setText(query);
+                    final var list = (ListView<?>) root.lookup(".quick-open-list");
+                    // the files of the folder are indexed in the background
+                    return until(() -> query.startsWith(":") || list.getItems().size() > 2);
+                });
         return new Shot(window.root(), window.themes(), ready);
     }
 

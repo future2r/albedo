@@ -27,9 +27,12 @@ import javafx.scene.Scene;
 import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.SplitPane;
+import javafx.scene.control.TextField;
 import javafx.scene.control.TreeItem;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCombination;
@@ -55,6 +58,7 @@ import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.dialog.SettingsDialog;
 import name.ulbricht.albedo.editor.EditorView;
+import name.ulbricht.albedo.quickopen.QuickOpenViewModel;
 import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.theme.Theme;
 
@@ -171,6 +175,52 @@ final class MainViewTest {
             return null;
         });
         eventually("a file outside of the folder is not in the tree", () -> selected() == null);
+    }
+
+    @Test
+    void quickOpenOpensAFileOfTheFolderAtALineAndGoToLineUsesIt() throws Exception {
+        final var folder = Files.createDirectory(this.directory.resolve("folder"));
+        final var file = Files.writeString(Files.createDirectory(folder.resolve("src")).resolve("main.alpha"),
+                "a\nb\nc\nd");
+        await(onFx(() -> this.window.tree().open(folder)));
+        final var layer = onFx(() -> {
+            new Scene(this.window.root());
+            // without a skin the split pane has no children to look up
+            this.window.root().applyCss();
+            item("menu.file", "menu.file.quickOpen").fire();
+            return this.window.root().lookup(".quick-open-layer");
+        });
+        assertTrue(onFx(layer::isVisible), "Go to File shows Quick Open");
+        final var field = (TextField) onFx(() -> layer.lookup(".quick-open-field"));
+        final var list = onFx(() -> (ListView<?>) layer.lookup(".quick-open-list"));
+        onFx(() -> {
+            field.setText("main:3");
+            return null;
+        });
+        eventually("the folder is indexed", () -> !list.getItems().isEmpty()
+                && list.getItems().getFirst() instanceof QuickOpenViewModel.FileRow);
+        onFx(() -> {
+            key(field, KeyCode.ENTER);
+            return null;
+        });
+        assertFalse(onFx(layer::isVisible), "Enter hides Quick Open");
+        eventually("the file is open", () -> this.window.tabs().tabs().size() == 1);
+        final var tab = onFx(() -> this.window.tabs().selectedProperty().get());
+        assertEquals(file.toAbsolutePath(), tab.document().path().orElseThrow().toAbsolutePath());
+        // the paragraphs count from 0
+        assertEquals(2, onFx(() -> tab.editor().area().getCaretPosition().index()), "the caret is on line 3");
+
+        final var text = onFx(() -> {
+            item("menu.edit", "menu.edit.goToLine").fire();
+            return field.getText();
+        });
+        assertEquals(":3", text, "Go to Line shows Quick Open with a colon and the line of the caret");
+        assertTrue(onFx(layer::isVisible));
+        onFx(() -> {
+            key(field, KeyCode.ESCAPE);
+            return null;
+        });
+        assertFalse(onFx(layer::isVisible), "Escape hides Quick Open");
     }
 
     @Test
@@ -470,6 +520,17 @@ final class MainViewTest {
         final var bar = (MenuBar) ((BorderPane) window.root()).getTop();
         return bar.getMenus().stream().filter(menu -> menu.getText().equals(Messages.get(key)))
                 .findFirst().orElseThrow();
+    }
+
+    /// Returns an item of a menu; called on the JavaFX thread.
+    private MenuItem item(final String menu, final String key) {
+        return menu(menu).getItems().stream().filter(item -> Messages.get(key).equals(item.getText()))
+                .findFirst().orElseThrow();
+    }
+
+    /// Presses a key in a node; called on the JavaFX thread.
+    private static void key(final Node node, final KeyCode code) {
+        Event.fireEvent(node, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false));
     }
 
     /// Returns a submenu of the File menu; called on the JavaFX thread.

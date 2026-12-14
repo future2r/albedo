@@ -44,6 +44,7 @@ import javafx.util.Subscription;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.compare.CompareView;
 import name.ulbricht.albedo.core.document.Document;
+import name.ulbricht.albedo.core.edit.LinePosition;
 import name.ulbricht.albedo.core.edit.Whitespace;
 import name.ulbricht.albedo.core.editorconfig.EditorConfig;
 import name.ulbricht.albedo.core.editorconfig.EditorConfigLookup;
@@ -69,7 +70,6 @@ import name.ulbricht.albedo.dialog.ConfirmDialog;
 import name.ulbricht.albedo.dialog.EncodingDialog;
 import name.ulbricht.albedo.dialog.ErrorDialog;
 import name.ulbricht.albedo.dialog.FileDialogs;
-import name.ulbricht.albedo.dialog.GoToLineDialog;
 import name.ulbricht.albedo.dialog.UnmappableDialog;
 import name.ulbricht.albedo.dialog.UnsavedChangesDialog;
 import name.ulbricht.albedo.editor.EditorView;
@@ -126,6 +126,8 @@ public final class EditorTabs {
     private Supplier<Optional<Path>> folder = Optional::empty;
     // told about every file the user opened or saved under a new name
     private Consumer<Path> used = _ -> { };
+    // asks for a line to go to in a document
+    private Consumer<EditorTab> goToLine = _ -> { };
     // receives the texts that commands copy
     private Consumer<String> clipboard = EditorTabs::copyToSystem;
     // shows an error with its header and details
@@ -555,14 +557,39 @@ public final class EditorTabs {
                 tab::hideFindBar));
     }
 
-    /// Asks for a line and moves the caret there.
+    /// Names who asks for a line to go to in a document, as [#goToLine(EditorTab)] does.
+    ///
+    /// @param handler asks for the line and goes there
+    public void onGoToLine(final Consumer<EditorTab> handler) {
+        this.goToLine = Objects.requireNonNull(handler, "handler");
+    }
+
+    /// Asks for a line of a document and moves the caret there, with what [#onGoToLine(Consumer)] named.
     ///
     /// @param tab the document
     public void goToLine(final EditorTab tab) {
-        final var area = tab.editor().area();
-        final var caret = area.getCaretPosition();
-        GoToLineDialog.ask(window(), this.themes, area.getParagraphCount(), caret == null ? 1 : caret.index() + 1)
-                .ifPresent(position -> tab.editor().moveTo(position.line() - 1, position.column() - 1));
+        this.goToLine.accept(tab);
+    }
+
+    /// Selects a document, moves the caret to a position if one is given, and gives the editor the focus.
+    ///
+    /// @param tab the document
+    /// @param position the line and column; a line or column beyond the text goes to its end
+    public void show(final EditorTab tab, final Optional<LinePosition> position) {
+        select(tab);
+        final var editor = tab.editor();
+        position.ifPresent(at -> editor.moveTo(at.line() - 1, at.column() - 1));
+        focus(editor.area());
+    }
+
+    /// Opens a file, or selects its tab, moves the caret to a position if one is given, and gives the editor the
+    /// focus.
+    ///
+    /// @param file the file
+    /// @param position the line and column; a line or column beyond the text goes to its end
+    /// @return completes when the file is shown, or could not be opened
+    public CompletableFuture<Void> show(final Path file, final Optional<LinePosition> position) {
+        return open(List.of(file)).thenRunAsync(() -> find(file).ifPresent(tab -> show(tab, position)), FX);
     }
 
     /// Opens a file, or selects its tab, selects a part of one of its lines and gives the editor the focus. If the

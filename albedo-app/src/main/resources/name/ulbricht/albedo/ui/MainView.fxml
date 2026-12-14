@@ -27,6 +27,7 @@
             <Menu text="%menu.file" onShowing="#fileMenuShowing">
                 <MenuItem text="%menu.file.new" accelerator="Shortcut+N" onAction="#newFile"/>
                 <MenuItem text="%menu.file.open" accelerator="Shortcut+O" onAction="#open"/>
+                <MenuItem text="%menu.file.quickOpen" accelerator="Shortcut+P" onAction="#quickOpen"/>
                 <MenuItem text="%menu.file.openFolder" accelerator="Shortcut+Shift+O" onAction="#openFolder"/>
                 <MenuItem fx:id="closeFolder" text="%menu.file.closeFolder" onAction="#closeFolder"/>
                 <SeparatorMenuItem/>
@@ -144,9 +145,12 @@
                         <Label text="%welcome.open" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
                         <Label fx:id="openShortcut" styleClass="welcome-shortcut"
                                GridPane.rowIndex="1" GridPane.columnIndex="1"/>
-                        <Label text="%welcome.openFolder" GridPane.rowIndex="2" GridPane.columnIndex="0"/>
-                        <Label fx:id="openFolderShortcut" styleClass="welcome-shortcut"
+                        <Label text="%welcome.quickOpen" GridPane.rowIndex="2" GridPane.columnIndex="0"/>
+                        <Label fx:id="quickOpenShortcut" styleClass="welcome-shortcut"
                                GridPane.rowIndex="2" GridPane.columnIndex="1"/>
+                        <Label text="%welcome.openFolder" GridPane.rowIndex="3" GridPane.columnIndex="0"/>
+                        <Label fx:id="openFolderShortcut" styleClass="welcome-shortcut"
+                               GridPane.rowIndex="3" GridPane.columnIndex="1"/>
                     </GridPane>
                     <!-- the files and folders used last, as links; a list without entries is hidden -->
                     <HBox styleClass="welcome-recent">

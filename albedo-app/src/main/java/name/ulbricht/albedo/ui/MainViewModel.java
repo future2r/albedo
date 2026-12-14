@@ -7,10 +7,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.stream.Collectors;
 
 import javafx.application.Platform;
 import javafx.beans.property.ObjectProperty;
@@ -18,6 +21,7 @@ import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ObservableValue;
 
 import name.ulbricht.albedo.Messages;
+import name.ulbricht.albedo.core.edit.LinePosition;
 import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.editorconfig.EditorConfigLookup;
 import name.ulbricht.albedo.core.io.DocumentReader;
@@ -25,6 +29,8 @@ import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.language.LanguageResolver;
 import name.ulbricht.albedo.core.language.PluginCalls;
+import name.ulbricht.albedo.core.search.FileFilter;
+import name.ulbricht.albedo.core.search.FileIndex;
 import name.ulbricht.albedo.core.search.FileSearch;
 import name.ulbricht.albedo.core.settings.Session;
 import name.ulbricht.albedo.core.settings.SettingsStore;
@@ -35,6 +41,7 @@ import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.core.workspace.Workspace;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.quickopen.QuickOpenViewModel;
 import name.ulbricht.albedo.search.SearchViewModel;
 import name.ulbricht.albedo.spi.FormatOption;
 import name.ulbricht.albedo.spi.FormatSettings;
@@ -47,6 +54,7 @@ import name.ulbricht.albedo.tabs.Indent;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
 import name.ulbricht.albedo.tree.FileManager;
+import name.ulbricht.albedo.tree.PathChanges;
 import name.ulbricht.albedo.tree.TreeActions;
 import name.ulbricht.albedo.tree.WorkspaceTree;
 
@@ -72,6 +80,11 @@ final class MainViewModel {
     // how the editors show their text, switched in the View menu
     private final ObjectProperty<ViewSettings> view;
     private final SearchViewModel search;
+    // the files of the opened folder, for Quick Open
+    private final FileIndex index = new FileIndex();
+    private final QuickOpenViewModel quickOpen;
+    // shows Quick Open with ":" and the line of the caret, set by the window
+    private IntConsumer goToLine = _ -> { };
 
     /// Creates the view model.
     ///
@@ -101,7 +114,6 @@ final class MainViewModel {
                 () -> Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root));
         this.recent = new RecentViewModel(settings, tasks);
         this.tabs.onFileUsed(this.recent.files()::add);
-        TreeActions.install(this.tree, this.tabs, tasks, this.themes, FileManager.system()).follow(this.recent);
         // the tree shows the selected document, also after it was saved under another name; two tabs may have the
         // same name, so a new selection counts on its own
         this.tabs.selectedProperty().subscribe(_ -> revealSelected());
@@ -111,6 +123,69 @@ final class MainViewModel {
                 new SearchContext());
         // the matches belong to the folder they were found in
         this.tree.workspaceProperty().subscribe((_, _) -> this.search.reset());
+        this.quickOpen = new QuickOpenViewModel(tasks, new QuickOpenContext());
+        // Quick Open goes to a line of the selected document, so the document asked for is selected first
+        this.tabs.onGoToLine(tab -> {
+            if (tab != this.tabs.selectedProperty().get()) {
+                this.tabs.show(tab, Optional.empty());
+            }
+            final var caret = tab.editor().area().getCaretPosition();
+            this.goToLine.accept(caret == null ? 1 : caret.index() + 1);
+        });
+        // the index of the files follows the folder, what changes in it, and what is renamed or deleted in the tree
+        this.tree.workspaceProperty().subscribe(_ -> indexFolder());
+        TreeActions.install(this.tree, this.tabs, tasks, this.themes, FileManager.system()).follow(new PathChanges() {
+
+            @Override
+            public void moved(final Path from, final Path to) {
+                MainViewModel.this.recent.moved(from, to);
+                MainViewModel.this.index.moved(normalize(from), normalize(to));
+                MainViewModel.this.quickOpen.indexChanged();
+            }
+
+            @Override
+            public void deleted(final Path path) {
+                MainViewModel.this.recent.deleted(path);
+                MainViewModel.this.index.deleted(normalize(path));
+                MainViewModel.this.quickOpen.indexChanged();
+            }
+        });
+    }
+
+    /// Returns Quick Open, which finds a file of the folder or a line of the selected document.
+    ///
+    /// @return the view model of Quick Open
+    QuickOpenViewModel quickOpen() {
+        return this.quickOpen;
+    }
+
+    /// Names what [EditorTabs#goToLine(EditorTab)] and the Go to Line command do: show Quick Open with `:` and the
+    /// line of the caret.
+    ///
+    /// @param action shows Quick Open; receives the line of the caret, from 1
+    void onGoToLine(final IntConsumer action) {
+        this.goToLine = action;
+    }
+
+    /// Indexes the files of the opened folder anew in the background, with the globs the search excludes; without a
+    /// folder the index is emptied.
+    private void indexFolder() {
+        final var folder = Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root)
+                .map(MainViewModel::normalize);
+        if (folder.isEmpty()) {
+            this.index.clear();
+            this.quickOpen.indexChanged();
+            return;
+        }
+        final var filter = FileFilter.of("", this.search.excludeProperty().get());
+        this.tasks.submit(() -> {
+            this.index.rebuild(folder.get(), filter, _ -> Platform.runLater(this.quickOpen::indexChanged));
+            return null;
+        }).whenCompleteAsync((_, _) -> this.quickOpen.indexChanged(), FX);
+    }
+
+    private static Path normalize(final Path path) {
+        return path.toAbsolutePath().normalize();
     }
 
     /// Returns the search in the files of the opened folder.
@@ -428,6 +503,11 @@ final class MainViewModel {
     void changedOnDisk(final Set<Path> directories) {
         this.tree.changedOnDisk(directories);
         this.tabs.changedOnDisk(directories);
+        final var folders = directories.stream().map(MainViewModel::normalize).collect(Collectors.toSet());
+        this.tasks.submit(() -> {
+            this.index.refresh(folders);
+            return null;
+        }).whenCompleteAsync((_, _) -> this.quickOpen.indexChanged(), FX);
     }
 
     /// Returns the bounds of the window of the last run.
@@ -502,6 +582,81 @@ final class MainViewModel {
         Optional.ofNullable(this.tabs.selectedProperty().get())
                 .flatMap(tab -> tab.document().path())
                 .ifPresentOrElse(this.tree::reveal, this.tree::unselect);
+    }
+
+    /// An open document for Quick Open.
+    ///
+    /// @param tab the tab of the document
+    private record TabDocument(EditorTab tab) implements QuickOpenViewModel.OpenDocument {
+
+        @Override
+        public String name() {
+            return this.tab.name();
+        }
+
+        @Override
+        public Optional<Path> path() {
+            return this.tab.document().path().map(MainViewModel::normalize);
+        }
+    }
+
+    /// What Quick Open needs of the window: the index of the folder, the open documents and the files used last.
+    private final class QuickOpenContext implements QuickOpenViewModel.Context {
+
+        @Override
+        public FileIndex.Snapshot index() {
+            return MainViewModel.this.index.snapshot();
+        }
+
+        @Override
+        public void refresh() {
+            indexFolder();
+        }
+
+        @Override
+        public List<QuickOpenViewModel.OpenDocument> documents() {
+            return MainViewModel.this.tabs.tabs().stream()
+                    .<QuickOpenViewModel.OpenDocument>map(TabDocument::new).toList();
+        }
+
+        @Override
+        public List<Path> recentFiles() {
+            return MainViewModel.this.recent.files().entries().stream().filter(entry -> !entry.missing())
+                    .map(entry -> normalize(entry.path())).toList();
+        }
+
+        @Override
+        public String excluded() {
+            return MainViewModel.this.search.excludeProperty().get();
+        }
+
+        @Override
+        public OptionalInt lines() {
+            return Optional.ofNullable(MainViewModel.this.tabs.selectedProperty().get())
+                    .map(tab -> OptionalInt.of(tab.editor().area().getParagraphCount())).orElse(OptionalInt.empty());
+        }
+
+        @Override
+        public void show(final QuickOpenViewModel.OpenDocument document, final Optional<LinePosition> position) {
+            if (document instanceof TabDocument(final var tab)) {
+                MainViewModel.this.tabs.show(tab, position);
+            }
+        }
+
+        @Override
+        public void open(final Path file, final Optional<LinePosition> position) {
+            MainViewModel.this.tabs.show(file, position);
+        }
+
+        @Override
+        public void goToLine(final LinePosition position) {
+            withSelected(tab -> MainViewModel.this.tabs.show(tab, Optional.of(position)));
+        }
+
+        @Override
+        public void focusEditor() {
+            withSelected(tab -> tab.editor().area().requestFocus());
+        }
     }
 
     /// What the search needs of the window: the folder of the tree and the open documents.

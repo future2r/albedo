@@ -46,6 +46,14 @@ final class FileFilterTest {
     }
 
     @Test
+    void filtersWithTheSameGlobsAreEqual() {
+        assertEquals(FileFilter.of("", "target, node_modules"), FileFilter.of(" ", "target,node_modules"));
+        assertEquals(FileFilter.of("", "a").hashCode(), FileFilter.of("", " a ").hashCode());
+        assertFalse(FileFilter.of("", "a").equals(FileFilter.of("a", "")));
+        assertFalse(FileFilter.of("", "a, b").equals(FileFilter.of("", "b, a")));
+    }
+
+    @Test
     void excludingWinsOverIncluding() {
         final var filter = FileFilter.of("*.txt", "secret.txt");
         assertTrue(filter.acceptsFile("notes.txt"));

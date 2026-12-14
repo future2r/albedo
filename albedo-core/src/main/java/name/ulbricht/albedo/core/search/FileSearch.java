@@ -1,11 +1,8 @@
 package name.ulbricht.albedo.core.search;
 
 import java.io.IOException;
-import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -28,8 +25,9 @@ import name.ulbricht.albedo.spi.Language;
 
 /// Finds text in the files of a folder.
 ///
-/// The folder is walked first: hidden files and folders (whose name starts with `.` or that the system hides) and
-/// what the [FileFilter] leaves out are skipped, a folder that is left out is not entered. Then the files are
+/// The folder is walked first with [FolderWalk]: hidden files and folders (whose name starts with `.` or that the
+/// system hides) and what the [FileFilter] leaves out are skipped, a folder that is left out is not entered. Then
+/// the files are
 /// searched one after the other, in the order of their paths. Each file is read with the same rules for its charset
 /// as when it is opened: its byte order mark, the charset its language finds declared, its EditorConfig files, then
 /// UTF-8 and the fallback. Binary files, files larger than [#MAX_FILE_SIZE] and files that cannot be read are skipped
@@ -129,35 +127,8 @@ public final class FileSearch {
     private static List<Path> files(final Path root, final FileFilter filter, final List<Skipped> skipped)
             throws IOException {
         final var files = new ArrayList<Path>();
-        Files.walkFileTree(root, new SimpleFileVisitor<>() {
-
-            @Override
-            public FileVisitResult preVisitDirectory(final Path directory, final BasicFileAttributes attributes) {
-                TaskService.checkCancelled();
-                if (directory.equals(root)) {
-                    return FileVisitResult.CONTINUE;
-                }
-                return isHidden(directory) || !filter.acceptsFolder(relative(root, directory))
-                        ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult visitFile(final Path file, final BasicFileAttributes attributes) {
-                if (attributes.isRegularFile() && !isHidden(file) && filter.acceptsFile(relative(root, file))) {
-                    files.add(file);
-                }
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult visitFileFailed(final Path file, final IOException error) throws IOException {
-                if (file.equals(root)) {
-                    throw error;
-                }
-                skipped.add(new Skipped(file, Skipped.Reason.UNREADABLE));
-                return FileVisitResult.CONTINUE;
-            }
-        });
+        FolderWalk.walk(root, root, filter, files::add,
+                path -> skipped.add(new Skipped(path, Skipped.Reason.UNREADABLE)));
         files.sort(ORDER);
         return files;
     }
@@ -193,22 +164,6 @@ public final class FileSearch {
             }
         }
         return results;
-    }
-
-    private static boolean isHidden(final Path path) {
-        final var name = path.getFileName();
-        if (name != null && name.toString().startsWith(".")) {
-            return true;
-        }
-        try {
-            return Files.isHidden(path);
-        } catch (IOException _) {
-            return false;
-        }
-    }
-
-    private static String relative(final Path root, final Path path) {
-        return root.relativize(path).toString().replace(path.getFileSystem().getSeparator(), "/");
     }
 
     /// The text of an open document.

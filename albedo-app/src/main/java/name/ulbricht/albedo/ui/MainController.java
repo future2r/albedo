@@ -39,6 +39,7 @@ import javafx.stage.Window;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.dialog.ErrorDialog;
 import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.quickopen.QuickOpenView;
 import name.ulbricht.albedo.search.SearchView;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.status.StatusBarView;
@@ -70,6 +71,8 @@ final class MainController {
     private final BiConsumer<Window, PluginsDialog.Request> pluginsDialog;
     // the search in the files of the folder, on the side instead of the tree
     private SearchView searchView;
+    // finds a file of the folder or a line of the selected document, over the editors
+    private QuickOpenView quickOpenView;
     // how many lines the wheel turned with the shortcut key held, not yet enough for a step of the zoom
     private double zoomScroll;
     // when the zoom last took a step, in nanoseconds
@@ -146,6 +149,8 @@ final class MainController {
     @FXML
     private Label openShortcut;
     @FXML
+    private Label quickOpenShortcut;
+    @FXML
     private Label openFolderShortcut;
     @FXML
     private Menu recentFiles;
@@ -212,8 +217,14 @@ final class MainController {
         this.welcomeIcon.setImage(AppIcons.image(128));
         this.newShortcut.setText(shortcut("Shortcut+N"));
         this.openShortcut.setText(shortcut("Shortcut+O"));
+        this.quickOpenShortcut.setText(shortcut("Shortcut+P"));
         this.openFolderShortcut.setText(shortcut("Shortcut+Shift+O"));
         recent();
+
+        // Quick Open lies over the editors and the welcome page; Go to Line shows it with ":"
+        this.quickOpenView = QuickOpenView.load(this.model.quickOpen());
+        this.editorArea.getChildren().add(this.quickOpenView.node());
+        this.model.onGoToLine(this.quickOpenView::openLine);
 
         this.root.setBottom(this.status.root());
         // a plugin that was not loaded should not go unnoticed; the plugins say why
@@ -553,6 +564,12 @@ final class MainController {
     @FXML
     private void goToLine() {
         this.model.withSelected(this.model.tabs()::goToLine);
+    }
+
+    /// Shows Quick Open, or hides it if it is shown.
+    @FXML
+    private void quickOpen() {
+        this.quickOpenView.toggle();
     }
 
     /// Puts the tree and the search on the left side: without a folder it offers to open one; with a folder the

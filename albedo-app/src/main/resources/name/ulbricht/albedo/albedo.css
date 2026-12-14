@@ -670,6 +670,117 @@
     -fx-text-fill: -a-text;
 }
 
+/* Quick Open: a box on top of the editors with the field, the files and a footer; the layer around it is clear */
+.quick-open-layer {
+    -fx-background-color: transparent;
+    -fx-padding: 8 0 0 0;
+}
+
+.quick-open {
+    -fx-background-color: -a-card;
+    -fx-border-color: -a-line;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.28), 18, 0, 0, 6);
+    -fx-padding: 6 6 0 6;
+    -fx-spacing: 6;
+}
+
+.quick-open-field {
+    -fx-pref-height: 28;
+    -fx-prompt-text-fill: -a-muted;
+}
+
+.quick-open-list {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.quick-open-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 2 8 2 8;
+    -fx-opacity: 1;
+}
+
+.quick-open-list .list-cell:selected {
+    -fx-background-color: -a-selection;
+}
+
+.quick-open-list .list-cell:disabled {
+    -fx-opacity: 1;
+}
+
+.quick-open-file {
+    -fx-alignment: center-left;
+    -fx-spacing: 8;
+}
+
+.quick-open-text {
+    -fx-fill: -a-text;
+}
+
+.quick-open-folder .quick-open-text {
+    -fx-fill: -a-muted;
+    -fx-font-size: 0.9em;
+}
+
+.quick-open-hit {
+    -fx-fill: -a-accent;
+    -fx-font-weight: bold;
+    -fx-underline: true;
+}
+
+.quick-open-folder .quick-open-hit {
+    -fx-font-size: 0.9em;
+}
+
+.quick-open-tag {
+    -fx-text-fill: -a-muted;
+    -fx-font-size: 0.85em;
+    -fx-border-color: -a-line;
+    -fx-padding: 0 5 0 5;
+}
+
+.quick-open-goto {
+    -fx-text-fill: -a-muted;
+    -fx-font-size: 0.9em;
+}
+
+.quick-open-section {
+    -fx-text-fill: -a-muted;
+    -fx-font-size: 0.85em;
+}
+
+.quick-open-list .quick-open-section-cell {
+    -fx-alignment: bottom-left;
+    -fx-padding: 0 8 3 8;
+}
+
+.quick-open-line,
+.quick-open-message {
+    -fx-text-fill: -a-text;
+}
+
+.quick-open-message-cell .quick-open-message {
+    -fx-text-fill: -a-muted;
+}
+
+.quick-open-detail {
+    -fx-text-fill: -a-muted;
+    -fx-font-size: 0.9em;
+}
+
+.quick-open-footer {
+    -fx-border-color: -a-line transparent transparent transparent;
+    -fx-padding: 4 2 4 2;
+    -fx-alignment: center-left;
+}
+
+.quick-open-keys,
+.quick-open-status {
+    -fx-text-fill: -a-muted;
+    -fx-font-size: 0.85em;
+}
+
 .format-options {
     -fx-hgap: 10;
     -fx-vgap: 10;

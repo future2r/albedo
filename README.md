@@ -47,11 +47,22 @@ The lists follow what is renamed or deleted in the tree. Whether an entry still 
 when a list is shown; one that is gone is crossed out and stays until a click removes it or it exists again, and Clear
 List empties a list. The lists are kept in the settings.
 
+Quick Open (File > Go to File…, Ctrl+P) finds a file by its name in a box over the editors. Without a query it lists
+the open documents and the files used last; a query finds the files of the opened folder, the open documents and the
+files used last that contain its characters in their order, such as `edtabs` for `EditorTabs.java`. Matches in the
+name rank above matches in the folder, and word starts and characters next to each other rank higher; open
+documents and files used last come first among equal matches. A query with `/` looks in the whole path. `name:12` or
+`name:12:5` opens the file at that line. The arrow keys and Page Up and Page Down select, Enter opens, and Esc, a
+click elsewhere or Ctrl+P again closes the box. The files of the folder are indexed in the background when it is
+opened and again whenever Quick Open is shown, and follow changes on the disk and in the tree; hidden files and the
+files the search excludes are left out, and at most 100 000 files are indexed.
+
 The editor finds and replaces text in a bar below it (Ctrl+F, Ctrl+H, F3 and Shift+F3), with switches for case, whole
 words and regular expressions (`$1` in the replacement); it searches in the background, counts the matches and
 gives each one a background, also found in the background, again after every edit. Replace All is one edit that can
 be undone, unless it changes more than a million characters. Ctrl+G or a click on the position
-in the status bar goes to a line. The rules of the language add more: the bracket at the caret and its partner are
+in the status bar shows Quick Open with `:` and the line of the caret selected, which goes to a line (`:12`) or a
+line and column (`:12:5`) of the selected document. The rules of the language add more: the bracket at the caret and its partner are
 shown, Ctrl+/ comments the selected lines out and in again, Enter keeps the indentation and goes one level deeper
 after an opening bracket or a start tag, Tab and Shift+Tab move the selected lines, and a closing bracket typed on
 an empty line moves it back. The Edit menu works on whole lines too: Ctrl+D duplicates the selected lines below
