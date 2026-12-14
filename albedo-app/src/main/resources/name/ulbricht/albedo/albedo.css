@@ -22,8 +22,19 @@
     -a-token-escape: #0037a6;
     -a-token-operator: #1f1f1f;
     -a-token-punctuation: #555555;
+    -a-token-heading: #0033b3;
+    -a-token-emphasis: #1f1f1f;
+    -a-token-strong: #1f1f1f;
+    -a-token-code: #067d17;
+    -a-token-link: #174ad4;
     -a-token-error: #d32f2f;
     -a-token-warning: #9a6700;
+    -a-token-column-1: #1f5fbf;
+    -a-token-column-2: #2e7d32;
+    -a-token-column-3: #b35900;
+    -a-token-column-4: #7b3fa8;
+    -a-token-column-5: #00796b;
+    -a-token-column-6: #a8325e;
     -a-mark-error: #e53935;
     -a-mark-warning: #c79100;
     -a-search-match: #f5d76e88;
@@ -59,8 +70,19 @@
     -a-token-escape: #d7ba7d;
     -a-token-operator: #e4e4e4;
     -a-token-punctuation: #a9b7c6;
+    -a-token-heading: #cf8e6d;
+    -a-token-emphasis: #e4e4e4;
+    -a-token-strong: #e4e4e4;
+    -a-token-code: #6aab73;
+    -a-token-link: #9cdcfe;
     -a-token-error: #f75464;
     -a-token-warning: #e0b341;
+    -a-token-column-1: #6cb6ff;
+    -a-token-column-2: #8bc34a;
+    -a-token-column-3: #f0a35e;
+    -a-token-column-4: #c792ea;
+    -a-token-column-5: #4dd0c4;
+    -a-token-column-6: #f07a9a;
     -a-mark-error: #ff6b6b;
     -a-mark-warning: #e0b341;
     -a-search-match: #8a6d1a99;
@@ -708,6 +730,30 @@
     -fx-fill: -a-token-punctuation;
 }
 
+.editor Text.token-heading {
+    -fx-fill: -a-token-heading;
+    -fx-font-weight: bold;
+}
+
+.editor Text.token-emphasis {
+    -fx-fill: -a-token-emphasis;
+    -fx-font-style: italic;
+}
+
+.editor Text.token-strong {
+    -fx-fill: -a-token-strong;
+    -fx-font-weight: bold;
+}
+
+.editor Text.token-code {
+    -fx-fill: -a-token-code;
+}
+
+.editor Text.token-link {
+    -fx-fill: -a-token-link;
+    -fx-underline: true;
+}
+
 .editor Text.token-error {
     -fx-fill: -a-token-error;
     -fx-underline: true;
@@ -715,6 +761,46 @@
 
 .editor Text.token-warning {
     -fx-fill: -a-token-warning;
+    -fx-font-weight: bold;
+}
+
+/* the columns of a table, and their names in its heading in bold */
+.editor Text.token-column-1,
+.editor Text.token-header-1 {
+    -fx-fill: -a-token-column-1;
+}
+
+.editor Text.token-column-2,
+.editor Text.token-header-2 {
+    -fx-fill: -a-token-column-2;
+}
+
+.editor Text.token-column-3,
+.editor Text.token-header-3 {
+    -fx-fill: -a-token-column-3;
+}
+
+.editor Text.token-column-4,
+.editor Text.token-header-4 {
+    -fx-fill: -a-token-column-4;
+}
+
+.editor Text.token-column-5,
+.editor Text.token-header-5 {
+    -fx-fill: -a-token-column-5;
+}
+
+.editor Text.token-column-6,
+.editor Text.token-header-6 {
+    -fx-fill: -a-token-column-6;
+}
+
+.editor Text.token-header-1,
+.editor Text.token-header-2,
+.editor Text.token-header-3,
+.editor Text.token-header-4,
+.editor Text.token-header-5,
+.editor Text.token-header-6 {
     -fx-font-weight: bold;
 }
 

@@ -56,6 +56,16 @@
         </dependency>
         <dependency>
             <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-lang-markdown</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-lang-csv</artifactId>
+            <scope>provided</scope>
+        </dependency>
+        <dependency>
+            <groupId>name.ulbricht</groupId>
             <artifactId>albedo-lang-html</artifactId>
             <scope>provided</scope>
         </dependency>

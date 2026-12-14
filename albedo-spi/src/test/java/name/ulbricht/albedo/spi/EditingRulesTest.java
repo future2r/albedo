@@ -54,6 +54,18 @@ final class EditingRulesTest {
     }
 
     @Test
+    void aContinuerIsKeptByTheOtherChangesAndHoldsNoLineBreak() {
+        final Continuer items = (_, _) -> Optional.of(Continuer.Continuation.next("- "));
+        final var rules = EditingRules.NONE.withContinuer(items).withLineComment("#").withQuotes("\"")
+                .withBrackets("  ", new BracketPair('(', ')')).withIndent(IndentRule.keep(" "))
+                .withCompletion("<", NOTHING).withBlockComment("<!--", "-->");
+        assertEquals(Optional.of(items), rules.continuer());
+        assertEquals(Optional.empty(), EditingRules.NONE.continuer());
+        assertTrue(Continuer.Continuation.replace("").replace());
+        assertThrows(IllegalArgumentException.class, () -> Continuer.Continuation.next("a\nb"));
+    }
+
+    @Test
     void aCompletionMovesALineOnlyToAnIndentation() {
         assertEquals(new Completer.Result("a>", Optional.empty()), Completer.Result.of("a>"));
         assertEquals(Optional.of(" \t"), new Completer.Result("a>", Optional.of(" \t")).indentation());
