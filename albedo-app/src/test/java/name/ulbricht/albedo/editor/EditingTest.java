@@ -18,6 +18,7 @@ import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.testing.TestHighlighter;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.spi.Completer;
+import name.ulbricht.albedo.spi.Continuer.Continuation;
 import name.ulbricht.albedo.spi.Severity;
 
 import org.junit.jupiter.api.Test;
@@ -36,6 +37,21 @@ final class EditingTest {
             return List.of(editor.text(), caret.index() + ":" + caret.offset());
         });
         assertEquals(List.of("  call() {\n    \n  }", "1:4"), result);
+    }
+
+    @Test
+    void aContinuerBeginsTheNextLineOrReplacesTheLine() throws Exception {
+        final var result = onFx(() -> {
+            final var editor = editor("  * a");
+            editor.editingRules(editor.editingRules().withContinuer((before, _) -> Optional.of(before.endsWith("* ")
+                    ? Continuation.replace("") : Continuation.next("  * "))));
+            editor.area().select(TextPos.ofLeading(0, 5));
+            editor.newLine();
+            final var continued = List.of(editor.text(), caret(editor));
+            editor.newLine();
+            return List.of(continued, List.of(editor.text(), caret(editor)));
+        });
+        assertEquals(List.of(List.of("  * a\n  * ", "1:4"), List.of("  * a\n", "1:0")), result);
     }
 
     @Test

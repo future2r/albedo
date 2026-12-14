@@ -7,7 +7,8 @@ import java.util.Optional;
 import java.util.function.Predicate;
 
 /// How the editor helps to edit a text of a language: the comments the comment toggle writes, the brackets it
-/// matches and closes, the indentation of a new line, the quotes it closes and what it completes.
+/// matches and closes, the indentation of a new line, the quotes it closes, what it completes and how Enter continues
+/// a line.
 ///
 /// @param lineComment the start of a comment that runs to the end of the line, such as `#`; empty if there is none
 /// @param blockComment the comment that encloses text, such as `<!--` and `-->`; empty if there is none
@@ -16,8 +17,11 @@ import java.util.function.Predicate;
 /// @param quotes the characters that enclose a string and that the editor closes, such as `"`, and where; none by
 ///     default
 /// @param completions what the editor completes after the user typed a trigger
+/// @param continuer what Enter asks first, to continue a line on the next one, such as the marker of a list item;
+///     empty if a new line only keeps the indentation
 public record EditingRules(Optional<String> lineComment, Optional<BlockComment> blockComment,
-        List<BracketPair> brackets, IndentRule indent, Quotes quotes, List<Completion> completions) {
+        List<BracketPair> brackets, IndentRule indent, Quotes quotes, List<Completion> completions,
+        Optional<Continuer> continuer) {
 
     /// No comments, no brackets, a new line keeps the indentation of the line before, and Tab inserts a tab.
     public static final EditingRules NONE = new EditingRules(Optional.empty(), Optional.empty(), List.of(),
@@ -31,8 +35,10 @@ public record EditingRules(Optional<String> lineComment, Optional<BlockComment> 
     /// @param indent the indentation
     /// @param quotes the quotes; none of them a bracket
     /// @param completions the completions
+    /// @param continuer the continuer
     public EditingRules {
         Objects.requireNonNull(lineComment);
+        Objects.requireNonNull(continuer);
         Objects.requireNonNull(blockComment);
         Objects.requireNonNull(indent);
         Objects.requireNonNull(quotes);
@@ -59,13 +65,27 @@ public record EditingRules(Optional<String> lineComment, Optional<BlockComment> 
         this(lineComment, blockComment, brackets, indent, Quotes.NONE, List.of());
     }
 
+    /// Creates rules without a continuer, as rules were before they had one.
+    ///
+    /// @param lineComment the start of a line comment; not blank
+    /// @param blockComment the block comment
+    /// @param brackets the bracket pairs
+    /// @param indent the indentation
+    /// @param quotes the quotes; none of them a bracket
+    /// @param completions the completions
+    public EditingRules(final Optional<String> lineComment, final Optional<BlockComment> blockComment,
+            final List<BracketPair> brackets, final IndentRule indent, final Quotes quotes,
+            final List<Completion> completions) {
+        this(lineComment, blockComment, brackets, indent, quotes, completions, Optional.empty());
+    }
+
     /// Returns the rules with a line comment.
     ///
     /// @param start the start of the comment, such as `#`
     /// @return the new rules
     public EditingRules withLineComment(final String start) {
         return new EditingRules(Optional.of(start), this.blockComment, this.brackets, this.indent, this.quotes,
-                this.completions);
+                this.completions, this.continuer);
     }
 
     /// Returns the rules with a block comment.
@@ -75,7 +95,8 @@ public record EditingRules(Optional<String> lineComment, Optional<BlockComment> 
     /// @return the new rules
     public EditingRules withBlockComment(final String open, final String close) {
         return new EditingRules(this.lineComment, Optional.of(new BlockComment(open, close)), this.brackets,
-                this.indent, this.quotes, this.completions);
+                this.indent, this.quotes, this.completions,
+                this.continuer);
     }
 
     /// Returns the rules with bracket pairs; the next line after a line that ends with an opening bracket is
@@ -87,7 +108,7 @@ public record EditingRules(Optional<String> lineComment, Optional<BlockComment> 
     public EditingRules withBrackets(final String unit, final BracketPair... pairs) {
         final var list = List.of(pairs);
         return new EditingRules(this.lineComment, this.blockComment, list, IndentRule.afterOpening(unit, list),
-                this.quotes, this.completions);
+                this.quotes, this.completions, this.continuer);
     }
 
     /// Returns the rules with another indentation.
@@ -96,7 +117,7 @@ public record EditingRules(Optional<String> lineComment, Optional<BlockComment> 
     /// @return the new rules
     public EditingRules withIndent(final IndentRule rule) {
         return new EditingRules(this.lineComment, this.blockComment, this.brackets, rule, this.quotes,
-                this.completions);
+                this.completions, this.continuer);
     }
 
     /// Returns the rules with quotes that the editor closes wherever code goes on.
@@ -115,7 +136,7 @@ public record EditingRules(Optional<String> lineComment, Optional<BlockComment> 
     /// @return the new rules
     public EditingRules withQuotes(final String characters, final Predicate<String> where) {
         return new EditingRules(this.lineComment, this.blockComment, this.brackets, this.indent,
-                new Quotes(characters, where), this.completions);
+                new Quotes(characters, where), this.completions, this.continuer);
     }
 
     /// Returns the rules with one more completion.
@@ -126,7 +147,17 @@ public record EditingRules(Optional<String> lineComment, Optional<BlockComment> 
     public EditingRules withCompletion(final String trigger, final Completer completer) {
         final var list = new ArrayList<>(this.completions);
         list.add(new Completion(trigger, completer));
-        return new EditingRules(this.lineComment, this.blockComment, this.brackets, this.indent, this.quotes, list);
+        return new EditingRules(this.lineComment, this.blockComment, this.brackets, this.indent, this.quotes, list,
+                this.continuer);
+    }
+
+    /// Returns the rules with a continuer, which Enter asks before it keeps the indentation.
+    ///
+    /// @param newContinuer what continues a line on the next one
+    /// @return the new rules
+    public EditingRules withContinuer(final Continuer newContinuer) {
+        return new EditingRules(this.lineComment, this.blockComment, this.brackets, this.indent, this.quotes,
+                this.completions, Optional.of(newContinuer));
     }
 
     /// A comment that encloses text.

@@ -33,6 +33,21 @@ public enum TokenType {
     /// Brackets, commas and other punctuation.
     PUNCTUATION,
 
+    /// The title of a section.
+    HEADING,
+
+    /// Text that is stressed, usually shown in italics.
+    EMPHASIS,
+
+    /// Text that is stressed strongly, usually shown in bold.
+    STRONG,
+
+    /// Code or another literal text within running text, and blocks of it.
+    CODE,
+
+    /// The target of a link or a reference to one.
+    LINK,
+
     /// Text the language does not allow at this place, or text that reports an error, such as a severity.
     ERROR,
 

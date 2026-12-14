@@ -35,6 +35,7 @@ final class EditorViewTest {
         assertEquals("token-keyword", HighlightDecorator.styleClass(TokenType.KEYWORD));
         assertEquals("token-punctuation", HighlightDecorator.styleClass(TokenType.PUNCTUATION));
         assertEquals("token-warning", HighlightDecorator.styleClass(TokenType.WARNING));
+        assertEquals("token-heading", HighlightDecorator.styleClass(TokenType.HEADING));
         final var segments = onFx(() -> {
             final var editor = new EditorView();
             editor.load("KEY 12 text\n\nplain");
