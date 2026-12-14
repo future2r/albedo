@@ -44,6 +44,10 @@ public final class SettingsStore {
     private static final String FONT_SIZE = "fontSize";
     private static final String INDENT_TABS = "tabs";
     private static final String INDENT_SPACES = "spaces";
+    private static final String VIEW = "view";
+    private static final String WRAP = "wrap";
+    private static final String WHITESPACE = "whitespace";
+    private static final String ZOOM = "zoom";
 
     private final Preferences node;
 
@@ -264,6 +268,26 @@ public final class SettingsStore {
         } else {
             node.remove(FONT_SIZE);
         }
+    }
+
+    /// Reads how the editors show their text, in the child node `view`.
+    ///
+    /// @return the settings; a value that is missing or invalid has its default
+    public ViewSettings viewSettings() {
+        final var node = this.node.node(VIEW);
+        final var zoom = Optional.ofNullable(number(node.get(ZOOM, null))).filter(ViewSettings::validZoom)
+                .orElse(ViewSettings.DEFAULT_ZOOM);
+        return new ViewSettings(node.getBoolean(WRAP, false), node.getBoolean(WHITESPACE, false), zoom);
+    }
+
+    /// Writes how the editors show their text.
+    ///
+    /// @param settings the settings
+    public void viewSettings(final ViewSettings settings) {
+        final var node = this.node.node(VIEW);
+        node.putBoolean(WRAP, settings.wrap());
+        node.putBoolean(WHITESPACE, settings.whitespace());
+        node.putInt(ZOOM, settings.zoom());
     }
 
     private static Double decimal(final String value) {

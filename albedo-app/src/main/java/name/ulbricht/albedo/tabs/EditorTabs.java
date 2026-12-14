@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -48,6 +49,7 @@ import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageResolver;
 import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.core.settings.EditorSettings;
+import name.ulbricht.albedo.core.settings.ViewSettings;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
@@ -106,6 +108,7 @@ public final class EditorTabs {
     private Supplier<Optional<Path>> folder = Optional::empty;
     // what the user chose for every editor
     private EditorSettings settings = EditorSettings.DEFAULTS;
+    private ViewSettings view = ViewSettings.DEFAULTS;
     private CompletableFuture<Void> watching = CompletableFuture.completedFuture(null);
 
     /// Creates the tabs, without any open document.
@@ -198,6 +201,28 @@ public final class EditorTabs {
             applyIndent(tab);
             applyFont(tab);
             tab.update();
+        }
+    }
+
+    /// Returns how the editors show their text.
+    ///
+    /// @return the settings in use
+    public ViewSettings viewSettings() {
+        return this.view;
+    }
+
+    /// Shows the text of every editor as the View menu says: open documents wrap their lines, draw white space and
+    /// take the zoom at once.
+    ///
+    /// @param changed the settings
+    public void viewSettings(final ViewSettings changed) {
+        if (changed.equals(this.view)) {
+            return;
+        }
+        this.view = changed;
+        for (final var tab : tabs()) {
+            applyView(tab);
+            applyFont(tab);
         }
     }
 
@@ -837,6 +862,7 @@ public final class EditorTabs {
         detectWhileTyping(tab);
         applyIndent(tab);
         applyFont(tab);
+        applyView(tab);
         tab.update();
         this.pane.getTabs().add(tab.tab());
         select(tab);
@@ -972,9 +998,16 @@ public final class EditorTabs {
         tab.indent(new Indent(unit, tab.editor().tabSize(), source));
     }
 
-    /// Gives the editor of a document the font of the settings.
+    /// Gives the editor of a document the font of the settings, zoomed as the View menu says.
     private void applyFont(final EditorTab tab) {
-        tab.editor().font(this.settings.fontFamily(), this.settings.fontSize());
+        final var size = this.settings.fontSize().orElse(EditorView.defaultFont().getSize());
+        tab.editor().font(this.settings.fontFamily(), OptionalDouble.of(this.view.zoomed(size)));
+    }
+
+    /// Lets the editor of a document wrap its lines and draw white space as the View menu says.
+    private void applyView(final EditorTab tab) {
+        tab.editor().wrap(this.view.wrap());
+        tab.editor().showWhitespace(this.view.whitespace());
     }
 
     /// Tells whether the user, the EditorConfig files or the settings prescribe the indentation of a document;

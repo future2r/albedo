@@ -88,6 +88,8 @@ final class CompareController {
                 this.model.currentProperty().subscribe(this::draw),
                 this.canvas.widthProperty().subscribe(this::draw),
                 this.canvas.heightProperty().subscribe(this::draw),
+                // the bands are as high as the lines, which change with the font and the zoom
+                this.document.area().fontProperty().subscribe(this::draw),
                 // the colours come from the stylesheet and change with the theme
                 this.changed.backgroundProperty().subscribe(this::colourLines),
                 this.added.backgroundProperty().subscribe(this::colourLines),
@@ -109,6 +111,7 @@ final class CompareController {
         this.closed = true;
         this.subscriptions.unsubscribe();
         this.document.showDifferences(Map.of(), List.of());
+        this.document.suspendWrap(false);
         this.documentSide.getChildren().clear();
     }
 

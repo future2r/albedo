@@ -51,6 +51,12 @@ an empty line moves it back. The Edit menu works on whole lines too: Ctrl+D dupl
 them, Alt+Up and Alt+Down move them past the line next to them, and Ctrl+Shift+K deletes them; each is one edit that
 can be undone, and the selection stays on the lines.
 
+The View menu switches how every editor shows its text: Word Wrap (Alt+Z) lets long lines continue in the next row,
+Show Whitespace draws a dot for every space and a line for every tab, and Ctrl++ and Ctrl+- (also on the number pad
+and with Ctrl and the mouse wheel) zoom from 50 to 300 % of the font of the settings, Ctrl+0 back to 100 %. The
+switches are kept for the next start; a document compared with its file does not wrap, so that its lines stay next to
+those of the file.
+
 Albedo follows the `.editorconfig` files of a file: those in its folder and above, up to one with `root = true`, the
 nearer and the later sections winning. `indent_style` and `indent_size` decide what Tab, Enter and Shift+Tab insert
 and how Format indents, before the unit of the language; `tab_width` is the width of a tab. `charset` and

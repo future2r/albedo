@@ -9,10 +9,12 @@ import java.util.OptionalInt;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import javafx.application.Platform;
+import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -51,8 +53,11 @@ public final class EditorView {
 
     // how many characters are added to a model at once, rounded up to the end of a line
     private static final int CHUNK = 1 << 20;
-    // how many backgrounds one line gets at most
+    // how many backgrounds of brackets, matches and differences one line gets at most
     private static final int MAX_SPANS = 1000;
+    // how many spaces and tabs of one line are drawn at most, beyond the backgrounds; a longer line shows the rest
+    // of its white space plain
+    private static final int MAX_WHITESPACE = 1000;
     // no state: versions start at 0
     private static final long NONE = -1;
     // how long the mouse rests on a mark before its message appears, in milliseconds
@@ -96,6 +101,11 @@ public final class EditorView {
     // the backgrounds of the lines that differ from a compared text, and the characters that differ, by line
     private Map<Integer, Color> differentLines = Map.of();
     private List<Difference> differences = List.of();
+    // whether spaces and tabs are drawn as dots and lines
+    private final BooleanProperty whitespaceShown = new SimpleBooleanProperty();
+    // whether long lines wrap, and whether wrapping waits while the editor is compared
+    private boolean wrapWanted;
+    private boolean wrapSuspended;
     // the messages of the marks under the mouse; installed only while there are any
     private final Tooltip problemTip = new Tooltip();
     private boolean problemTipShown;
@@ -135,6 +145,10 @@ public final class EditorView {
         this.area.addEventHandler(MouseEvent.MOUSE_EXITED, _ -> showProblems(List.of()));
         // marks that change or go away take their messages along
         this.marks.subscribe(_ -> showProblems(List.of()));
+        this.whitespaceShown.subscribe((_, _) -> {
+            final var model = this.area.getModel();
+            model.fireStyleChangeEvent(TextPos.ZERO, model.getDocumentEnd());
+        });
         this.problemTip.setShowDelay(Duration.millis(PROBLEM_DELAY));
         this.problemTip.setWrapText(true);
         this.problemTip.setMaxWidth(PROBLEM_WIDTH);
@@ -476,6 +490,51 @@ public final class EditorView {
         model.fireStyleChangeEvent(TextPos.ZERO, model.getDocumentEnd());
     }
 
+    /// Draws every space as a dot and every tab as a line, or stops it.
+    ///
+    /// @param shown `true` to draw them
+    public void showWhitespace(final boolean shown) {
+        this.whitespaceShown.set(shown);
+    }
+
+    /// Tells whether spaces and tabs are drawn.
+    ///
+    /// @return `true` if they are drawn
+    public boolean whitespaceShown() {
+        return this.whitespaceShown.get();
+    }
+
+    /// Lets the editor draw spaces and tabs whenever another one does.
+    ///
+    /// @param other the editor that is followed
+    public void whitespaceOf(final EditorView other) {
+        this.whitespaceShown.bind(other.whitespaceShown);
+    }
+
+    /// Lets long lines continue in the next row instead of running beyond the right edge, or stops it. While the
+    /// editor is compared with a file, its lines do not wrap, so that they stay next to the lines of the file.
+    ///
+    /// @param wrapped `true` to wrap long lines
+    public void wrap(final boolean wrapped) {
+        this.wrapWanted = wrapped;
+        this.area.setWrapText(this.wrapWanted && !this.wrapSuspended);
+    }
+
+    /// Tells whether long lines wrap, as far as the editor is not compared with a file.
+    ///
+    /// @return `true` if they wrap
+    public boolean wraps() {
+        return this.wrapWanted;
+    }
+
+    /// Stops wrapping long lines while the editor is compared with a file, or wraps them again as before.
+    ///
+    /// @param suspended `true` while it is compared
+    public void suspendWrap(final boolean suspended) {
+        this.wrapSuspended = suspended;
+        wrap(this.wrapWanted);
+    }
+
     /// Selects a piece of a line and shows it.
     ///
     /// @param line the index of the line
@@ -764,8 +823,8 @@ public final class EditorView {
         }
     }
 
-    /// Returns the backgrounds of one line, for the decorator: the matching brackets, the search matches and the
-    /// characters that differ from a compared text.
+    /// Returns the backgrounds of one line, for the decorator: the matching brackets, the search matches, the
+    /// characters that differ from a compared text and, if they are drawn, the spaces and tabs.
     List<Span> spansOf(final int line) {
         final var result = new ArrayList<Span>();
         this.brackets.ifPresent(pair -> {
@@ -785,6 +844,20 @@ public final class EditorView {
                 && this.differences.get(index).line() == line && result.size() < MAX_SPANS; index++) {
             final var difference = this.differences.get(index);
             result.add(new Span(difference.start(), difference.end(), "diff-char"));
+        }
+        if (this.whitespaceShown.get()) {
+            // drawn last, so a dot stays visible on the background of a match; with a limit of their own, so that many
+            // matches do not take their place
+            final var text = this.area.getPlainText(line);
+            final var limit = result.size() + MAX_WHITESPACE;
+            for (var column = 0; column < text.length() && result.size() < limit; column++) {
+                final var character = text.charAt(column);
+                if (character == ' ') {
+                    result.add(new Span(column, column + 1, "whitespace-space"));
+                } else if (character == '\t') {
+                    result.add(new Span(column, column + 1, "whitespace-tab"));
+                }
+            }
         }
         return result;
     }

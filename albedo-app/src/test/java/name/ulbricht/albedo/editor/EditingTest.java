@@ -234,6 +234,52 @@ final class EditingTest {
                 "the same message at another mark is shown there, and new marks hide it");
     }
 
+    @Test
+    void spacesAndTabsAreDrawnOnlyWhileTheyAreShown() throws Exception {
+        final var spans = onFx(() -> {
+            final var editor = editor("a b\tc");
+            final var hidden = editor.spansOf(0);
+            editor.showWhitespace(true);
+            final var follower = new EditorView();
+            follower.whitespaceOf(editor);
+            return List.of(hidden, editor.spansOf(0), List.of(follower.whitespaceShown()));
+        });
+        assertEquals(List.of(List.of(), List.of(new Span(1, 2, "whitespace-space"), new Span(3, 4, "whitespace-tab")),
+                List.of(true)), spans);
+    }
+
+    @Test
+    void manyMatchesLeaveTheWhitespaceDrawn() throws Exception {
+        final var whitespace = onFx(() -> {
+            final var editor = editor("x ".repeat(2000));
+            final var matches = new ArrayList<Match>();
+            for (var column = 0; column < 4000; column += 2) {
+                matches.add(new Match(0, column, column + 1));
+            }
+            editor.showMatches(matches);
+            editor.showWhitespace(true);
+            return editor.spansOf(0).stream().filter(span -> span.styleClass().startsWith("whitespace")).count();
+        });
+        assertEquals(1000, whitespace, "the matches take none of their place, and their own limit holds");
+    }
+
+    @Test
+    void anEditorThatIsComparedWrapsItsLinesAgainAfterwards() throws Exception {
+        final var wrapped = onFx(() -> {
+            final var editor = editor("text");
+            final var result = new ArrayList<Boolean>();
+            editor.wrap(true);
+            result.add(editor.area().isWrapText());
+            editor.suspendWrap(true);
+            result.add(editor.area().isWrapText());
+            result.add(editor.wraps());
+            editor.suspendWrap(false);
+            result.add(editor.area().isWrapText());
+            return result;
+        });
+        assertEquals(List.of(true, false, true, true), wrapped);
+    }
+
     private static String caret(final EditorView editor) {
         final var caret = editor.area().getCaretPosition();
         return caret.index() + ":" + caret.offset();

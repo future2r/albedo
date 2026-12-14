@@ -123,6 +123,19 @@ final class SettingsStoreTest {
     }
 
     @Test
+    void viewSettingsAreKept() {
+        assertEquals(ViewSettings.DEFAULTS, this.store.viewSettings());
+        final var chosen = new ViewSettings(true, true, 150);
+        this.store.viewSettings(chosen);
+        assertEquals(chosen, new SettingsStore(this.node).viewSettings());
+
+        this.node.node("view").put("zoom", "1000");
+        assertEquals(ViewSettings.DEFAULT_ZOOM, this.store.viewSettings().zoom(), "out of range");
+        this.node.node("view").put("zoom", "big");
+        assertEquals(ViewSettings.DEFAULT_ZOOM, this.store.viewSettings().zoom(), "not a number");
+    }
+
+    @Test
     void windowBoundsAreKept() {
         assertTrue(this.store.windowBounds().isEmpty());
         final var bounds = new WindowBounds(10, -20, 800, 600, true);

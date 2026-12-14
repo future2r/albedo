@@ -13,6 +13,8 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 import javafx.application.Platform;
+import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ObservableValue;
 
 import name.ulbricht.albedo.Messages;
@@ -23,6 +25,7 @@ import name.ulbricht.albedo.core.language.LanguageResolver;
 import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.core.settings.Session;
 import name.ulbricht.albedo.core.settings.SettingsStore;
+import name.ulbricht.albedo.core.settings.ViewSettings;
 import name.ulbricht.albedo.core.settings.WindowBounds;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
@@ -61,6 +64,8 @@ final class MainViewModel {
     private final ThemeManager themes;
     private final EditorTabs tabs;
     private final WorkspaceTree tree;
+    // how the editors show their text, switched in the View menu
+    private final ObjectProperty<ViewSettings> view;
 
     /// Creates the view model.
     ///
@@ -79,6 +84,12 @@ final class MainViewModel {
         this.tabs = new EditorTabs(tasks, DocumentReader.system(), new LanguageResolver(languages), this.dialogs,
                 this.themes, watcher);
         this.tabs.editorSettings(settings.editorSettings());
+        this.view = new SimpleObjectProperty<>(settings.viewSettings());
+        this.tabs.viewSettings(this.view.get());
+        this.view.subscribe((_, changed) -> {
+            this.tabs.viewSettings(changed);
+            settings.viewSettings(changed);
+        });
         this.tree = new WorkspaceTree(tasks, watcher, file -> this.tabs.open(List.of(file)));
         this.tabs.editorConfigFolder(
                 () -> Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root));
@@ -94,6 +105,42 @@ final class MainViewModel {
     /// @return the theme manager
     ThemeManager themes() {
         return this.themes;
+    }
+
+    /// Returns how the editors show their text; changes are used at once and kept for the next start.
+    ///
+    /// @return the property
+    ObjectProperty<ViewSettings> viewProperty() {
+        return this.view;
+    }
+
+    /// Lets long lines wrap or not.
+    ///
+    /// @param wrapped `true` to wrap them
+    void wrap(final boolean wrapped) {
+        this.view.set(this.view.get().withWrap(wrapped));
+    }
+
+    /// Draws spaces and tabs or not.
+    ///
+    /// @param shown `true` to draw them
+    void showWhitespace(final boolean shown) {
+        this.view.set(this.view.get().withWhitespace(shown));
+    }
+
+    /// Makes the text of every editor larger, up to the largest zoom.
+    void zoomIn() {
+        this.view.set(this.view.get().zoomIn());
+    }
+
+    /// Makes the text of every editor smaller, down to the smallest zoom.
+    void zoomOut() {
+        this.view.set(this.view.get().zoomOut());
+    }
+
+    /// Shows the text of every editor in the size of its font again.
+    void resetZoom() {
+        this.view.set(this.view.get().withZoom(ViewSettings.DEFAULT_ZOOM));
     }
 
     /// Returns the open documents.

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +21,7 @@ import java.util.function.Consumer;
 import javafx.event.Event;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
@@ -27,6 +29,7 @@ import javafx.scene.control.TreeItem;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
 
 import name.ulbricht.albedo.Messages;
@@ -38,12 +41,14 @@ import name.ulbricht.albedo.core.settings.EditorSettings;
 import name.ulbricht.albedo.core.settings.IndentChoice;
 import name.ulbricht.albedo.core.settings.Session;
 import name.ulbricht.albedo.core.settings.SettingsStore;
+import name.ulbricht.albedo.core.settings.ViewSettings;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.theme.Theme;
 
@@ -52,7 +57,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import jfx.incubator.scene.control.richtext.CodeArea;
+
 final class MainViewTest {
+
+    // the shortcut key is Command on macOS and Control elsewhere
+    private static final boolean MAC = System.getProperty("os.name").startsWith("Mac");
+    // longer than the pause of the zoom between two steps
+    private static final long PAUSE = 150;
 
     private final TaskService tasks = new TaskService();
     private DiskWatcher watcher;
@@ -217,6 +229,125 @@ final class MainViewTest {
             return List.of(fromTree, editor.text());
         });
         assertEquals(List.of("a\nb", "b"), texts);
+    }
+
+    @Test
+    void theViewMenuFollowsItsKeysAndTheMouseWheel() throws Exception {
+        final var size = EditorView.defaultFont().getSize();
+        final var seen = onFx(() -> {
+            new Scene(this.window.root());
+            this.window.root().applyCss();
+            final var editor = this.window.tabs().newFile().editor();
+            final var area = editor.area();
+            final var mac = System.getProperty("os.name").startsWith("Mac");
+            final var wrapItem = (CheckMenuItem) menu("menu.view").getItems().getFirst();
+            final var result = new ArrayList<Object>();
+            Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.Z, false, false, true, false));
+            result.add(wrapItem.isSelected());
+            result.add(area.isWrapText());
+            Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ADD, false, !mac, false, mac));
+            result.add(tenths(area.getFont().getSize()));
+            Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.DIGIT0, false, !mac, false,
+                    mac));
+            result.add(tenths(area.getFont().getSize()));
+            return result;
+        });
+        assertEquals(List.of(true, true, tenths(size * 1.1), tenths(size)), seen);
+
+        final var area = onFx(() -> this.window.tabs().selectedProperty().get().editor().area());
+        final var zoomed = new ArrayList<Long>();
+        // a touchpad: parts of lines are added up to a step, a step is not followed at once by the next, and
+        // scrolling on after the gesture does nothing
+        zoomed.add(scrolled(area, lines(-0.5, false)));
+        zoomed.add(scrolled(area, lines(-0.5, false), lines(-1.5, false), lines(-1.5, true), lines(-1.5, true)));
+        // the steps pause for a moment between them
+        Thread.sleep(PAUSE);
+        // turned the other way, what was turned before does not count
+        zoomed.add(scrolled(area, lines(0.5, false)));
+        // a notch of a mouse wheel, as many lines as the system says
+        zoomed.add(scrolled(area, lines(-2, false)));
+        Thread.sleep(PAUSE);
+        // a notch where the system scrolls a page at once
+        zoomed.add(scrolled(area, new ScrollEvent(ScrollEvent.SCROLL, 0, 0, 0, 0, false, !MAC, false, MAC, false,
+                false, 0, -400, 0, -400, 1, 1, ScrollEvent.HorizontalTextScrollUnits.NONE, 0,
+                ScrollEvent.VerticalTextScrollUnits.PAGES, -1, 0, null)));
+        assertEquals(List.of(tenths(size), tenths(size * 0.9), tenths(size * 0.9), tenths(size * 0.8),
+                tenths(size * 0.75)), zoomed);
+    }
+
+    /// Fires scroll events at a node and returns the size of its font afterwards, in tenths.
+    private static long scrolled(final CodeArea area, final ScrollEvent... events) throws Exception {
+        return onFx(() -> {
+            for (final var event : events) {
+                Event.fireEvent(area, event);
+            }
+            return tenths(area.getFont().getSize());
+        });
+    }
+
+    /// Returns an event of the mouse wheel or a touchpad with the shortcut key held, ten pixels a line.
+    private static ScrollEvent lines(final double lines, final boolean inertia) {
+        return new ScrollEvent(ScrollEvent.SCROLL, 0, 0, 0, 0, false, !MAC, false, MAC, false, inertia, 0, lines * 10,
+                0, lines * 10, 1, 10, ScrollEvent.HorizontalTextScrollUnits.NONE, 0,
+                ScrollEvent.VerticalTextScrollUnits.LINES, lines, 0, null);
+    }
+
+    @Test
+    void theViewSwitchesAreUsedAndKept() throws Exception {
+        final var store = new SettingsStore(InMemoryPreferences.root());
+        final var registry = new LanguageRegistry(List.of(TestLanguage.of("alpha")));
+        final var model = onFx(() -> new MainViewModel(store, registry, this.tasks, this.watcher));
+        final var size = EditorView.defaultFont().getSize();
+        final var shown = onFx(() -> {
+            final var editor = model.tabs().newFile().editor();
+            model.wrap(true);
+            model.showWhitespace(true);
+            model.zoomIn();
+            final var zoomed = tenths(editor.area().getFont().getSize());
+            model.zoomOut();
+            model.zoomOut();
+            final var smaller = tenths(editor.area().getFont().getSize());
+            // a document opened later follows the switches too
+            final var later = model.tabs().newFile().editor();
+            return List.of(editor.area().isWrapText(), editor.whitespaceShown(), zoomed, smaller,
+                    later.area().isWrapText(), tenths(later.area().getFont().getSize()));
+        });
+        assertEquals(List.of(true, true, tenths(size * 1.1), tenths(size * 0.9), true, tenths(size * 0.9)), shown);
+        final var kept = new ViewSettings(true, true, 90);
+        assertEquals(kept, store.viewSettings());
+        assertEquals(kept, onFx(() -> new MainViewModel(store, registry, this.tasks, this.watcher)
+                .tabs().viewSettings()), "used again on the next start");
+
+        onFx(() -> {
+            model.resetZoom();
+            return null;
+        });
+        assertEquals(ViewSettings.DEFAULT_ZOOM, store.viewSettings().zoom());
+    }
+
+    @Test
+    void aDocumentDoesNotWrapWhileItIsCompared() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("text.alpha"), "text");
+        await(onFx(() -> this.window.tabs().open(List.of(file))));
+        final var tab = onFx(() -> {
+            final var tabs = this.window.tabs();
+            tabs.viewSettings(ViewSettings.DEFAULTS.withWrap(true));
+            final var selected = tabs.selectedProperty().get();
+            selected.editor().area().appendText(" more");
+            return selected;
+        });
+        await(onFx(() -> this.window.tabs().compareWithFile(tab)));
+        assertFalse(onFx(() -> tab.editor().area().isWrapText()), "next to the file");
+        onFx(() -> {
+            tab.comparison().orElseThrow().close();
+            return null;
+        });
+        assertTrue(onFx(() -> tab.editor().area().isWrapText()), "after the comparison");
+    }
+
+    /// Rounds the size of a font to tenths of a point; a font keeps its size as a `float`.
+    private static long tenths(final double size) {
+        return Math.round(size * 10);
     }
 
     private Menu codeMenu() {

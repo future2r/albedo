@@ -82,6 +82,7 @@ final class ScreenshotTest {
             final var suffix = theme.name().toLowerCase(Locale.ROOT);
             render(() -> window(theme), WIDTH, HEIGHT, directory.resolve("window-" + suffix + ".png"));
             render(() -> editor(theme), WIDTH, HEIGHT, directory.resolve("editor-" + suffix + ".png"));
+            render(() -> whitespace(theme), WIDTH, HEIGHT, directory.resolve("whitespace-" + suffix + ".png"));
             render(() -> folder(theme), WIDTH, HEIGHT, directory.resolve("folder-" + suffix + ".png"));
             render(() -> compare(theme), WIDTH, HEIGHT, directory.resolve("compare-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
@@ -112,6 +113,15 @@ final class ScreenshotTest {
         final var tab = tabs.newFile();
         tab.editor().load("first line\nsecond line\n    indented third line\n");
         tab.editor().area().appendText("added line\n");
+        return new Shot(window.root(), window.themes());
+    }
+
+    /// The main window with a document whose spaces and tabs are drawn.
+    private static Shot whitespace(final Theme theme) {
+        final var window = mainWindow(theme);
+        final var editor = window.tabs().newFile().editor();
+        editor.load("{\n  \"name\": \"Albedo\",\n\t\"tab\": true,   \n    \"long\": \"a b c\"\n}\n");
+        editor.showWhitespace(true);
         return new Shot(window.root(), window.themes());
     }
 

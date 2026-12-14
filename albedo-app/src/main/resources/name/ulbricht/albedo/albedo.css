@@ -27,6 +27,7 @@
     -a-mark-warning: #c79100;
     -a-search-match: #f5d76e88;
     -a-bracket-match: #9fc3ea;
+    -a-whitespace: #b4b4b4;
     -a-diff-changed: #dde9fb;
     -a-diff-added: #dcf3dd;
     -a-diff-removed: #f9dddd;
@@ -62,6 +63,7 @@
     -a-mark-warning: #e0b341;
     -a-search-match: #8a6d1a99;
     -a-bracket-match: #3a5a80;
+    -a-whitespace: #5a5a5a;
     -a-diff-changed: #22344d;
     -a-diff-added: #213d27;
     -a-diff-removed: #472424;
@@ -382,6 +384,17 @@
 
 .editor .bracket-match {
     -fx-fill: -a-bracket-match;
+}
+
+/* visible white space: a dot in the middle of a space, a line through a tab */
+.editor .whitespace-space {
+    -fx-fill: radial-gradient(center 50% 50%, radius 50%, -a-whitespace 0%, -a-whitespace 12%, transparent 21%);
+    -fx-stroke: transparent;
+}
+
+.editor .whitespace-tab {
+    -fx-fill: linear-gradient(to bottom, transparent 47%, -a-whitespace 47%, -a-whitespace 53%, transparent 53%);
+    -fx-stroke: transparent;
 }
 
 /* a document next to its file on the disk: the colours of the lines that differ come from the swatches */

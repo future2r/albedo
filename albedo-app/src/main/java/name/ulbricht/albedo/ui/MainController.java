@@ -10,6 +10,7 @@ import javafx.beans.binding.Bindings;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
@@ -18,8 +19,11 @@ import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCharacterCombination;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Window;
@@ -40,8 +44,22 @@ import jfx.incubator.scene.control.richtext.CodeArea;
 /// document is open.
 final class MainController {
 
+    // how many lines the wheel turns at least for one step of the zoom; a notch turns as many as the system says,
+    // usually three
+    private static final double STEP_LINES = 1;
+    // how many lines a notch turns where the system scrolls a page at once
+    private static final double PAGE_LINES = 3;
+    // how many pixels a line scrolls where an event does not tell
+    private static final double LINE = 10;
+    // how long the zoom waits at least between two steps, so that a touchpad does not race through them
+    private static final long STEP_PAUSE = 80_000_000L;
+
     private final MainViewModel model;
     private final StatusBarView status;
+    // how many lines the wheel turned with the shortcut key held, not yet enough for a step of the zoom
+    private double zoomScroll;
+    // when the zoom last took a step, in nanoseconds
+    private long zoomStepped = System.nanoTime() - STEP_PAUSE;
 
     @FXML
     private BorderPane root;
@@ -73,6 +91,14 @@ final class MainController {
     private MenuItem format;
     @FXML
     private MenuItem formatOptions;
+    @FXML
+    private CheckMenuItem wrap;
+    @FXML
+    private CheckMenuItem whitespace;
+    @FXML
+    private MenuItem zoomIn;
+    @FXML
+    private MenuItem zoomOut;
     @FXML
     private Menu theme;
     @FXML
@@ -129,6 +155,7 @@ final class MainController {
         this.formatOptions.disableProperty().bind(this.model.formatOptionsDisabledProperty());
         this.plugins.setDisable(this.model.languages().pluginFolder().isEmpty());
         themeMenu();
+        viewMenu();
 
         final var tree = this.model.tree().view();
         this.side.getChildren().add(tree);
@@ -166,6 +193,92 @@ final class MainController {
                 window().hide();
             }
         });
+    }
+
+    /// The switches follow the settings; zooming also works with the keys of the number pad and with the mouse wheel
+    /// while the shortcut key is held.
+    private void viewMenu() {
+        this.model.viewProperty().subscribe(view -> {
+            this.wrap.setSelected(view.wrap());
+            this.whitespace.setSelected(view.whitespace());
+        });
+        // the shortcuts are the characters "+" and "-", which need Shift on some keyboards
+        this.zoomIn.setAccelerator(new KeyCharacterCombination("+", KeyCombination.SHORTCUT_DOWN,
+                KeyCombination.SHIFT_ANY));
+        this.zoomOut.setAccelerator(new KeyCharacterCombination("-", KeyCombination.SHORTCUT_DOWN,
+                KeyCombination.SHIFT_ANY));
+        final var padIn = new KeyCodeCombination(KeyCode.ADD, KeyCombination.SHORTCUT_DOWN);
+        final var padOut = new KeyCodeCombination(KeyCode.SUBTRACT, KeyCombination.SHORTCUT_DOWN);
+        this.root.addEventHandler(KeyEvent.KEY_PRESSED, event -> {
+            if (padIn.match(event)) {
+                this.model.zoomIn();
+                event.consume();
+            } else if (padOut.match(event)) {
+                this.model.zoomOut();
+                event.consume();
+            }
+        });
+        this.editorArea.addEventFilter(ScrollEvent.SCROLL, this::scrollZoom);
+    }
+
+    /// Zooms one step for every notch of the mouse wheel while the shortcut key is held. The lines the wheel or a
+    /// touchpad turns are added up; once they are enough, the zoom takes one step, never more for one event and at
+    /// most one in [#STEP_PAUSE]. Scrolling on after the fingers are lifted from a touchpad is ignored.
+    private void scrollZoom(final ScrollEvent event) {
+        if (!event.isShortcutDown()) {
+            this.zoomScroll = 0;
+            return;
+        }
+        event.consume();
+        if (event.isInertia()) {
+            return;
+        }
+        final var lines = switch (event.getTextDeltaYUnits()) {
+            case LINES -> event.getTextDeltaY();
+            case PAGES -> Math.signum(event.getTextDeltaY()) * PAGE_LINES;
+            case NONE -> event.getDeltaY() / LINE;
+        };
+        if (Math.signum(lines) != Math.signum(this.zoomScroll)) {
+            // the other way round: what was turned before does not count
+            this.zoomScroll = 0;
+        }
+        this.zoomScroll += lines;
+        final var now = System.nanoTime();
+        if (Math.abs(this.zoomScroll) < STEP_LINES || now - this.zoomStepped < STEP_PAUSE) {
+            return;
+        }
+        if (this.zoomScroll > 0) {
+            this.model.zoomIn();
+        } else {
+            this.model.zoomOut();
+        }
+        this.zoomScroll = 0;
+        this.zoomStepped = now;
+    }
+
+    @FXML
+    private void wrap() {
+        this.model.wrap(this.wrap.isSelected());
+    }
+
+    @FXML
+    private void showWhitespace() {
+        this.model.showWhitespace(this.whitespace.isSelected());
+    }
+
+    @FXML
+    private void zoomIn() {
+        this.model.zoomIn();
+    }
+
+    @FXML
+    private void zoomOut() {
+        this.model.zoomOut();
+    }
+
+    @FXML
+    private void resetZoom() {
+        this.model.resetZoom();
     }
 
     /// One item for each theme; the selected one follows the theme.

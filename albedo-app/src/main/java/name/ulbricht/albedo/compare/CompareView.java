@@ -30,6 +30,9 @@ public final class CompareView {
         final var disk = new EditorView();
         disk.area().setEditable(false);
         disk.fontOf(document);
+        disk.whitespaceOf(document);
+        // the lines of both sides stay next to each other
+        document.suspendWrap(true);
         disk.highlighter(highlighter);
         this.model = new CompareViewModel(document, disk, tasks);
         this.controller = new CompareController(this.model, document, disk);
