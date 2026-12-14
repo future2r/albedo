@@ -23,6 +23,7 @@
     -a-token-operator: #1f1f1f;
     -a-token-punctuation: #555555;
     -a-token-error: #d32f2f;
+    -a-token-warning: #9a6700;
     -a-mark-error: #e53935;
     -a-mark-warning: #c79100;
     -a-search-match: #f5d76e88;
@@ -59,6 +60,7 @@
     -a-token-operator: #e4e4e4;
     -a-token-punctuation: #a9b7c6;
     -a-token-error: #f75464;
+    -a-token-warning: #e0b341;
     -a-mark-error: #ff6b6b;
     -a-mark-warning: #e0b341;
     -a-search-match: #8a6d1a99;
@@ -709,6 +711,11 @@
 .editor Text.token-error {
     -fx-fill: -a-token-error;
     -fx-underline: true;
+}
+
+.editor Text.token-warning {
+    -fx-fill: -a-token-warning;
+    -fx-font-weight: bold;
 }
 
 .editor .caret {

@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-All 15 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
+All 16 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
 Ctrl+Shift+S, Ctrl+W); a window without documents shows the first shortcuts. Each open file is a tab that marks
 unsaved changes and asks before they are lost; undoing back to the saved text removes the mark. Save As onto a file
 that is open in another tab closes that tab, after asking if it has unsaved changes. The charset of a file comes from its byte
@@ -86,7 +86,8 @@ searches again; the switches and globs are kept in the settings.
 
 View > Structure (Ctrl+Shift+L), the third button of the bar on the left, shows the structure of the selected
 document on the side, also without an opened folder: the members and elements of JSON, the elements of XML with
-the value of their attribute `id`, `name` or `key`, and the keys of Properties with the start of their values. It
+the value of their attribute `id`, `name` or `key`, the keys of Properties with the start of their values, and the
+warnings and errors of a log with their time. It
 is found again in the background whenever typing pauses; an error does not empty it, the structure up to the error
 stays and a line below says that parts are missing, as it does when an object or element has more than 1000 parts
 or the document more than 20 000. The part at the caret is selected as the caret moves, a click or Enter goes to a
@@ -217,10 +218,22 @@ charset names it in the XML declaration, so the file is read back in the same ch
 with an XML declaration is XML; one that starts with a tag, a comment or a document type is likely XML, unless it is
 HTML. Typing closes the quotes of attribute values, and `</` is completed to the end tag of the open element.
 
+Log files (`.log`) are read by rules that fit the usual layouts of Logback, Log4j, Spring Boot, `java.util.logging`,
+syslog, nginx and Python's `logging`. An entry starts with a line that begins with a time stamp or a level, such as
+`[INFO]` or `SEVERE:`, and takes the lines below it, such as a stack trace; the two lines of `java.util.logging` are
+one entry. The time stamp is coloured as a number, the level by how serious it is (errors, warnings, information,
+details for debugging), threads in brackets, process numbers and loggers each in their own colour and quoted texts
+of the message as strings; where the rules cannot tell the end of the prefix, only the time stamp and the level are
+coloured. In a stack trace the frames are comments and the classes of the exceptions errors. The structure view
+lists the warnings and errors with their time, and Go to Symbol finds them. Commands keep only the warnings and
+errors, each with its stack trace, and copy the entry at the caret, or every entry the selection touches. A file
+without a known extension whose first line starts an entry with a level is possibly a log, and likely one if
+another entry with a level follows.
+
 ## Design
 
 Albedo knows only plain text by itself. Every file format is a language module that implements
-`name.ulbricht.albedo.spi.Language`; Properties, JSON and XML are the first ones. Everything that concerns one format
+`name.ulbricht.albedo.spi.Language`; Properties, JSON, XML and Log are the first ones. Everything that concerns one format
 lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig`, the
 user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own. A validator that
 overrides `Validator.validate(String, ValidationContext)` learns the name of its file and may list and read the other
@@ -238,7 +251,7 @@ and the tree; plain questions and messages are alerts.
 ## Plugins
 
 Albedo loads its languages at start from the folder `plugins` next to its launcher (`Albedo.exe` on Windows), or from
-the folder the system property `albedo.plugins` names; Properties, JSON and XML come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
+the folder the system property `albedo.plugins` names; Properties, JSON, XML and Log come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
 together, which provides `name.ulbricht.albedo.spi.Language` as a service; it needs no rebuild of Albedo, only a
 restart. Each plugin gets a module layer of its own, so a broken one harms no other. A plugin may use the SPI and
 the modules the application loads itself, among them `java.xml`; it cannot use another plugin or bring a module of

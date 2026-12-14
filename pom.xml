@@ -36,6 +36,7 @@
         <module>albedo-lang-properties</module>
         <module>albedo-lang-json</module>
         <module>albedo-lang-xml</module>
+        <module>albedo-lang-log</module>
         <module>albedo-dist</module>
     </modules>
 
@@ -158,6 +159,11 @@
             <dependency>
                 <groupId>name.ulbricht</groupId>
                 <artifactId>albedo-lang-xml</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>name.ulbricht</groupId>
+                <artifactId>albedo-lang-log</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>
