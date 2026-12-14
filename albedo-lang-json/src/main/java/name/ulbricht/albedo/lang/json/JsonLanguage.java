@@ -1,5 +1,6 @@
 package name.ulbricht.albedo.lang.json;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -9,6 +10,7 @@ import name.ulbricht.albedo.spi.EditingRules.BracketPair;
 import name.ulbricht.albedo.spi.Formatter;
 import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.Language;
+import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Match;
 import name.ulbricht.albedo.spi.Validator;
 
@@ -66,5 +68,11 @@ public final class JsonLanguage implements Language {
     @Override
     public Optional<CharacterEscaper> escaper() {
         return Optional.of(new JsonEscapes());
+    }
+
+    /// Sorting the names of every object or of the object at the caret, and copying the path at the caret.
+    @Override
+    public List<LanguageCommand> commands() {
+        return JsonCommands.of(false);
     }
 }

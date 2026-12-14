@@ -114,7 +114,8 @@ public interface Language {
         return EditingRules.NONE;
     }
 
-    /// Returns the commands that change a text of this language.
+    /// Returns the commands of this language, for the Code menu: they may change the text or put a text on the
+    /// clipboard.
     ///
     /// @return the commands, in the order of the menu; none by default
     default List<LanguageCommand> commands() {

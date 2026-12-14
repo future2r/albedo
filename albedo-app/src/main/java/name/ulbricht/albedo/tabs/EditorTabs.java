@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
@@ -20,6 +21,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -33,6 +35,8 @@ import javafx.collections.ListChangeListener;
 import javafx.scene.Node;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
+import javafx.scene.input.Clipboard;
+import javafx.scene.input.ClipboardContent;
 import javafx.stage.Window;
 import javafx.util.Duration;
 import javafx.util.Subscription;
@@ -72,6 +76,8 @@ import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.editor.Mark;
 import name.ulbricht.albedo.editor.TextEdit;
 import name.ulbricht.albedo.spi.CharacterEscaper;
+import name.ulbricht.albedo.spi.CommandContext;
+import name.ulbricht.albedo.spi.CommandResult;
 import name.ulbricht.albedo.spi.Diagnostic;
 import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.FormatException;
@@ -83,6 +89,7 @@ import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.spi.ValidationContext;
 import name.ulbricht.albedo.theme.ThemeManager;
 
+import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 
 /// The open documents as tabs: new, open, save, save as and close, and the encoding and line separator of a
@@ -119,6 +126,10 @@ public final class EditorTabs {
     private Supplier<Optional<Path>> folder = Optional::empty;
     // told about every file the user opened or saved under a new name
     private Consumer<Path> used = _ -> { };
+    // receives the texts that commands copy
+    private Consumer<String> clipboard = EditorTabs::copyToSystem;
+    // shows an error with its header and details
+    private BiConsumer<String, String> errors = this::showError;
     // what the user chose for every editor
     private EditorSettings settings = EditorSettings.DEFAULTS;
     private ViewSettings view = ViewSettings.DEFAULTS;
@@ -647,7 +658,7 @@ public final class EditorTabs {
             return true;
         }
         if (other.get().isWriting()) {
-            ErrorDialog.show(window(), this.themes, Messages.format("error.save", file), Messages.get("error.saving"));
+            this.errors.accept(Messages.format("error.save", file), Messages.get("error.saving"));
             return false;
         }
         if (other.get().editor().isModified() && !ConfirmDialog.ask(window(), this.themes,
@@ -1242,15 +1253,86 @@ public final class EditorTabs {
                 text -> formatter.get().format(text, prescribed));
     }
 
-    /// Runs a command of the language of a document on its text, in the background; the result replaces the
-    /// text as one edit, unless the text was edited meanwhile; it can be undone unless it changes more than a million
-    /// characters.
+    /// Runs a command of the language of a document, in the background, with the text, the caret and the selection
+    /// the document has now. A new text replaces the text as one edit; it can be undone unless it changes more than a
+    /// million characters. A text for the clipboard is put there. Neither happens if the text was edited meanwhile. If
+    /// the command cannot work on the text, its message is shown and the caret moves to where it failed.
     ///
     /// @param tab the document
     /// @param command the command
-    /// @return completes with `true` once the text is changed
+    /// @return completes with `true` once the text is changed or the clipboard filled, `false` if the command failed
+    ///     or the text was edited meanwhile
     public CompletableFuture<Boolean> run(final EditorTab tab, final LanguageCommand command) {
-        return transform(tab, command.displayName(), command.transform()::apply);
+        final var editor = tab.editor();
+        final var version = editor.version();
+        final var lines = editor.lines();
+        final var area = editor.area();
+        final var selection = area.getSelection();
+        final var caret = offset(lines, area.getCaretPosition());
+        final var start = selection == null ? caret : offset(lines, selection.getMin());
+        final var end = selection == null ? caret : offset(lines, selection.getMax());
+        final var header = Messages.format("error.command", command.displayName(), tab.name());
+        return this.tasks.run(command.displayName(), () -> {
+            final var text = String.join("\n", lines);
+            final var result = Objects.requireNonNull(
+                    command.action().run(new CommandContext(text, caret, start, end)), "result");
+            return switch (result) {
+                case CommandResult.Replace(final var replaced) -> new Outcome(TextEdit.of(lines, replaced), null);
+                case CommandResult.Copy(final var copied) -> new Outcome(Optional.empty(), copied);
+            };
+        }).result().handleAsync((outcome, error) -> {
+            if (error != null) {
+                if (cause(error) instanceof final FormatException problem) {
+                    showProblem(tab, lines, problem, header);
+                } else {
+                    failed(header, cause(error));
+                }
+                return false;
+            }
+            if (editor.version() != version) {
+                // the result belongs to a text that is gone, the copy as much as the edit
+                return false;
+            }
+            if (outcome.copied() != null) {
+                this.clipboard.accept(outcome.copied());
+            } else {
+                outcome.edit().ifPresent(editor::apply);
+            }
+            return true;
+        }, FX);
+    }
+
+    /// What a command leaves to do on the thread of the user interface: an edit of the text or a text for the
+    /// clipboard.
+    private record Outcome(Optional<TextEdit> edit, String copied) {
+    }
+
+    /// Returns the index of a position in the text that the lines make, joined with `\n`; the start without a
+    /// position.
+    private static int offset(final List<String> lines, final TextPos position) {
+        if (position == null) {
+            return 0;
+        }
+        var offset = 0;
+        final var line = Math.min(position.index(), lines.size() - 1);
+        for (var i = 0; i < line; i++) {
+            offset += lines.get(i).length() + 1;
+        }
+        return offset + Math.min(position.offset(), lines.isEmpty() ? 0 : lines.get(line).length());
+    }
+
+    /// Puts texts on the clipboard in place of the system clipboard, for tests.
+    ///
+    /// @param target receives every text a command copies
+    void clipboard(final Consumer<String> target) {
+        this.clipboard = target;
+    }
+
+    /// Shows errors in place of a dialog, for tests.
+    ///
+    /// @param target receives the header and the details of every error
+    void errors(final BiConsumer<String, String> target) {
+        this.errors = target;
     }
 
     private CompletableFuture<Boolean> transform(final EditorTab tab, final String title,
@@ -1263,7 +1345,7 @@ public final class EditorTabs {
                 .handleAsync((edit, error) -> {
                     if (error != null) {
                         if (cause(error) instanceof final FormatException problem) {
-                            showProblem(tab, lines, problem);
+                            showProblem(tab, lines, problem, Messages.format("error.format", tab.name()));
                         } else {
                             failed(Messages.format("error.transform", tab.name()), cause(error));
                         }
@@ -1292,15 +1374,15 @@ public final class EditorTabs {
         String apply(String text) throws Exception;
     }
 
-    /// Tells why a text could not be formatted and moves the caret to where it failed.
-    private void showProblem(final EditorTab tab, final List<String> lines, final FormatException problem) {
+    /// Tells why a text could not be formatted or changed and moves the caret to where it failed.
+    private void showProblem(final EditorTab tab, final List<String> lines, final FormatException problem,
+            final String header) {
         if (problem.offset() >= 0) {
             Mark.of(List.of(new Diagnostic(problem.offset(), 0, Severity.ERROR, problem.getMessage())), lines)
                     .stream().findFirst()
                     .ifPresent(mark -> tab.editor().moveTo(mark.line(), mark.start()));
         }
-        ErrorDialog.show(window(), this.themes, Messages.format("error.format", tab.name()),
-                String.valueOf(problem.getLocalizedMessage()));
+        this.errors.accept(header, String.valueOf(problem.getLocalizedMessage()));
     }
 
     private void select(final EditorTab tab) {
@@ -1368,7 +1450,17 @@ public final class EditorTabs {
             case AccessDeniedException _ -> Messages.get("error.denied");
             default -> String.valueOf(error.getLocalizedMessage());
         };
+        this.errors.accept(header, details);
+    }
+
+    private void showError(final String header, final String details) {
         ErrorDialog.show(window(), this.themes, header, details);
+    }
+
+    private static void copyToSystem(final String text) {
+        final var content = new ClipboardContent();
+        content.putString(text);
+        Clipboard.getSystemClipboard().setContent(content);
     }
 
     private static Throwable cause(final Throwable error) {

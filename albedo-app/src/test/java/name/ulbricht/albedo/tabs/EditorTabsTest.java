@@ -49,7 +49,9 @@ import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.editor.Mark;
+import name.ulbricht.albedo.spi.CommandResult;
 import name.ulbricht.albedo.spi.FormatSettings;
+import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
@@ -565,6 +567,73 @@ final class EditorTabsTest {
 
         final var plain = open(Files.writeString(this.directory.resolve("plain.txt"), "text  "));
         assertFalse(await(onFx(() -> this.tabs.format(plain, FormatSettings.defaults()))), "no formatter");
+    }
+
+    @Test
+    void aCommandSeesTheCaretAndTheSelectionAndMayFillTheClipboard() throws Exception {
+        final var copied = new ArrayList<String>();
+        onFx(() -> {
+            this.tabs.clipboard(copied::add);
+            return null;
+        });
+        final var tab = open(Files.writeString(this.directory.resolve("copy.alpha"), "first\nsecond\nthird"));
+        onFx(() -> {
+            tab.editor().select(2, 1, 4);
+            return null;
+        });
+        assertTrue(await(onFx(() -> this.tabs.run(tab, command(ALPHA, "where")))));
+        assertEquals(List.of("3:hir"), copied, "the line of the caret and the selected text");
+        assertEquals("first\nsecond\nthird", onFx(() -> tab.editor().text()));
+        assertFalse(onFx(() -> tab.editor().isModified()), "copying leaves the document alone");
+    }
+
+    @Test
+    void aCommandThatFailsShowsWhyAndMovesTheCaretThere() throws Exception {
+        final var errors = new ArrayList<String>();
+        onFx(() -> {
+            this.tabs.errors((header, details) -> errors.add(header + " " + details));
+            return null;
+        });
+        final var tab = open(Files.writeString(this.directory.resolve("refused.alpha"), "calm\nloud!"));
+        assertFalse(await(onFx(() -> this.tabs.run(tab, command(ALPHA, "refuse")))));
+        assertEquals(List.of(Messages.format("error.command", "Refuse Exclamations", "refused.alpha")
+                + " No exclamations"), errors);
+        assertEquals(TextPos.ofLeading(1, 4), onFx(() -> tab.editor().area().getCaretPosition()));
+        assertEquals("calm\nloud!", onFx(() -> tab.editor().text()), "the text stays as it was");
+    }
+
+    @Test
+    void nothingIsCopiedWhenTheTextWasEditedMeanwhile() throws Exception {
+        final var copied = new ArrayList<String>();
+        onFx(() -> {
+            this.tabs.clipboard(copied::add);
+            return null;
+        });
+        final var tab = open(Files.writeString(this.directory.resolve("edited.alpha"), "text"));
+        final var started = new CountDownLatch(1);
+        final var release = new CountDownLatch(1);
+        final var slow = new LanguageCommand("slow", "Slow Copy", context -> {
+            started.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+            return new CommandResult.Copy(context.text());
+        });
+        final var running = onFx(() -> this.tabs.run(tab, slow));
+        assertTrue(started.await(10, TimeUnit.SECONDS));
+        onFx(() -> {
+            tab.editor().area().appendText(" more");
+            return null;
+        });
+        release.countDown();
+        assertFalse(await(running));
+        assertEquals(List.of(), copied);
+    }
+
+    private static LanguageCommand command(final TestLanguage language, final String id) {
+        return language.commands().stream().filter(command -> command.id().equals(id)).findFirst().orElseThrow();
     }
 
     @Test

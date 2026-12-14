@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.lang.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -11,7 +12,11 @@ import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.Set;
 
+import name.ulbricht.albedo.spi.CommandContext;
+import name.ulbricht.albedo.spi.CommandResult;
+import name.ulbricht.albedo.spi.FormatException;
 import name.ulbricht.albedo.spi.Language;
+import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Match;
 
 import org.junit.jupiter.api.Test;
@@ -88,5 +93,26 @@ final class JsonLanguageTest {
         }
         assertEquals("\",\" or \"}\" expected", MessageFormat.format(english.getString("error.objectEnd"), "x"));
         assertEquals("JSON mit Kommentaren", german.getString("language.jsonc"));
+    }
+
+    @Test
+    void bothLanguagesSortKeysAndCopyThePath() throws FormatException {
+        for (final Language language : List.of(new JsonLanguage(), new JsoncLanguage())) {
+            final var commands = language.commands();
+            assertEquals(List.of("sort-keys", "sort-keys-here", "copy-path"),
+                    commands.stream().map(LanguageCommand::id).toList());
+            final var text = "{\"b\": {\"d\": 1, \"c\": 2}, \"a\": 3}";
+            final var caret = text.indexOf("\"c\"") + 1;
+            assertEquals(new CommandResult.Replace("{\"a\": 3, \"b\": {\"c\": 2, \"d\": 1}}"),
+                    commands.get(0).action().run(CommandContext.at(text, caret)));
+            assertEquals(new CommandResult.Replace("{\"b\": {\"c\": 2, \"d\": 1}, \"a\": 3}"),
+                    commands.get(1).action().run(CommandContext.at(text, caret)));
+            assertEquals(new CommandResult.Copy("$.b.c"), commands.get(2).action().run(CommandContext.at(text, caret)));
+        }
+        final var comment = CommandContext.at("// note\n{\"b\": 1, \"a\": 2}", 0);
+        assertEquals(new CommandResult.Replace("// note\n{\"a\": 2, \"b\": 1}"),
+                new JsoncLanguage().commands().getFirst().action().run(comment));
+        assertThrows(FormatException.class, () -> new JsonLanguage().commands().getFirst().action().run(comment),
+                "JSON does not allow comments");
     }
 }

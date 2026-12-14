@@ -124,7 +124,9 @@ background when typing pauses; problems get a wavy line, red for errors and yell
 counts them and lists them in its menu. The mouse resting on a wavy line shows its message, and F8 and Shift+F8 select
 the next and the previous problem, from the last one back to the first. The Code menu formats the document (Shift+Alt+F) with the options the user chose for its
 language (Format Options…) and lists the commands of the language; both replace only the lines that change, as one
-edit that can be undone; a change of more than a million characters starts the undo history anew. When a charset
+edit that can be undone; a change of more than a million characters starts the undo history anew. A command sees the
+caret and the selection and may put a text on the clipboard instead; when it cannot work on the text, it says why and
+the caret goes to the error. When a charset
 cannot hold some characters, the language can write them as escapes instead of substitutes.
 
 A validator may also compare a text with the other files in its folder. For an open file it takes the text in the
@@ -152,6 +154,12 @@ is a warning. Formatting writes one member or element per line with the chosen i
 one line; comments and blank lines between members stay. A text with an error is not formatted: the caret goes to the
 error. Characters a charset cannot hold are written as Unicode escapes inside strings. A file without a known
 extension that starts with an object or an array is recognized as JSON. Typing closes brackets and quotes.
+Commands sort the members of every object alphabetically by their names, without regard to case, or only of the
+object at the caret, without changing what a program reads: the members move between the places of the members before,
+so indentation, line breaks and commas stay; a blank line ends a group that is sorted on its own, and the comments
+before a member and a comment that ends its line move with it. Copy JSON Path puts the path of the member or element at the caret on the clipboard, such as
+`$.servers[2].name` or `$['two words']`. Sorting needs a text without errors, the path only one without errors before
+the caret.
 
 XML files (`.xml`, `.xsd`, `.xsl`, `.xslt`, `.svg`, `.pom`) take their charset from the XML declaration when they have
 no byte order mark. Tags, names, attributes, values, references, comments, CDATA sections, processing instructions

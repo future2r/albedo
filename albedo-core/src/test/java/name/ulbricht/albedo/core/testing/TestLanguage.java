@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import name.ulbricht.albedo.spi.CharacterEscaper;
+import name.ulbricht.albedo.spi.CommandResult;
 import name.ulbricht.albedo.spi.Diagnostic;
 import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.EditingRules.BracketPair;
@@ -177,8 +178,21 @@ public record TestLanguage(String id, String displayName, Set<String> extensions
 
     @Override
     public List<LanguageCommand> commands() {
-        return List.of(new LanguageCommand("reverse", "Reverse Lines",
-                text -> String.join("\n", text.lines().toList().reversed())));
+        return List.of(
+                LanguageCommand.replacing("reverse", "Reverse Lines",
+                        text -> String.join("\n", text.lines().toList().reversed())),
+                // the number of the line of the caret and the selected text, for the clipboard
+                new LanguageCommand("where", "Copy Position", context -> new CommandResult.Copy(
+                        context.text().substring(0, context.caret()).chars().filter(c -> c == '\n').count() + 1
+                                + ":" + context.text().substring(context.selectionStart(), context.selectionEnd()))),
+                // fails at the first "!"
+                new LanguageCommand("refuse", "Refuse Exclamations", context -> {
+                    final var index = context.text().indexOf('!');
+                    if (index >= 0) {
+                        throw new FormatException("No exclamations", index);
+                    }
+                    return new CommandResult.Replace(context.text());
+                }));
     }
 
     @Override
