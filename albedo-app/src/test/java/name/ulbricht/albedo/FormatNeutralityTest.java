@@ -27,7 +27,7 @@ final class FormatNeutralityTest {
             // names and extensions of formats
             Pattern.compile("(?i)\\b(?:jsonc?|xml|xsd|xslt?|ini)\\b"),
             // a format's extension or identifier as a string
-            Pattern.compile("(?i)\"\\.?properties\""),
+            Pattern.compile("(?i)\"\\.?(?:properties|log)\""),
             // markers of formats in the text
             Pattern.compile("<\\?xml"),
             // packages of the language modules

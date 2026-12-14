@@ -33,6 +33,9 @@ public enum TokenType {
     /// Brackets, commas and other punctuation.
     PUNCTUATION,
 
-    /// Text the language does not allow at this place.
-    ERROR
+    /// Text the language does not allow at this place, or text that reports an error, such as a severity.
+    ERROR,
+
+    /// Text that reports a warning, such as a severity.
+    WARNING
 }
