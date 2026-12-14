@@ -2,12 +2,16 @@ package name.ulbricht.albedo.lang.properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.io.IOException;
+import java.io.StringReader;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 
 import name.ulbricht.albedo.spi.Diagnostic;
+import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.spi.ValidationContext;
 
@@ -37,15 +41,15 @@ final class PropertiesValidatorTest {
                 new Diagnostic(23, 4, Severity.ERROR, "Malformed \\uXXXX escape"),
                 new Diagnostic(33, 2, Severity.ERROR, "Malformed \\uXXXX escape"),
                 new Diagnostic(51, 1, Severity.WARNING, "Duplicate key \"a\", already in line 1")),
-                new PropertiesValidator().validate(text));
+                plain(new PropertiesValidator().validate(text)));
     }
 
     @Test
     void onlyAsciiDigitsAreHexadecimal() {
         assertEquals(List.of(new Diagnostic(4, 2, Severity.ERROR, "Malformed \\uXXXX escape")),
-                new PropertiesValidator().validate("key=\\u\u0660\u0660\u0664\u0661"), "Arabic-Indic digits");
+                plain(new PropertiesValidator().validate("key=\\u\u0660\u0660\u0664\u0661")), "Arabic-Indic digits");
         assertEquals(List.of(new Diagnostic(4, 2, Severity.ERROR, "Malformed \\uXXXX escape")),
-                new PropertiesValidator().validate("key=\\u\uff10\uff10\uff14\uff11"), "fullwidth digits");
+                plain(new PropertiesValidator().validate("key=\\u\uff10\uff10\uff14\uff11")), "fullwidth digits");
     }
 
     @Test
@@ -61,7 +65,7 @@ final class PropertiesValidatorTest {
                 new Diagnostic(0, 0, Severity.WARNING,
                         "Keys of messages_de.properties that are missing here: more, extra"),
                 new Diagnostic(6, 4, Severity.WARNING, "Key \"only\" is missing in messages_de.properties")),
-                new PropertiesValidator().validate("a = 1\nonly = 2", context));
+                plain(new PropertiesValidator().validate("a = 1\nonly = 2", context)));
     }
 
     @Test
@@ -75,7 +79,7 @@ final class PropertiesValidatorTest {
                 new Diagnostic(0, 1, Severity.WARNING,
                         "Key \"a\" is missing in messages_fr.properties, messages_it.properties"),
                 new Diagnostic(6, 1, Severity.WARNING, "Key \"z\" is missing in messages_fr.properties")),
-                new PropertiesValidator().validate("a = 1\nz = 0", context));
+                plain(new PropertiesValidator().validate("a = 1\nz = 0", context)));
     }
 
     @Test
@@ -97,7 +101,7 @@ final class PropertiesValidatorTest {
         final var context = new Folder("t.properties", Map.of("t_de.properties", keys.toString()));
         assertEquals(List.of(new Diagnostic(3, 0, Severity.WARNING,
                 "Keys of t_de.properties that are missing here: k1, k2, k3, k4, k5, k6, k7, k8, k9, k10 and 2 more")),
-                new PropertiesValidator().validate("\n  # nothing", context));
+                plain(new PropertiesValidator().validate("\n  # nothing", context)));
     }
 
     @Test
@@ -114,6 +118,80 @@ final class PropertiesValidatorTest {
         assertEquals(validator.validate("a = 1\na = 2"), validator.validate("a = 1\na = 2", ValidationContext.NONE));
         assertEquals(List.of(), validator.validate("a = 1",
                 new Folder("notes.txt", Map.of("notes_de.properties", "b = 2"))), "no Properties file");
+    }
+
+    @Test
+    void aMalformedEscapeIsFixedByEscapingTheBackslash() throws IOException {
+        final var text = "b = \\u12x";
+        final var fix = only(new PropertiesValidator().validate(text)).fixes().getFirst();
+        assertEquals("Escape the backslash", fix.title());
+        final var fixed = apply(text, fix);
+        assertEquals("b = \\\\u12x", fixed);
+        assertEquals(List.of(), new PropertiesValidator().validate(fixed));
+        assertEquals("\\u12x", load(fixed).getProperty("b"));
+    }
+
+    @Test
+    void aDuplicateKeyIsFixedByRemovingOneOfTheEntries() throws IOException {
+        final var text = "a = 1\nb = 2\na = 3 \\\n  continued\nc = 4";
+        final var fixes = only(new PropertiesValidator().validate(text)).fixes();
+        assertEquals(List.of("Remove this entry", "Remove the entry in line 1"),
+                fixes.stream().map(Fix::title).toList());
+        assertEquals("a = 1\nb = 2\nc = 4", apply(text, fixes.get(0)), "with its continued line");
+        final var withoutFirst = apply(text, fixes.get(1));
+        assertEquals("b = 2\na = 3 \\\n  continued\nc = 4", withoutFirst);
+        assertEquals(load(text), load(withoutFirst), "the first entry never counted");
+        assertEquals(List.of(), new PropertiesValidator().validate(withoutFirst));
+
+        final var last = new PropertiesValidator().validate("a = 1\na = 2").getFirst().fixes();
+        assertEquals("a = 1", apply("a = 1\na = 2", last.get(0)), "the last line takes the separator before it");
+        assertEquals("a = 2", apply("a = 1\na = 2", last.get(1)));
+        final var ended = new PropertiesValidator().validate("a = 1\na = 2 \\\n\nb = 3").getFirst().fixes();
+        assertEquals("a = 1\n\nb = 3", apply("a = 1\na = 2 \\\n\nb = 3", ended.getFirst()),
+                "the empty line that ends the entry stays");
+    }
+
+    @Test
+    void theMissingKeysOfAnotherFileAreAddedWithTheirValues() {
+        final var context = new Folder("messages.properties",
+                Map.of("messages_de.properties", "a = 1\nmore = 3\nextra = x \\\n  y\n"));
+        final var validator = new PropertiesValidator();
+        final var missing = validator.validate("a = 1", context).stream()
+                .filter(diagnostic -> !diagnostic.fixes().isEmpty()).toList();
+        final var fix = only(missing).fixes().getFirst();
+        assertEquals("Add the missing keys of messages_de.properties", fix.title());
+        final var fixed = apply("a = 1", fix);
+        assertEquals("a = 1\nmore = 3\nextra = x y\n", fixed);
+        assertEquals(List.of(), validator.validate(fixed, context));
+        assertEquals("a = 1\nb = 2\n", apply("a = 1\n",
+                only(validator.validate("a = 1\n", new Folder("m.properties", Map.of("m_de.properties",
+                        "a = 1\nb = 2")))).fixes().getFirst()), "after the line separator at the end");
+    }
+
+    private static Diagnostic only(final List<Diagnostic> diagnostics) {
+        assertEquals(1, diagnostics.size(), String.valueOf(diagnostics));
+        return diagnostics.getFirst();
+    }
+
+    // the problems without their corrections
+    private static List<Diagnostic> plain(final List<Diagnostic> diagnostics) {
+        return diagnostics.stream().map(diagnostic -> new Diagnostic(diagnostic.offset(), diagnostic.length(),
+                diagnostic.severity(), diagnostic.message())).toList();
+    }
+
+    // applies a correction as Albedo does
+    private static String apply(final String text, final Fix fix) {
+        final var result = new StringBuilder(text);
+        for (final var replacement : fix.replacements().reversed()) {
+            result.replace(replacement.offset(), replacement.offset() + replacement.length(), replacement.text());
+        }
+        return result.toString();
+    }
+
+    private static Properties load(final String text) throws IOException {
+        final var properties = new Properties();
+        properties.load(new StringReader(text));
+        return properties;
     }
 
     /// A folder in memory.

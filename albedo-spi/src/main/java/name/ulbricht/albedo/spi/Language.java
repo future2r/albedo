@@ -76,7 +76,8 @@ public interface Language {
         return Optional.empty();
     }
 
-    /// Returns the validator that marks problems in the text.
+    /// Returns the validator that marks problems in the text. A problem may bring corrections ([Fix]), which the
+    /// user applies from the editor.
     ///
     /// @return the validator; empty by default, then nothing is marked
     default Optional<Validator> validator() {

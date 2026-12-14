@@ -12,10 +12,14 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 
 import javafx.scene.Scene;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
 
+import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.testing.TestHighlighter;
+import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.spi.TokenType;
 
@@ -206,6 +210,77 @@ final class EditorViewTest {
         assertEquals(List.of(Optional.empty(), Optional.of(Color.LIGHTBLUE), List.of(new Span(0, 7, "diff-char"))),
                 result.get(0));
         assertEquals(List.of(Optional.empty(), List.of()), result.get(1), "no longer compared");
+    }
+
+    @Test
+    void theFixesFitTheTextOnlyUntilItIsEdited() throws Exception {
+        final var fix = Fix.delete("Remove", 4, 3);
+        final var state = onFx(() -> {
+            final var editor = new EditorView();
+            editor.load("one\ntwo");
+            final var before = editor.marksCurrent();
+            editor.marks(List.of(new Mark(1, 0, 3, Severity.WARNING, "w", List.of(fix))));
+            final var checked = List.of(editor.marksCurrent(), editor.fixesAt(1, 1), editor.fixesAt(0, 0));
+            editor.moveTo(1, 3);
+            final var atCaret = editor.fixesAtCaret();
+            editor.area().insertText(TextPos.ofLeading(0, 0), "x", StyleAttributeMap.EMPTY);
+            return List.of(before, checked, atCaret, editor.marksCurrent());
+        });
+        assertEquals(false, state.get(0), "never checked");
+        assertEquals(List.of(true, List.of(fix), List.of()), state.get(1));
+        assertEquals(List.of(fix), state.get(2), "the caret behind the mark");
+        assertEquals(false, state.get(3), "edited since");
+    }
+
+    @Test
+    void theContextMenuStartsWithTheFixesWhereTheMouseIs() throws Exception {
+        final var fix = Fix.delete("Remove", 4, 3);
+        final var picked = new ArrayList<Fix>();
+        final var menus = onFx(() -> {
+            final var editor = new EditorView();
+            editor.load("one\ntwo");
+            editor.onFix(picked::add);
+            editor.marks(List.of(new Mark(1, 0, 3, Severity.WARNING, "w", List.of(fix))));
+            editor.fillContextMenu(TextPos.ofLeading(1, 1));
+            final var withFix = texts(editor.contextMenu().getItems());
+            final var caret = editor.area().getCaretPosition();
+            editor.contextMenu().getItems().getFirst().fire();
+            editor.fillContextMenu(TextPos.ofLeading(0, 1));
+            final var without = texts(editor.contextMenu().getItems());
+            return List.of(withFix, without, List.of(caret));
+        });
+        assertEquals(List.of("Remove", "-", Messages.get("menu.edit.undo")), menus.get(0).subList(0, 3));
+        assertEquals(Messages.get("menu.edit.undo"), menus.get(1).getFirst(), "no fixes in the first line");
+        assertEquals(List.of(TextPos.ofLeading(1, 1)), menus.get(2), "the caret goes where the mouse was pressed");
+        assertEquals(List.of(fix), picked);
+    }
+
+    @Test
+    void theContextMenuOffersUndoAndRedoOnlyWhenTheHistoryHasThem() throws Exception {
+        final var states = onFx(() -> {
+            final var editor = new EditorView();
+            new Scene(new StackPane(editor.area())).getRoot().applyCss();
+            editor.load("one");
+            final var result = new ArrayList<List<Boolean>>();
+            final Runnable note = () -> {
+                editor.fillContextMenu(TextPos.ZERO);
+                final var items = editor.contextMenu().getItems();
+                result.add(List.of(items.get(0).isDisable(), items.get(1).isDisable()));
+            };
+            note.run();
+            editor.area().insertText(TextPos.ZERO, "x", StyleAttributeMap.EMPTY);
+            note.run();
+            editor.area().undo();
+            note.run();
+            return result;
+        });
+        assertEquals(List.of(List.of(true, true), List.of(false, true), List.of(true, false)), states,
+                "disabled undo and redo: after loading, after an edit and after its undo");
+    }
+
+    // the labels of menu items, "-" for a separator
+    private static List<String> texts(final List<MenuItem> items) {
+        return items.stream().map(item -> item instanceof SeparatorMenuItem ? "-" : item.getText()).toList();
     }
 
     private static Optional<Color> background(final EditorView editor, final int index) {

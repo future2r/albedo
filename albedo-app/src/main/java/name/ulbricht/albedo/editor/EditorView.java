@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 import javafx.application.Platform;
 import javafx.beans.property.BooleanProperty;
@@ -17,7 +18,13 @@ import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.geometry.Point2D;
+import javafx.scene.control.ContextMenu;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.Skin;
 import javafx.scene.control.Tooltip;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseEvent;
@@ -27,6 +34,8 @@ import javafx.scene.text.Text;
 import javafx.util.Duration;
 import javafx.util.Subscription;
 
+import name.ulbricht.albedo.Messages;
+import name.ulbricht.albedo.Views;
 import name.ulbricht.albedo.core.edit.AutoClose;
 import name.ulbricht.albedo.core.edit.Brackets;
 import name.ulbricht.albedo.core.edit.Comments;
@@ -36,6 +45,7 @@ import name.ulbricht.albedo.core.edit.Selections;
 import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.spi.EditingRules;
+import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.Highlighter;
 
 import jfx.incubator.scene.control.input.KeyBinding;
@@ -89,6 +99,16 @@ public final class EditorView {
     private final List<Runnable> editListeners = new CopyOnWriteArrayList<>();
     private Optional<Highlighter> highlighter = Optional.empty();
     private final ReadOnlyObjectWrapper<List<Mark>> marks = new ReadOnlyObjectWrapper<>(this, "marks", List.of());
+    // the version of the text that the marks were found for, NONE before the first check
+    private long marksVersion = NONE;
+    // what is done with a correction the user picks
+    private Consumer<Fix> onFix = _ -> { };
+    // the menu of the right mouse button, and the menu of the corrections at the caret
+    private final EditorController menuController = new EditorController(this.area);
+    private final ContextMenu contextMenu = Views.load(EditorView.class, this.menuController);
+    // the items of the menu of the right mouse button that are always there, from its FXML file
+    private final List<MenuItem> editItems = List.copyOf(this.contextMenu.getItems());
+    private final ContextMenu fixMenu = new ContextMenu();
     private long version;
     // the states of the text along the undo history, each named by the version that reached it, and where it is
     private final List<Long> states = new ArrayList<>(List.of(0L));
@@ -171,6 +191,23 @@ public final class EditorView {
         this.area.caretPositionProperty().subscribe(_ -> matchBrackets());
         // an edit may change the brackets without moving the caret; the caret is placed after the edit
         addEditListener(() -> Platform.runLater(this::matchBrackets));
+        // a menu of its own takes the place of the menu of the area; it starts with the corrections where the mouse is
+        this.area.setContextMenu(this.contextMenu);
+        this.area.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, this::contextMenuRequested);
+        // the menus would inherit the font of the text from the style of the area; they keep that of the interface
+        final var font = Font.getDefault();
+        final var style = "-fx-font-family: \"" + font.getFamily() + "\"; -fx-font-size: " + font.getSize() + "px;";
+        this.contextMenu.setStyle(style);
+        this.fixMenu.setStyle(style);
+        // the menu may open after a check, when no key is pressed any more: Enter applies the first fix all the same
+        this.fixMenu.setOnShown(_ -> Platform.runLater(() -> focusFirstItem(this.fixMenu)));
+    }
+
+    // a menu forgets its item after it is shown, even if that kept the focus, and then ignores Enter; as on the down
+    // key it goes to the first
+    private static void focusFirstItem(final ContextMenu menu) {
+        Optional.ofNullable(menu.getSkin()).map(Skin::getNode).ifPresent(content -> content.fireEvent(
+                new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.DOWN, false, false, false, false)));
     }
 
     /// Returns the control.
@@ -361,9 +398,131 @@ public final class EditorView {
     /// @param newMarks the marks, ordered by line, of the text as it is now
     public void marks(final List<Mark> newMarks) {
         final var old = this.marks.get();
+        this.marksVersion = this.version;
         this.marks.set(List.copyOf(newMarks));
         repaint(old);
         repaint(newMarks);
+    }
+
+    /// Tells whether the marks were found for the text as it is now, so their corrections still fit it; after an
+    /// edit they only moved with their lines.
+    ///
+    /// @return `true` if the text was checked since its last edit
+    public boolean marksCurrent() {
+        return this.marksVersion == this.version;
+    }
+
+    /// Returns the corrections offered at a position: those of the marks under the character after it or before it,
+    /// otherwise those of every mark of the line. They fit the text only while [#marksCurrent()].
+    ///
+    /// @param line the index of the line
+    /// @param column the index of the character before which the position lies
+    /// @return the corrections, each once
+    public List<Fix> fixesAt(final int line, final int column) {
+        if (line < 0 || line >= this.area.getParagraphCount()) {
+            return List.of();
+        }
+        return Mark.fixesAt(marksOf(line), column, this.area.getPlainText(line).length());
+    }
+
+    /// Returns the corrections offered at the caret, like [#fixesAt(int, int)].
+    ///
+    /// @return the corrections, each once
+    public List<Fix> fixesAtCaret() {
+        final var caret = this.area.getCaretPosition();
+        return caret == null ? List.of() : fixesAt(caret.index(), caret.offset());
+    }
+
+    /// Sets what is done with a correction that the user picks from a menu of the editor.
+    ///
+    /// @param action receives the correction; it applies it to the text
+    public void onFix(final Consumer<Fix> action) {
+        this.onFix = action;
+    }
+
+    /// Shows a menu of corrections at the caret; without corrections it says that there are none.
+    ///
+    /// @param fixes the corrections, as [#fixesAtCaret()] returns them
+    public void showFixes(final List<Fix> fixes) {
+        this.contextMenu.hide();
+        if (fixes.isEmpty()) {
+            final var none = new MenuItem(Messages.get("quickFix.none"));
+            none.setDisable(true);
+            this.fixMenu.getItems().setAll(none);
+        } else {
+            this.fixMenu.getItems().setAll(fixItems(fixes));
+        }
+        final var anchor = caretOnScreen();
+        this.fixMenu.show(this.area, anchor.getX(), anchor.getY());
+    }
+
+    /// Returns the menu of corrections at the caret.
+    ///
+    /// @return the menu; it is hidden unless [#showFixes(List)] opened it
+    ContextMenu fixMenu() {
+        return this.fixMenu;
+    }
+
+    /// Returns the menu of the right mouse button.
+    ///
+    /// @return the menu
+    ContextMenu contextMenu() {
+        return this.contextMenu;
+    }
+
+    /// Fills the menu of the right mouse button for a position: the corrections there, then undo, redo, cut, copy,
+    /// paste and select all. A position outside of the selection moves the caret there first.
+    ///
+    /// @param position where the mouse was pressed, or the caret for a menu opened by keys
+    void fillContextMenu(final TextPos position) {
+        final var selection = this.area.getSelection();
+        if (selection == null || position.compareTo(selection.getMin()) < 0
+                || position.compareTo(selection.getMax()) > 0) {
+            this.area.select(position);
+        }
+        final var items = new ArrayList<MenuItem>();
+        final var fixes = marksCurrent() ? fixesAt(position.index(), position.offset()) : List.<Fix>of();
+        if (!fixes.isEmpty()) {
+            items.addAll(fixItems(fixes));
+            items.add(new SeparatorMenuItem());
+        }
+        // the history of the editor, since the area may still offer a redo after its history was cleared
+        this.menuController.enable(this.position > 0, this.position < this.states.size() - 1);
+        items.addAll(this.editItems);
+        this.contextMenu.getItems().setAll(items);
+    }
+
+    private void contextMenuRequested(final ContextMenuEvent event) {
+        this.fixMenu.hide();
+        final var caret = this.area.getCaretPosition();
+        final var position = event.isKeyboardTrigger() ? caret
+                : this.area.getTextPosition(event.getScreenX(), event.getScreenY());
+        fillContextMenu(position == null ? (caret == null ? TextPos.ZERO : caret) : position);
+    }
+
+    private List<MenuItem> fixItems(final List<Fix> fixes) {
+        return fixes.stream().map(fix -> {
+            final var item = new MenuItem(fix.title());
+            // the title comes from the language and is shown as it is
+            item.setMnemonicParsing(false);
+            item.setOnAction(_ -> this.onFix.accept(fix));
+            return item;
+        }).toList();
+    }
+
+    /// Returns where a menu at the caret opens: below the caret, or at the top left of the area if the caret is
+    /// not shown.
+    private Point2D caretOnScreen() {
+        final var caret = this.area.lookup(".caret");
+        if (caret != null) {
+            final var bounds = caret.getBoundsInLocal();
+            final var below = bounds.isEmpty() ? null : caret.localToScreen(bounds.getMinX(), bounds.getMaxY());
+            if (below != null) {
+                return below;
+            }
+        }
+        final var corner = this.area.localToScreen(0, 0);
+        return corner == null ? Point2D.ZERO : corner;
     }
 
     /// Returns the problems marked in the text; they move with the lines when the text is edited, and the marks
@@ -1096,7 +1255,7 @@ public final class EditorView {
             if (mark.line() < first) {
                 moved.add(mark);
             } else if (mark.line() > last) {
-                moved.add(new Mark(mark.line() + shift, mark.start(), mark.end(), mark.severity(), mark.message()));
+                moved.add(mark.moved(shift));
             }
         }
         if (moved.size() != old.size() || shift != 0) {

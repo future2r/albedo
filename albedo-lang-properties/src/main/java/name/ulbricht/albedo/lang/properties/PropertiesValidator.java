@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 
 import name.ulbricht.albedo.spi.Diagnostic;
+import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.spi.ValidationContext;
 import name.ulbricht.albedo.spi.Validator;
@@ -24,7 +25,7 @@ final class PropertiesValidator implements Validator {
     @Override
     public List<Diagnostic> validate(final String text) {
         final var diagnostics = new ArrayList<Diagnostic>();
-        final var keys = new HashMap<String, Integer>();
+        final var keys = new HashMap<String, Entries.Property>();
         for (final var entry : Entries.parse(text)) {
             if (!(entry instanceof final Entries.Property property)) {
                 continue;
@@ -36,16 +37,20 @@ final class PropertiesValidator implements Validator {
                 }
                 final var length = Syntax.escapeLength(logical, index);
                 if (Syntax.isMalformed(logical, index)) {
+                    // a second backslash makes the characters plain text, as Properties.load reads them then
                     diagnostics.add(new Diagnostic(property.offset(index), length, Severity.ERROR,
-                            Texts.get("diagnostic.escape")));
+                            Texts.get("diagnostic.escape"))
+                            .withFixes(Fix.insert(Texts.get("fix.escape"), property.offset(index), "\\")));
                 }
                 index += length - 1;
             }
             final var key = Syntax.unescape(property.rawKey());
-            final var first = keys.putIfAbsent(key, property.firstLine());
+            final var first = keys.putIfAbsent(key, property);
             if (first != null) {
-                diagnostics.add(atKey(property, Severity.WARNING,
-                        Texts.format("diagnostic.duplicate", key, String.valueOf(first + 1))));
+                final var line = String.valueOf(first.firstLine() + 1);
+                diagnostics.add(atKey(property, Severity.WARNING, Texts.format("diagnostic.duplicate", key, line))
+                        .withFixes(remove(text, property, Texts.get("fix.removeEntry")),
+                                remove(text, first, Texts.format("fix.removeFirst", line))));
             }
         }
         diagnostics.sort((a, b) -> Integer.compare(a.offset(), b.offset()));
@@ -77,7 +82,8 @@ final class PropertiesValidator implements Validator {
             if (read.isEmpty()) {
                 continue;
             }
-            final var keys = properties(Entries.parse(read.get())).keySet();
+            final var otherProperties = properties(Entries.parse(read.get()));
+            final var keys = otherProperties.keySet();
             if (!related(properties.keySet(), keys)) {
                 continue;
             }
@@ -86,7 +92,9 @@ final class PropertiesValidator implements Validator {
             final var missing = keys.stream().filter(key -> !properties.containsKey(key)).toList();
             if (!missing.isEmpty()) {
                 diagnostics.add(new Diagnostic(start, 0, Severity.WARNING,
-                        Texts.format("diagnostic.missingHere", other, names(missing))));
+                        Texts.format("diagnostic.missingHere", other, names(missing)))
+                        .withFixes(append(text, missing.stream().map(otherProperties::get).toList(),
+                                Texts.format("fix.addMissing", other))));
             }
         }
         missingIn.forEach((key, files) -> diagnostics.add(atKey(properties.get(key), Severity.WARNING,
@@ -130,6 +138,50 @@ final class PropertiesValidator implements Validator {
         return keys.size() > NAMED
                 ? Texts.format("diagnostic.missingHere.more", list, String.valueOf(keys.size() - NAMED))
                 : list;
+    }
+
+    // removes the lines of a property; an empty line that ended it stays
+    private static Fix remove(final String text, final Entries.Property property, final String title) {
+        final var pieces = property.pieces();
+        var lines = pieces.size();
+        if (lines > 1 && pieces.getLast().text().isEmpty() && !pieces.getLast().joined()) {
+            lines--;
+        }
+        var start = lineStart(text, property.firstLine());
+        var end = lineStart(text, property.firstLine() + lines);
+        if (end > text.length()) {
+            // the last line of the text: the line separator before it goes with it
+            end = text.length();
+            start = Math.max(0, start - 1);
+        }
+        return Fix.delete(title, start, end - start);
+    }
+
+    // the offset of the start of a line, one after the end of the text for the line after the last one
+    private static int lineStart(final String text, final int line) {
+        var offset = 0;
+        for (var index = 0; index < line; index++) {
+            final var next = text.indexOf('\n', offset);
+            if (next < 0) {
+                return text.length() + 1;
+            }
+            offset = next + 1;
+        }
+        return offset;
+    }
+
+    // adds properties of another file at the end of the text, with their values, as `key = value`
+    private static Fix append(final String text, final List<Entries.Property> properties, final String title) {
+        final var added = new StringBuilder();
+        if (!text.isEmpty() && !text.endsWith("\n")) {
+            added.append('\n');
+        }
+        for (final var property : properties) {
+            final var logical = property.logical();
+            added.append(property.rawKey()).append(" = ").append(logical.substring(property.valueStart()))
+                    .append('\n');
+        }
+        return Fix.insert(title, text.length(), added.toString());
     }
 
     // a warning on the key of a property, as far as it lies on its first line

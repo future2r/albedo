@@ -1,9 +1,12 @@
 package name.ulbricht.albedo.lang.json;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 
+import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.Severity;
 
 /// Checks the structure of a JSON text: objects, arrays, names and values in their places. It stops at the first
@@ -19,6 +22,8 @@ final class Parser {
     private final Lexer lexer;
     private final List<Problem> problems = new ArrayList<>();
     private Lexeme current;
+    // the piece before the current one, not a comment
+    private Lexeme previous;
     private Lexeme last;
     private int lastComment = -1;
     private int lastStart = -1;
@@ -100,7 +105,12 @@ final class Parser {
 
     // moves to the next piece that is not a comment
     private void advance() {
+        final var before = this.current;
         this.current = null;
+        // also at the end of the text, where no piece follows: the piece before is then the last one
+        if (before != null) {
+            this.previous = before;
+        }
         while (this.lexer.hasNext()) {
             final var lexeme = this.lexer.next();
             this.lastStart = lexeme.start();
@@ -113,9 +123,31 @@ final class Parser {
                 this.lastComment = lexeme.start();
             }
             if (!this.comments) {
-                note(Problem.error(lexeme.start(), lexeme.end() - lexeme.start(), "error.comment"));
+                note(Problem.error(lexeme.start(), lexeme.end() - lexeme.start(), "error.comment")
+                        .withFixes(removeComment(lexeme)));
             }
         }
+    }
+
+    // removes a comment, with its line if nothing else is on it, otherwise with the spaces before it
+    private Fix removeComment(final Lexeme comment) {
+        final var title = Texts.get("fix.removeComment");
+        final var lineStart = this.text.lastIndexOf('\n', comment.start() - 1) + 1;
+        final var next = this.text.indexOf('\n', comment.end());
+        final var lineEnd = next < 0 ? this.text.length() : next;
+        if (this.text.substring(lineStart, comment.start()).isBlank()
+                && this.text.substring(comment.end(), lineEnd).isBlank()) {
+            if (next >= 0) {
+                return Fix.delete(title, lineStart, next + 1 - lineStart);
+            }
+            final var start = Math.max(0, lineStart - 1);
+            return Fix.delete(title, start, lineEnd - start);
+        }
+        var start = comment.start();
+        while (start > lineStart && (this.text.charAt(start - 1) == ' ' || this.text.charAt(start - 1) == '\t')) {
+            start--;
+        }
+        return Fix.delete(title, start, comment.end() - start);
     }
 
     private void value(final int depth) throws Stop {
@@ -141,27 +173,106 @@ final class Parser {
             advance();
             return;
         }
-        final var names = new HashSet<String>();
-        while (true) {
-            final var name = expect("error.name");
-            if (name.kind() != Lexeme.Kind.STRING) {
-                throw error(name, "error.name");
+        // the members so far, and for each name the first member that has it
+        final var members = new ArrayList<Member>();
+        final var names = new HashMap<String, Integer>();
+        final var duplicates = new ArrayList<Integer>();
+        try {
+            while (true) {
+                final var name = expect("error.name");
+                if (name.kind() != Lexeme.Kind.STRING) {
+                    throw error(name, "error.name");
+                }
+                final var key = Strings.decode(name.text(this.text));
+                final var member = new Member(name, names.getOrDefault(key, -1));
+                members.add(member);
+                if (member.first() >= 0) {
+                    duplicates.add(members.size() - 1);
+                } else {
+                    names.put(key, members.size() - 1);
+                }
+                advance();
+                final var colon = expect("error.colon");
+                if (colon.kind() != Lexeme.Kind.COLON) {
+                    throw error(colon, "error.colon");
+                }
+                advance();
+                value(depth + 1);
+                member.end(this.previous.end());
+                if (!more(Lexeme.Kind.CLOSE_OBJECT, "error.objectEnd")) {
+                    return;
+                }
             }
-            final var key = Strings.decode(name.text(this.text));
-            if (!names.add(key)) {
-                note(Problem.warning(name.start(), name.end() - name.start(), "warning.duplicate",
-                        name.text(this.text)));
+        } finally {
+            // noted when the members around them are known, which their removal needs
+            for (final var index : duplicates) {
+                if (this.problems.size() >= Lexer.MAX_PROBLEMS) {
+                    break;
+                }
+                note(duplicate(members, index));
             }
-            advance();
-            final var colon = expect("error.colon");
-            if (colon.kind() != Lexeme.Kind.COLON) {
-                throw error(colon, "error.colon");
-            }
-            advance();
-            value(depth + 1);
-            if (!more(Lexeme.Kind.CLOSE_OBJECT, "error.objectEnd")) {
-                return;
-            }
+        }
+    }
+
+    // the warning of a name that an earlier member of the object has, with the removal of either member
+    private Problem duplicate(final List<Member> members, final int index) {
+        final var name = members.get(index).name();
+        final var warning = Problem.warning(name.start(), name.end() - name.start(), "warning.duplicate",
+                name.text(this.text));
+        final var first = members.get(index).first();
+        final var line = this.text.substring(0, members.get(first).name().start()).chars().filter(c -> c == '\n')
+                .count() + 1;
+        final var fixes = new ArrayList<Fix>();
+        removal(members, index, Texts.get("fix.removeMember")).ifPresent(fixes::add);
+        removal(members, first, Texts.format("fix.removeFirstMember", String.valueOf(line))).ifPresent(fixes::add);
+        return warning.withFixes(fixes.toArray(Fix[]::new));
+    }
+
+    // removes a member: up to the name of the next one, or for the last one from the end of the one before
+    private Optional<Fix> removal(final List<Member> members, final int index, final String title) {
+        final var member = members.get(index);
+        if (index + 1 < members.size()) {
+            final var start = member.name().start();
+            return Optional.of(Fix.delete(title, start, members.get(index + 1).name().start() - start));
+        }
+        if (index > 0 && member.end() >= 0) {
+            final var start = members.get(index - 1).end();
+            return Optional.of(Fix.delete(title, start, member.end() - start));
+        }
+        return Optional.empty();
+    }
+
+    /// A member of an object while it is read.
+    private static final class Member {
+
+        private final Lexeme name;
+        private final int first;
+        private int end = -1;
+
+        /// Creates a member whose value is not read yet.
+        ///
+        /// @param name its name
+        /// @param first the index of the first member with the same name, -1 if there is none
+        Member(final Lexeme name, final int first) {
+            this.name = name;
+            this.first = first;
+        }
+
+        Lexeme name() {
+            return this.name;
+        }
+
+        int first() {
+            return this.first;
+        }
+
+        // the index after its value, -1 while the value is not read
+        int end() {
+            return this.end;
+        }
+
+        void end(final int index) {
+            this.end = index;
         }
     }
 
@@ -184,14 +295,19 @@ final class Parser {
             return false;
         }
         if (lexeme.kind() != Lexeme.Kind.COMMA) {
+            if (startsElement(close, lexeme.kind()) && this.previous != null) {
+                // the next element follows without a comma: it goes after the element before
+                throw error(lexeme, key, Fix.insert(Texts.get("fix.insertComma"), this.previous.end(), ","));
+            }
             throw error(lexeme, key);
         }
         advance();
         if (at(close)) {
             // a comma before the closing bracket: JSON forbids it, JSON with comments only warns
-            note(this.comments
+            final var problem = this.comments
                     ? Problem.warning(lexeme.start(), 1, "warning.trailingComma", "")
-                    : Problem.error(lexeme.start(), 1, "error.trailingComma"));
+                    : Problem.error(lexeme.start(), 1, "error.trailingComma");
+            note(problem.withFixes(Fix.delete(Texts.get("fix.removeComma"), lexeme.start(), 1)));
             advance();
             return false;
         }
@@ -217,8 +333,17 @@ final class Parser {
         }
     }
 
-    private Stop error(final Lexeme lexeme, final String key) {
-        this.problems.add(Problem.error(lexeme.start(), lexeme.end() - lexeme.start(), key));
+    // whether a piece can start the next member of an object or element of an array
+    private static boolean startsElement(final Lexeme.Kind close, final Lexeme.Kind kind) {
+        if (close == Lexeme.Kind.CLOSE_OBJECT) {
+            return kind == Lexeme.Kind.STRING;
+        }
+        return kind == Lexeme.Kind.OPEN_OBJECT || kind == Lexeme.Kind.OPEN_ARRAY
+                || kind.scalar() && kind != Lexeme.Kind.UNEXPECTED;
+    }
+
+    private Stop error(final Lexeme lexeme, final String key, final Fix... fixes) {
+        this.problems.add(Problem.error(lexeme.start(), lexeme.end() - lexeme.start(), key).withFixes(fixes));
         return new Stop();
     }
 }

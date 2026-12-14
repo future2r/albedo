@@ -50,6 +50,7 @@ import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.editor.Mark;
 import name.ulbricht.albedo.spi.CommandResult;
+import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Severity;
@@ -509,8 +510,9 @@ final class EditorTabsTest {
     void problemsAreMarkedWhenAFileIsOpenedAndWhenTypingPauses() throws Exception {
         final var tab = open(Files.writeString(this.directory.resolve("marked.alpha"), "a bad word\nodd"));
         eventually("marked after opening", () -> tab.editor().marksProperty().get().size() == 2);
-        assertEquals(List.of(new Mark(0, 2, 5, Severity.ERROR, "Word bad"),
-                new Mark(1, 0, 3, Severity.WARNING, "Word odd")),
+        assertEquals(List.of(
+                new Mark(0, 2, 5, Severity.ERROR, "Word bad", List.of(Fix.replace("Write good", 2, 3, "good"))),
+                new Mark(1, 0, 3, Severity.WARNING, "Word odd", List.of(Fix.delete("Remove odd", 11, 3)))),
                 onFx(() -> tab.editor().marksProperty().get()));
         onFx(() -> tab.editor().area().insertText(TextPos.ofLeading(1, 3), " bad", StyleAttributeMap.EMPTY));
         eventually("marked again after typing", () -> tab.editor().marksProperty().get().size() == 3);
@@ -590,6 +592,48 @@ final class EditorTabsTest {
 
         final var plain = open(Files.writeString(this.directory.resolve("plain.txt"), "text  "));
         assertFalse(await(onFx(() -> this.tabs.format(plain, FormatSettings.defaults()))), "no formatter");
+    }
+
+    @Test
+    void aFixReplacesTheTextAsOneEditAndPutsTheCaretBehindIt() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("fix.alpha"), "one\na bad word"));
+        eventually("marked", () -> tab.editor().marksProperty().get().size() == 1);
+        onFx(() -> {
+            tab.editor().moveTo(1, 3);
+            return null;
+        });
+        final var fixes = await(onFx(() -> this.tabs.fixesAtCaret(tab)));
+        assertEquals(List.of(Fix.replace("Write good", 6, 3, "good")), fixes);
+        assertTrue(await(onFx(() -> this.tabs.applyFix(tab, fixes.getFirst()))));
+        assertEquals("one\na good word", onFx(() -> tab.editor().text()));
+        assertEquals(TextPos.ofLeading(1, 6), onFx(() -> tab.editor().area().getCaretPosition()));
+        onFx(() -> {
+            // the area undoes through its skin, which it has only in a window
+            tab.editor().area().getModel().undo(null);
+            return null;
+        });
+        assertEquals("one\na bad word", onFx(() -> tab.editor().text()), "one edit");
+    }
+
+    @Test
+    void afterAnEditTheFixesWaitForTheNextCheckAndOldOnesNoLongerApply() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("stale.alpha"), "odd one"));
+        eventually("marked", () -> tab.editor().marksProperty().get().size() == 1);
+        final var old = onFx(() -> tab.editor().fixesAtCaret()).getFirst();
+        type(tab, "x ");
+        assertFalse(await(onFx(() -> this.tabs.applyFix(tab, old))), "the text was edited since the check");
+        assertEquals("x odd one", onFx(() -> tab.editor().text()));
+        onFx(() -> {
+            tab.editor().moveTo(0, 3);
+            return null;
+        });
+        final var fixes = await(onFx(() -> this.tabs.fixesAtCaret(tab)));
+        assertEquals(List.of(Fix.delete("Remove odd", 2, 3)), fixes, "found by a check of the text as it is");
+        assertTrue(await(onFx(() -> this.tabs.applyFix(tab, fixes.getFirst()))));
+        assertEquals("x  one", onFx(() -> tab.editor().text()));
+
+        final var plain = open(Files.writeString(this.directory.resolve("plain.txt"), "odd"));
+        assertEquals(List.of(), await(onFx(() -> this.tabs.fixesAtCaret(plain))), "no validator");
     }
 
     @Test

@@ -5,7 +5,6 @@ import java.io.UncheckedIOException;
 import java.util.Objects;
 
 import javafx.fxml.FXMLLoader;
-import javafx.scene.Parent;
 
 /// Loads the views of Albedo from FXML.
 ///
@@ -19,13 +18,13 @@ public final class Views {
 
     /// Loads a view.
     ///
-    /// @param <R> the type of the root of the view
+    /// @param <R> the type of the root of the view, a node or a menu
     /// @param view the class of the view; its FXML file has the simple name of the class
     /// @param controller the controller of the view, of the class the FXML file names
     /// @return the root of the view
     /// @throws UncheckedIOException if the FXML file cannot be read
     /// @throws IllegalArgumentException if the FXML file names a controller of another class
-    public static <R extends Parent> R load(final Class<?> view, final Object controller) {
+    public static <R> R load(final Class<?> view, final Object controller) {
         final var name = view.getSimpleName() + ".fxml";
         final var loader = new FXMLLoader(Objects.requireNonNull(view.getResource(name), name), Messages.bundle());
         loader.setControllerFactory(type -> {

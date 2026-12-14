@@ -120,6 +120,8 @@ final class MainController {
     @FXML
     private MenuItem formatOptions;
     @FXML
+    private MenuItem quickFix;
+    @FXML
     private CheckMenuItem wrap;
     @FXML
     private CheckMenuItem whitespace;
@@ -225,6 +227,7 @@ final class MainController {
         });
         this.format.disableProperty().bind(this.model.formatDisabledProperty());
         this.formatOptions.disableProperty().bind(this.model.formatOptionsDisabledProperty());
+        this.quickFix.disableProperty().bind(this.model.quickFixDisabledProperty());
         themeMenu();
         viewMenu();
 
@@ -477,7 +480,7 @@ final class MainController {
     /// Finds the commands of the language of the selected document anew whenever the Code menu opens.
     @FXML
     private void codeMenuShowing() {
-        this.code.getItems().setAll(this.format, this.formatOptions);
+        this.code.getItems().setAll(this.format, this.formatOptions, this.quickFix);
         final var commands = this.model.commands();
         if (!commands.isEmpty()) {
             this.code.getItems().add(new SeparatorMenuItem());
@@ -780,6 +783,11 @@ final class MainController {
     @FXML
     private void format() {
         this.model.formatSelected();
+    }
+
+    @FXML
+    private void quickFix() {
+        this.model.quickFix();
     }
 
     /// Shows the settings, with the settings of the editor first.

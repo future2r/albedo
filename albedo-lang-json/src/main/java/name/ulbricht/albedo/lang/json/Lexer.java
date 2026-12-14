@@ -3,8 +3,11 @@ package name.ulbricht.albedo.lang.json;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 import java.util.NoSuchElementException;
 import java.util.regex.Pattern;
+
+import name.ulbricht.albedo.spi.Fix;
 
 /// Splits a JSON text into [Lexeme]s, one at a time, and notes the problems of single pieces, such as a string
 /// without its closing quote. It reads a whole text or a single line; a block comment may go on over several lines.
@@ -171,6 +174,8 @@ final class Lexer implements Iterator<Lexeme> {
     private Lexeme string() {
         final var start = this.index;
         this.index++;
+        // whether the string ends with a backslash that escapes nothing; the fix escapes it before the quote
+        var dangling = false;
         while (this.index < this.text.length()) {
             final var c = this.text.charAt(this.index);
             if (c == '"') {
@@ -188,16 +193,29 @@ final class Lexer implements Iterator<Lexeme> {
                 if (length < 0) {
                     problem(Problem.error(this.index, step, "error.escape"));
                 }
+                dangling = length < 0 && step == 1;
                 this.index += step;
             } else {
                 if (c < ' ') {
-                    problem(Problem.error(this.index, 1, "error.control"));
+                    problem(Problem.error(this.index, 1, "error.control")
+                            .withFixes(Fix.replace(Texts.get("fix.escape"), this.index, 1, escape(c))));
                 }
                 this.index++;
             }
         }
-        problem(Problem.error(start, this.index - start, "error.string"));
+        problem(Problem.error(start, this.index - start, "error.string")
+                .withFixes(Fix.insert(Texts.get("fix.closeQuote"), this.index, dangling ? "\\\"" : "\"")));
         return new Lexeme(Lexeme.Kind.STRING, start, this.index);
+    }
+
+    // a control character as an escape; line breaks end a string before they get here
+    private static String escape(final char c) {
+        return switch (c) {
+            case '\t' -> "\\t";
+            case '\b' -> "\\b";
+            case '\f' -> "\\f";
+            default -> String.format(Locale.ROOT, "\\u%04x", (int) c);
+        };
     }
 
     private static boolean lineBreak(final char c) {
@@ -229,7 +247,12 @@ final class Lexer implements Iterator<Lexeme> {
         if (word.equals("true") || word.equals("false") || word.equals("null")) {
             return new Lexeme(Lexeme.Kind.LITERAL, start, this.index);
         }
-        problem(Problem.error(start, this.index - start, "error.word", word));
+        final var lower = word.toLowerCase(Locale.ROOT);
+        final var problem = Problem.error(start, this.index - start, "error.word", word);
+        // a literal in other letters, such as True or NULL, is written as JSON knows it
+        problem(lower.equals("true") || lower.equals("false") || lower.equals("null")
+                ? problem.withFixes(Fix.replace(Texts.format("fix.literal", lower), start, word.length(), lower))
+                : problem);
         return new Lexeme(Lexeme.Kind.WORD, start, this.index);
     }
 }

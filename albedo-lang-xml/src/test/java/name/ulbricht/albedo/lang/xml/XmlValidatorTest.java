@@ -3,15 +3,31 @@ package name.ulbricht.albedo.lang.xml;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
+import java.util.Locale;
 
 import name.ulbricht.albedo.spi.Diagnostic;
+import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.Severity;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 final class XmlValidatorTest {
 
     private final XmlValidator validator = new XmlValidator();
+    private Locale locale;
+
+    @BeforeEach
+    void english() {
+        this.locale = Locale.getDefault();
+        Locale.setDefault(Locale.ROOT);
+    }
+
+    @AfterEach
+    void restore() {
+        Locale.setDefault(this.locale);
+    }
 
     @Test
     void aWellFormedTextHasNoProblems() {
@@ -68,6 +84,74 @@ final class XmlValidatorTest {
     @Test
     void otherWhiteSpaceOfUnicodeIsNoEmptyText() {
         assertEquals(1, this.validator.validate("　").size());
+    }
+
+    @Test
+    void anEndTagOfAnotherElementIsRenamedOrTheElementsBetweenAreClosed() {
+        final var text = "<a>\n  <b>\n</a>";
+        final var fixes = this.validator.validate(text).getFirst().fixes();
+        assertEquals(List.of("Change to </b>", "Insert </b> before"), fixes.stream().map(Fix::title).toList());
+        assertEquals("<a>\n  <b>\n</b>", apply(text, fixes.get(0)),
+                "<a> stays open: the next check offers its end tag");
+        assertValid(apply(text, fixes.get(1)), "<a>\n  <b>\n</b></a>");
+        final var deeper = "<a><b><c>x</a>";
+        assertValid(apply(deeper, fix(deeper, "Insert </c></b> before")), "<a><b><c>x</c></b></a>");
+        final var unknown = "<a><b>x</c></b></a>";
+        assertEquals("<a><b>x</b></a>", apply(unknown, fix(unknown, "Remove </c>")));
+        assertEquals(List.of("Change to </b>", "Remove </c>"),
+                this.validator.validate(unknown).getFirst().fixes().stream().map(Fix::title).toList());
+    }
+
+    @Test
+    void anEndTagWithoutAnOpenElementIsRemoved() {
+        final var text = "<a/>\n</a>";
+        assertValid(apply(text, fix(text, "Remove </a>")), "<a/>\n");
+    }
+
+    @Test
+    void elementsStillOpenAtTheEndAreClosed() {
+        final var text = "<a>\n  <b>\n    <c/>\n";
+        assertValid(apply(text, fix(text, "Add </b></a> at the end")), text + "  </b>\n</a>\n");
+        final var noBreak = "<a><b>x";
+        assertValid(apply(noBreak, fix(noBreak, "Add </b></a> at the end")), noBreak + "\n</b>\n</a>");
+    }
+
+    @Test
+    void ampersandsAndLessThanSignsBecomeReferences() {
+        final var text = "<a>Tom & Jerry</a>";
+        assertValid(apply(text, fix(text, "Write & as &amp;")), "<a>Tom &amp; Jerry</a>");
+        final var attribute = "<a b=\"x&y\"/>";
+        assertValid(apply(attribute, fix(attribute, "Write & as &amp;")), "<a b=\"x&amp;y\"/>");
+        final var less = "<a>1 < 2</a>";
+        assertValid(apply(less, fix(less, "Write < as &lt;")), "<a>1 &lt; 2</a>");
+    }
+
+    @Test
+    void aMistakeAwayFromTheErrorIsNotCorrected() {
+        assertEquals(List.of(), this.validator.validate("<a b=c/>").getFirst().fixes(), "nothing to correct");
+        assertEquals(List.of(), this.validator.validate("<a>\n<b x=1>").getFirst().fixes(),
+                "the end tags do not correct another error in the last tag");
+        assertEquals(List.of(), this.validator.validate("<a>\n\n\n<b x='1' x='2'/></a>").getFirst().fixes());
+    }
+
+    private Fix fix(final String text, final String title) {
+        final var fixes = this.validator.validate(text).getFirst().fixes();
+        return fixes.stream().filter(fix -> fix.title().equals(title)).findFirst()
+                .orElseThrow(() -> new AssertionError(title + " not in " + fixes));
+    }
+
+    private void assertValid(final String actual, final String expected) {
+        assertEquals(expected, actual);
+        assertEquals(List.of(), this.validator.validate(actual), "well-formed after the fix");
+    }
+
+    // applies a correction as Albedo does
+    private static String apply(final String text, final Fix fix) {
+        final var result = new StringBuilder(text);
+        for (final var replacement : fix.replacements().reversed()) {
+            result.replace(replacement.offset(), replacement.offset() + replacement.length(), replacement.text());
+        }
+        return result.toString();
     }
 
     private static int lineOf(final String text, final Diagnostic problem) {

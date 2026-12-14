@@ -150,7 +150,10 @@ and German, after the language of the system.
 A language may also check a text, lay it out, escape characters and bring commands. Its validator runs in the
 background when typing pauses; problems get a wavy line, red for errors and yellow for warnings, and the status bar
 counts them and lists them in its menu. The mouse resting on a wavy line shows its message, and F8 and Shift+F8 select
-the next and the previous problem, from the last one back to the first. The Code menu formats the document (Shift+Alt+F) with the options the user chose for its
+the next and the previous problem, from the last one back to the first. A problem may bring quick fixes: Code > Quick
+Fix… (Ctrl+.) lists those at the caret, or of its line, and the context menu of the editor lists those where the mouse
+is, above cut, copy and paste; a fix changes the text as one edit that can be undone. When the text changed since the
+last check, Ctrl+. checks it first. The Code menu formats the document (Shift+Alt+F) with the options the user chose for its
 language (Format Options…) and lists the commands of the language; both replace only the lines that change, as one
 edit that can be undone; a change of more than a million characters starts the undo history anew. A command sees the
 caret and the selection and may put a text on the clipboard instead; when it cannot work on the text, it says why and
@@ -171,14 +174,18 @@ the comments right above a property move with it and the comments that start the
 stable, so of a key that appears twice the last one still counts. The files of a resource bundle in one folder, such
 as `messages.properties` and `messages_de_CH.properties`, are compared with each other if they share a key or one of
 them has none yet: a key that another file of the bundle lacks is a warning where it stands, and the keys of another
-file that this one lacks are named in one warning for each file at its first line. New files are UTF-8, files that
+file that this one lacks are named in one warning for each file at its first line. Quick fixes escape the backslash
+of a malformed escape, remove either entry of a duplicate key and add the keys another file has with its values.
+New files are UTF-8, files that
 are not valid UTF-8 are read as ISO-8859-1.
 
 JSON files (`.json`) and JSON with comments (`.jsonc`) are two languages of one module. Names, strings, escapes,
 numbers, literals, punctuation and comments are coloured; malformed strings, numbers and unknown words are errors, and
 so is the first error of the structure, such as a missing comma, which ends the check. Comments and a comma before a
 closing bracket are errors in JSON; in JSON with comments the comma is only a warning. A name that an object has twice
-is a warning. Formatting writes one member or element per line with the chosen indentation, or everything compact on
+is a warning. Quick fixes remove a comma before a closing bracket, insert a missing comma, remove either member of a
+duplicate name or a comment in JSON, write `True` or `NULL` as `true` and `null`, write a control character in a
+string as an escape and add a missing closing quote. Formatting writes one member or element per line with the chosen indentation, or everything compact on
 one line; comments and blank lines between members stay. A text with an error is not formatted: the caret goes to the
 error. Characters a charset cannot hold are written as Unicode escapes inside strings. A file without a known
 extension that starts with an object or an array is recognized as JSON. Typing closes brackets and quotes.
@@ -192,7 +199,10 @@ the caret.
 XML files (`.xml`, `.xsd`, `.xsl`, `.xslt`, `.svg`, `.pom`) take their charset from the XML declaration when they have
 no byte order mark. Tags, names, attributes, values, references, comments, CDATA sections, processing instructions
 and the document type are coloured. The JDK's parser checks that a text is well-formed and marks the first error;
-nothing is loaded from outside, neither an external document type nor external entities. When the root element names
+nothing is loaded from outside, neither an external document type nor external entities. Quick fixes correct an end
+tag of another element, either by its name or by closing the elements in between, remove an end tag without an open
+element, add the end tags of the elements still open at the end, and write a stray `&` as `&amp;` and a `<` that
+starts no tag as `&lt;`. When the root element names
 its schemas with `xsi:noNamespaceSchemaLocation` or `xsi:schemaLocation` and they lie in the folder of the file, a
 well-formed text is also checked against them, with the schemas they include or import from that folder; the errors
 are marked at the names of their tags, and the text is checked again when a schema changes, in an editor or on the
@@ -214,7 +224,8 @@ Albedo knows only plain text by itself. Every file format is a language module t
 lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig`, the
 user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own. A validator that
 overrides `Validator.validate(String, ValidationContext)` learns the name of its file and may list and read the other
-files in the same folder, but nothing outside it. An outliner finds the symbols of a document as a tree that
+files in the same folder, but nothing outside it. A `Diagnostic` may carry `Fix`es, each a title and replacements in
+exactly the text that was checked; the application applies one only while the text is unchanged. An outliner finds the symbols of a document as a tree that
 knows only names, kinds and ranges; core turns them into lines and paths for the structure view and Go to Symbol, and
 the language writes a path in its own notation.
 

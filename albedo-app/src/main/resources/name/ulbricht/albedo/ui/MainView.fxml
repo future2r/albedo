@@ -96,6 +96,7 @@
             <Menu fx:id="code" text="%menu.code" onShowing="#codeMenuShowing">
                 <MenuItem fx:id="format" text="%menu.code.format" accelerator="Shift+Alt+F" onAction="#format"/>
                 <MenuItem fx:id="formatOptions" text="%menu.code.formatOptions" onAction="#formatOptions"/>
+                <MenuItem fx:id="quickFix" text="%menu.code.quickFix" accelerator="Shortcut+Period" onAction="#quickFix"/>
             </Menu>
             <Menu text="%menu.view">
                 <CheckMenuItem fx:id="wrap" text="%menu.view.wrap" accelerator="Alt+Z" onAction="#wrap"/>

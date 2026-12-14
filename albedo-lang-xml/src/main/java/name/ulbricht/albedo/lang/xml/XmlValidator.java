@@ -33,7 +33,7 @@ final class XmlValidator implements Validator {
         final var error = Wellformedness.check(text);
         if (error.isPresent()) {
             return List.of(new Diagnostic(error.get().offset(), error.get().offset() < text.length() ? 1 : 0,
-                    Severity.ERROR, error.get().message()));
+                    Severity.ERROR, error.get().message(), Repairs.at(text, error.get().offset())));
         }
         if (context.fileName().isEmpty()) {
             // a text that was never saved has no folder

@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Optional;
 
 import name.ulbricht.albedo.spi.Diagnostic;
+import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.Severity;
 
 /// A problem marked in one line of the editor, with a wavy line below its characters.
@@ -16,10 +17,42 @@ import name.ulbricht.albedo.spi.Severity;
 /// @param end the index after the last marked character; equal to `start` marks a position
 /// @param severity how serious the problem is
 /// @param message the description
-public record Mark(int line, int start, int end, Severity severity, String message) {
+/// @param fixes the corrections of the problem; they refer to the text that was checked
+public record Mark(int line, int start, int end, Severity severity, String message, List<Fix> fixes) {
 
     /// How many marks an editor shows at most.
     public static final int MAX = 1000;
+
+    /// Checks the values.
+    ///
+    /// @param line the index of the line
+    /// @param start the index of the first marked character in the line
+    /// @param end the index after the last marked character
+    /// @param severity how serious the problem is
+    /// @param message the description
+    /// @param fixes the corrections of the problem
+    public Mark {
+        fixes = List.copyOf(fixes);
+    }
+
+    /// Creates a mark of a problem without corrections.
+    ///
+    /// @param line the index of the line
+    /// @param start the index of the first marked character in the line
+    /// @param end the index after the last marked character; equal to `start` marks a position
+    /// @param severity how serious the problem is
+    /// @param message the description
+    public Mark(final int line, final int start, final int end, final Severity severity, final String message) {
+        this(line, start, end, severity, message, List.of());
+    }
+
+    /// Returns this mark in another line, with its characters and corrections.
+    ///
+    /// @param shift how many lines it moves down; negative to move up
+    /// @return the moved mark
+    public Mark moved(final int shift) {
+        return new Mark(this.line + shift, this.start, this.end, this.severity, this.message, this.fixes);
+    }
 
     /// Returns the style class of the wavy line.
     ///
@@ -56,7 +89,8 @@ public record Mark(int line, int start, int end, Severity severity, String messa
             while (true) {
                 final var length = lines.get(current).length();
                 final var to = Math.min(stop - currentStart, length);
-                marks.add(new Mark(current, from, Math.max(from, to), diagnostic.severity(), diagnostic.message()));
+                marks.add(new Mark(current, from, Math.max(from, to), diagnostic.severity(), diagnostic.message(),
+                        diagnostic.fixes()));
                 if (stop <= currentStart + length || current == lines.size() - 1 || marks.size() >= MAX) {
                     break;
                 }
@@ -108,6 +142,24 @@ public record Mark(int line, int start, int end, Severity severity, String messa
             final var end = start + Math.max(1, Math.min(mark.end(), length) - start);
             return column >= start && column < end;
         }).toList();
+    }
+
+    /// Returns the corrections offered at the caret: those of the marks under the character after it or before it,
+    /// otherwise those of every mark of the line.
+    ///
+    /// @param marks the marks of the line
+    /// @param column the index of the character before which the caret stands
+    /// @param length the length of the line
+    /// @return the corrections, in the order of their marks, each once
+    public static List<Fix> fixesAt(final List<Mark> marks, final int column, final int length) {
+        var found = at(marks, column, length);
+        if (found.isEmpty() && column > 0) {
+            found = at(marks, column - 1, length);
+        }
+        if (found.isEmpty()) {
+            found = marks;
+        }
+        return found.stream().flatMap(mark -> mark.fixes().stream()).distinct().toList();
     }
 
     private static int compare(final Mark mark, final int line, final int column) {

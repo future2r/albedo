@@ -16,6 +16,7 @@ import name.ulbricht.albedo.spi.CommandResult;
 import name.ulbricht.albedo.spi.Diagnostic;
 import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.EditingRules.BracketPair;
+import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.FormatException;
 import name.ulbricht.albedo.spi.FormatOption;
 import name.ulbricht.albedo.spi.FormatSettings;
@@ -33,11 +34,11 @@ import name.ulbricht.albedo.spi.Validator;
 /// module.
 ///
 /// A text that starts with a line `!<id>` is detected as this language; it is highlighted by
-/// [TestHighlighter]. Its validator marks the word `bad` as an error and `odd` as a warning, and the word
-/// `lonely` as a warning unless another file of its extension in the same folder has it too; its formatter removes
-/// white space at the end of lines, writes upper case if [#UPPER] is set, and fails at `!!`; its escaper writes
-/// `\x{HEX}`, and its only command reverses the order of the lines. Its structure comes from [TestOutliner]:
-/// sections `[name]` with entries `key=value`.
+/// [TestHighlighter]. Its validator marks the word `bad` as an error, fixed by writing `good`, and `odd` as a
+/// warning, fixed by removing it, and the word `lonely` as a warning unless another file of its extension in the
+/// same folder has it too; its formatter removes white space at the end of lines, writes upper case if [#UPPER]
+/// is set, and fails at `!!`; its escaper writes `\x{HEX}`, and its only command reverses the order of the lines.
+/// Its structure comes from [TestOutliner]: sections `[name]` with entries `key=value`.
 ///
 /// @param id the identifier
 /// @param displayName the display name
@@ -90,9 +91,14 @@ public record TestLanguage(String id, String displayName, Set<String> extensions
             @Override
             public List<Diagnostic> validate(final String text) {
                 return WORD.matcher(text).results()
-                        .map(match -> new Diagnostic(match.start(), match.end() - match.start(),
-                                match.group().equals("bad") ? Severity.ERROR : Severity.WARNING,
-                                "Word " + match.group()))
+                        .map(match -> {
+                            final var length = match.end() - match.start();
+                            final var bad = match.group().equals("bad");
+                            return new Diagnostic(match.start(), length, bad ? Severity.ERROR : Severity.WARNING,
+                                    "Word " + match.group()).withFixes(bad
+                                            ? Fix.replace("Write good", match.start(), length, "good")
+                                            : Fix.delete("Remove odd", match.start(), length));
+                        })
                         .toList();
             }
 

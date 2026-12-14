@@ -440,6 +440,25 @@ final class MainViewModel {
         withSelected(tab -> this.tabs.run(tab, command));
     }
 
+    /// Whether the language of the selected document cannot check it, so there is nothing to correct.
+    ///
+    /// @return `true` while the selected document has no validator
+    ObservableValue<Boolean> quickFixDisabledProperty() {
+        return this.tabs.selectedProperty().flatMap(EditorTab::languageProperty)
+                .map(choice -> choice.language().flatMap(Language::validator).isEmpty()).orElse(true);
+    }
+
+    /// Shows the corrections offered at the caret of the selected document in a menu there; if its text was
+    /// edited since its last check, it is checked first.
+    void quickFix() {
+        withSelected(tab -> this.tabs.fixesAtCaret(tab).thenAccept(fixes -> {
+            // the menu belongs to the document that is still in front
+            if (tab.equals(this.tabs.selectedProperty().get())) {
+                tab.editor().showFixes(fixes);
+            }
+        }));
+    }
+
     /// Formats the selected document with the options the user chose for its language.
     void formatSelected() {
         final var tab = this.tabs.selectedProperty().get();

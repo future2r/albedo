@@ -1,0 +1,20 @@
+<?import javafx.scene.control.ContextMenu?>
+<?import javafx.scene.control.MenuItem?>
+<?import javafx.scene.control.SeparatorMenuItem?>
+
+<!--
+    The menu of the right mouse button in an editor; the corrections where the mouse is come before these items
+-->
+<ContextMenu xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+             fx:controller="name.ulbricht.albedo.editor.EditorController">
+    <items>
+        <MenuItem fx:id="undo" text="%menu.edit.undo" onAction="#undo"/>
+        <MenuItem fx:id="redo" text="%menu.edit.redo" onAction="#redo"/>
+        <SeparatorMenuItem/>
+        <MenuItem fx:id="cut" text="%menu.edit.cut" onAction="#cut"/>
+        <MenuItem fx:id="copy" text="%menu.edit.copy" onAction="#copy"/>
+        <MenuItem fx:id="paste" text="%menu.edit.paste" onAction="#paste"/>
+        <SeparatorMenuItem/>
+        <MenuItem text="%menu.edit.selectAll" onAction="#selectAll"/>
+    </items>
+</ContextMenu>

@@ -44,6 +44,7 @@ import javafx.util.Subscription;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.compare.CompareView;
 import name.ulbricht.albedo.core.document.Document;
+import name.ulbricht.albedo.core.edit.Fixes;
 import name.ulbricht.albedo.core.edit.LinePosition;
 import name.ulbricht.albedo.core.edit.Whitespace;
 import name.ulbricht.albedo.core.editorconfig.EditorConfig;
@@ -81,6 +82,7 @@ import name.ulbricht.albedo.spi.CommandContext;
 import name.ulbricht.albedo.spi.CommandResult;
 import name.ulbricht.albedo.spi.Diagnostic;
 import name.ulbricht.albedo.spi.EditingRules;
+import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.FormatException;
 import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.spi.IndentRule;
@@ -112,6 +114,8 @@ public final class EditorTabs {
     // the documents being checked in the background, and those to check again once that is done
     private final Set<EditorTab> validating = new HashSet<>();
     private final Set<EditorTab> validateAgain = new HashSet<>();
+    // what waits for the marks of a document to fit its text again, run once its next check is done
+    private final Map<EditorTab, List<Runnable>> checked = new HashMap<>();
     // the documents whose structure is being found in the background, and those to look at again once that is done
     private final Set<EditorTab> outlining = new HashSet<>();
     private final Set<EditorTab> outlineAgain = new HashSet<>();
@@ -992,6 +996,7 @@ public final class EditorTabs {
     private void add(final EditorTab tab) {
         watch(tab.document().path(), true);
         detectWhileTyping(tab);
+        tab.editor().onFix(fix -> applyFix(tab, fix));
         applyIndent(tab);
         applyFont(tab);
         applyView(tab);
@@ -1264,6 +1269,7 @@ public final class EditorTabs {
         final var validator = language.language().flatMap(Language::validator);
         if (validator.isEmpty()) {
             editor.marks(List.of());
+            runChecked(tab);
             return;
         }
         if (!this.validating.add(tab)) {
@@ -1290,7 +1296,75 @@ public final class EditorTabs {
                     if (this.validateAgain.remove(tab) && tabs().contains(tab)) {
                         validate(tab);
                     }
+                    if (!this.validating.contains(tab)) {
+                        // no other check follows: what waits for this one learns whether the marks fit now
+                        runChecked(tab);
+                    }
                 }, FX);
+    }
+
+    /// Runs what waits for the next check of a document.
+    private void runChecked(final EditorTab tab) {
+        final var waiting = this.checked.remove(tab);
+        if (waiting != null) {
+            waiting.forEach(Runnable::run);
+        }
+    }
+
+    /// Returns the corrections offered at the caret of a document. If the text was edited since its last check, it
+    /// is checked now, and the corrections follow from the new marks; if it is edited again meanwhile, there are
+    /// none.
+    ///
+    /// @param tab the document
+    /// @return completes on the JavaFX thread with the corrections, empty if there are none
+    public CompletableFuture<List<Fix>> fixesAtCaret(final EditorTab tab) {
+        final var editor = tab.editor();
+        if (editor.marksCurrent()) {
+            return CompletableFuture.completedFuture(editor.fixesAtCaret());
+        }
+        final var result = new CompletableFuture<List<Fix>>();
+        this.checked.computeIfAbsent(tab, _ -> new ArrayList<>())
+                .add(() -> result.complete(editor.marksCurrent() ? editor.fixesAtCaret() : List.of()));
+        validate(tab);
+        return result;
+    }
+
+    /// Applies a correction to the text of a document, as one edit that can be undone, unless the text was edited
+    /// since it was checked; the caret goes behind the first change.
+    ///
+    /// @param tab the document
+    /// @param fix the correction, offered for the text as it is now
+    /// @return completes on the JavaFX thread with `true` once the text is corrected, `false` if the correction no
+    ///     longer fits the text
+    public CompletableFuture<Boolean> applyFix(final EditorTab tab, final Fix fix) {
+        final var editor = tab.editor();
+        if (!editor.marksCurrent()) {
+            return CompletableFuture.completedFuture(false);
+        }
+        final var version = editor.version();
+        final var lines = editor.lines();
+        return this.tasks.run(Messages.format("task.fix", tab.name()), () -> {
+            final var fixed = Fixes.apply(String.join("\n", lines), fix);
+            final var caret = Fixes.caretAfter(fix);
+            final var before = fixed.substring(0, Math.min(caret, fixed.length()));
+            final var line = (int) before.chars().filter(c -> c == '\n').count();
+            return new Fixed(TextEdit.of(lines, fixed), line, before.length() - before.lastIndexOf('\n') - 1);
+        }).result().handleAsync((fixed, error) -> {
+            if (error != null) {
+                failed(Messages.format("error.transform", tab.name()), cause(error));
+                return false;
+            }
+            if (editor.version() != version) {
+                return false;
+            }
+            fixed.edit().ifPresent(editor::apply);
+            editor.moveTo(fixed.line(), fixed.column());
+            return true;
+        }, FX);
+    }
+
+    /// A correction to apply on the thread of the user interface, and where the caret goes then.
+    private record Fixed(Optional<TextEdit> edit, int line, int column) {
     }
 
     /// Returns what a validator may know about the folder of a file: the other files there, and the lines of the
@@ -1513,6 +1587,8 @@ public final class EditorTabs {
         this.pane.getTabs().remove(tab.tab());
         watch(tab.document().path(), false);
         this.comparing.remove(tab);
+        // what waits for a check of the document learns that its marks no longer count
+        runChecked(tab);
         tab.document().path().map(Path::getParent).ifPresent(folder -> {
             // the file counts again instead of the text that was not saved, if it is still there
             validateFolder(folder, Optional.empty());

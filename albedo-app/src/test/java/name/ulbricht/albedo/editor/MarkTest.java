@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 
 import name.ulbricht.albedo.spi.Diagnostic;
+import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.Severity;
 
 import org.junit.jupiter.api.Test;
@@ -65,5 +66,33 @@ final class MarkTest {
         assertEquals(List.of(), Mark.at(marks, 3, 5));
         assertEquals(List.of(end), Mark.at(marks, 4, 5), "a position at the end marks the last character");
         assertEquals(List.of(), Mark.at(marks, 0, 0), "an empty line shows no mark");
+    }
+
+    @Test
+    void marksCarryTheFixesOfTheirProblemAndKeepThemWhenMoved() {
+        final var fix = Fix.delete("Delete", 3, 8);
+        final var marks = Mark.of(List.of(new Diagnostic(3, 8, Severity.ERROR, "x").withFixes(fix)),
+                List.of("first", "two", "three"));
+        assertEquals(3, marks.size());
+        marks.forEach(mark -> assertEquals(List.of(fix), mark.fixes()));
+        final var moved = marks.getFirst().moved(2);
+        assertEquals(2, moved.line());
+        assertEquals(List.of(fix), moved.fixes());
+        assertEquals(List.of(), new Mark(0, 0, 1, Severity.ERROR, "plain").fixes());
+    }
+
+    @Test
+    void theFixesAtTheCaretComeFromItsMarksOrFromTheLine() {
+        final var first = Fix.delete("First", 1, 2);
+        final var second = Fix.insert("Second", 6, ";");
+        final var shared = Fix.insert("Shared", 0, "#");
+        final var word = new Mark(0, 1, 3, Severity.ERROR, "word", List.of(first, shared));
+        final var end = new Mark(0, 6, 6, Severity.WARNING, "end", List.of(second, shared));
+        final var marks = List.of(word, end);
+        assertEquals(List.of(first, shared), Mark.fixesAt(marks, 2, 8), "under the caret");
+        assertEquals(List.of(first, shared), Mark.fixesAt(marks, 3, 8), "the character before the caret");
+        assertEquals(List.of(first, shared, second), Mark.fixesAt(marks, 5, 8), "elsewhere in the line, each once");
+        assertEquals(List.of(second, shared), Mark.fixesAt(marks, 6, 8));
+        assertEquals(List.of(), Mark.fixesAt(List.of(), 0, 0));
     }
 }
