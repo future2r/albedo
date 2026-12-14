@@ -3,6 +3,7 @@ package name.ulbricht.albedo.core.testing;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -23,13 +24,15 @@ import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Match;
 import name.ulbricht.albedo.spi.Severity;
+import name.ulbricht.albedo.spi.ValidationContext;
 import name.ulbricht.albedo.spi.Validator;
 
 /// A language for tests, so that the tests of core and application never depend on a real language
 /// module.
 ///
 /// A text that starts with a line `!<id>` is detected as this language; it is highlighted by
-/// [TestHighlighter]. Its validator marks the word `bad` as an error and `odd` as a warning; its formatter removes
+/// [TestHighlighter]. Its validator marks the word `bad` as an error and `odd` as a warning, and the word
+/// `lonely` as a warning unless another file of its extension in the same folder has it too; its formatter removes
 /// white space at the end of lines, writes upper case if [#UPPER] is set, and fails at `!!`; its escaper writes
 /// `\x{HEX}`, and its only command reverses the order of the lines.
 ///
@@ -45,6 +48,8 @@ public record TestLanguage(String id, String displayName, Set<String> extensions
     public static final FormatOption<Integer> WIDTH = FormatOption.number("width", "Width", 80, 10, 200);
 
     private static final Pattern WORD = Pattern.compile("\\b(?:bad|odd)\\b");
+
+    private static final Pattern LONELY = Pattern.compile("\\blonely\\b");
 
     /// Creates a language whose display name and only extension are derived from the identifier.
     ///
@@ -77,10 +82,38 @@ public record TestLanguage(String id, String displayName, Set<String> extensions
 
     @Override
     public Optional<Validator> validator() {
-        return Optional.of(text -> WORD.matcher(text).results()
-                .map(match -> new Diagnostic(match.start(), match.end() - match.start(),
-                        match.group().equals("bad") ? Severity.ERROR : Severity.WARNING, "Word " + match.group()))
-                .toList());
+        return Optional.of(new Validator() {
+
+            @Override
+            public List<Diagnostic> validate(final String text) {
+                return WORD.matcher(text).results()
+                        .map(match -> new Diagnostic(match.start(), match.end() - match.start(),
+                                match.group().equals("bad") ? Severity.ERROR : Severity.WARNING,
+                                "Word " + match.group()))
+                        .toList();
+            }
+
+            @Override
+            public List<Diagnostic> validate(final String text, final ValidationContext context) {
+                final var lonely = LONELY.matcher(text).results().toList();
+                // the folder is asked only for a text with the word, so other texts do not depend on it
+                if (lonely.isEmpty() || context.fileName().isEmpty()) {
+                    return validate(text);
+                }
+                final var suffix = "." + TestLanguage.this.extensions.iterator().next();
+                final var twin = context.siblings().stream()
+                        .filter(name -> name.endsWith(suffix))
+                        .flatMap(name -> context.read(name).stream())
+                        .anyMatch(sibling -> LONELY.matcher(sibling).find());
+                final var diagnostics = new ArrayList<>(validate(text));
+                if (!twin) {
+                    lonely.forEach(match -> diagnostics.add(new Diagnostic(match.start(),
+                            match.end() - match.start(), Severity.WARNING, "Word lonely")));
+                }
+                diagnostics.sort((a, b) -> Integer.compare(a.offset(), b.offset()));
+                return List.copyOf(diagnostics);
+            }
+        });
     }
 
     @Override

@@ -93,6 +93,8 @@ public final class PropertiesLanguage implements Language {
     public List<LanguageCommand> commands() {
         return List.of(
                 new LanguageCommand("to-escapes", Texts.get("command.toEscapes"), UnicodeEscapes::toEscapes),
-                new LanguageCommand("from-escapes", Texts.get("command.fromEscapes"), UnicodeEscapes::fromEscapes));
+                new LanguageCommand("from-escapes", Texts.get("command.fromEscapes"), UnicodeEscapes::fromEscapes),
+                new LanguageCommand("sort-keys-blocks", Texts.get("command.sortBlocks"), KeySorter::sortBlocks),
+                new LanguageCommand("sort-keys-file", Texts.get("command.sortFile"), KeySorter::sortFile));
     }
 }

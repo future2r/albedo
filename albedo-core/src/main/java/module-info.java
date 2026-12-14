@@ -18,6 +18,7 @@ module name.ulbricht.albedo.core {
     exports name.ulbricht.albedo.core.settings;
     exports name.ulbricht.albedo.core.task;
     exports name.ulbricht.albedo.core.text;
+    exports name.ulbricht.albedo.core.validation;
     exports name.ulbricht.albedo.core.workspace;
 
     uses name.ulbricht.albedo.spi.Language;

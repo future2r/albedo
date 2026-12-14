@@ -497,6 +497,57 @@ final class EditorTabsTest {
     }
 
     @Test
+    void anOpenNeighbourCountsWithTheTextThatIsNotSaved() throws Exception {
+        final var other = Files.writeString(this.directory.resolve("b.alpha"), "nothing");
+        final var lonely = open(Files.writeString(this.directory.resolve("a.alpha"), "a lonely word"));
+        eventually("marked while no other file has the word", () -> lonely.editor().marksProperty().get().size() == 1);
+        final var neighbour = open(other);
+        type(neighbour, "lonely ");
+        eventually("not marked once the neighbour has the word, before it is saved",
+                () -> lonely.editor().marksProperty().get().isEmpty());
+        assertEquals("nothing", Files.readString(this.directory.resolve("b.alpha")), "not saved");
+        onFx(() -> {
+            // the neighbour has a single line
+            neighbour.editor().deleteLines();
+            return null;
+        });
+        eventually("marked again when the word is gone", () -> lonely.editor().marksProperty().get().size() == 1);
+    }
+
+    @Test
+    void aClosedNeighbourCountsWithItsFileAgain() throws Exception {
+        final var lonely = open(Files.writeString(this.directory.resolve("a.alpha"), "a lonely word"));
+        final var file = Files.writeString(this.directory.resolve("b.alpha"), "nothing");
+        final var neighbour = open(file);
+        eventually("marked", () -> lonely.editor().marksProperty().get().size() == 1);
+        // the file changes without its document being told, so only the document has no such word
+        Files.writeString(file, "lonely too");
+        assertTrue(await(onFx(() -> this.tabs.close(neighbour))));
+        eventually("checked again with the file", () -> lonely.editor().marksProperty().get().isEmpty());
+    }
+
+    @Test
+    void aNeighbourThatIsReadAgainCountsWithItsNewText() throws Exception {
+        final var other = Files.writeString(this.directory.resolve("b.alpha"), "nothing");
+        final var lonely = open(Files.writeString(this.directory.resolve("a.alpha"), "a lonely word"));
+        open(other);
+        eventually("marked", () -> lonely.editor().marksProperty().get().size() == 1);
+        // the open neighbour is read again only after the documents of the folder were checked
+        changeOnDisk(other, "lonely too");
+        eventually("checked again with the text read again", () -> lonely.editor().marksProperty().get().isEmpty());
+    }
+
+    @Test
+    void aChangeOnTheDiskChecksTheDocumentsThatCompareAgain() throws Exception {
+        final var lonely = open(Files.writeString(this.directory.resolve("a.alpha"), "a lonely word"));
+        eventually("marked", () -> lonely.editor().marksProperty().get().size() == 1);
+        Files.writeString(this.directory.resolve("c.beta"), "lonely, but of another extension");
+        Files.writeString(this.directory.resolve("c.alpha"), "lonely as well");
+        await(onFx(() -> this.tabs.changedOnDisk(Set.of(this.directory.toAbsolutePath()))));
+        eventually("a new file in the folder counts", () -> lonely.editor().marksProperty().get().isEmpty());
+    }
+
+    @Test
     void formattingAndCommandsReplaceTheTextAsOneEdit() throws Exception {
         final var tab = open(Files.writeString(this.directory.resolve("format.alpha"), "first  \nsecond \n"));
         assertTrue(await(onFx(() -> this.tabs.format(tab, FormatSettings.defaults().with(TestLanguage.UPPER, true)))));

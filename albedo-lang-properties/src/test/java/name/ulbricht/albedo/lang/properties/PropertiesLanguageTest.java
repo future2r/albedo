@@ -56,7 +56,7 @@ final class PropertiesLanguageTest {
         assertTrue(language.validator().isPresent());
         assertTrue(language.formatter().isPresent());
         assertTrue(language.escaper().isPresent());
-        assertEquals(List.of("to-escapes", "from-escapes"),
+        assertEquals(List.of("to-escapes", "from-escapes", "sort-keys-blocks", "sort-keys-file"),
                 language.commands().stream().map(LanguageCommand::id).toList());
     }
 

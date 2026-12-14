@@ -21,6 +21,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -57,6 +58,8 @@ import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
+import name.ulbricht.albedo.core.validation.DiskTexts;
+import name.ulbricht.albedo.core.validation.FolderContext;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.dialog.ConfirmDialog;
 import name.ulbricht.albedo.dialog.EncodingDialog;
@@ -77,6 +80,7 @@ import name.ulbricht.albedo.spi.IndentRule;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Severity;
+import name.ulbricht.albedo.spi.ValidationContext;
 import name.ulbricht.albedo.theme.ThemeManager;
 
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
@@ -99,6 +103,8 @@ public final class EditorTabs {
     // the documents being checked in the background, and those to check again once that is done
     private final Set<EditorTab> validating = new HashSet<>();
     private final Set<EditorTab> validateAgain = new HashSet<>();
+    // the documents whose last check compared them with other files in their folder, with the names of the files read
+    private final Map<EditorTab, Set<String>> comparing = new HashMap<>();
     private final ReadOnlyObjectWrapper<EditorTab> selected = new ReadOnlyObjectWrapper<>(this, "selected");
     private final TaskService tasks;
     private final DocumentReader reader;
@@ -107,6 +113,8 @@ public final class EditorTabs {
     private final ThemeManager themes;
     private final DiskWatcher watcher;
     private final EditorConfigLookup editorConfigs = new EditorConfigLookup();
+    // the files a validator compares with, read as a document of them would be read
+    private final DiskTexts diskTexts;
     // the folder whose EditorConfig files a new document follows
     private Supplier<Optional<Path>> folder = Optional::empty;
     // told about every file the user opened or saved under a new name
@@ -132,6 +140,8 @@ public final class EditorTabs {
         this.dialogs = dialogs;
         this.themes = themes;
         this.watcher = watcher;
+        this.diskTexts = new DiskTexts(file -> reader.with(this.editorConfigs.lookup(file))
+                .read(file, resolver.byFileName(file)).text());
         this.pane.getStyleClass().add("editor-tabs");
         this.pane.setTabClosingPolicy(TabPane.TabClosingPolicy.ALL_TABS);
         this.pane.getSelectionModel().selectedItemProperty()
@@ -288,11 +298,17 @@ public final class EditorTabs {
     }
 
     /// Passes changes on the disk to the open files: a file that someone else changed is read again; if its
-    /// document has unsaved changes, a bar above the editor asks whether to read it again.
+    /// document has unsaved changes, a bar above the editor asks whether to read it again. Documents that were
+    /// compared with the files of a folder are checked again.
     ///
     /// @param directories the folders whose content changed
     /// @return completes when every file in the folders was checked and, if needed, read again or asked about
     public CompletableFuture<Void> changedOnDisk(final Set<Path> directories) {
+        directories.forEach(directory -> {
+            // a file may have changed without a new time or size
+            this.diskTexts.forget(directory);
+            validateFolder(directory, Optional.empty());
+        });
         return CompletableFuture.allOf(tabs().stream()
                 .flatMap(tab -> tab.document().path()
                         .filter(file -> directories.contains(file.getParent()))
@@ -427,6 +443,7 @@ public final class EditorTabs {
                 tab.document().modifiedTime(loaded.time());
                 tab.editor().showFile(loaded.model());
                 validate(tab);
+                validateNeighbours(tab);
                 tab.hideChanged();
                 tab.update();
             }
@@ -449,6 +466,8 @@ public final class EditorTabs {
                 watch(file, false);
                 document.moved(target.resolve(source.relativize(file.get())));
                 watch(document.path(), true);
+                validateFolder(file.get().getParent(), Optional.of(tab));
+                document.path().ifPresent(moved -> validateFolder(moved.getParent(), Optional.of(tab)));
                 if (file.get().equals(source)) {
                     language(tab, this.resolver.renamed(document.language(), target,
                             tab.editor().head(LanguageResolver.HEAD)));
@@ -749,6 +768,7 @@ public final class EditorTabs {
                 tab.document().modifiedTime(loaded.time());
                 tab.editor().load(loaded.model());
                 validate(tab);
+                validateNeighbours(tab);
                 tab.hideChanged();
                 tab.update();
             }
@@ -880,7 +900,10 @@ public final class EditorTabs {
                     language(tab, this.resolver.renamed(document.language(), file,
                             editor.head(LanguageResolver.HEAD)));
                     lookUpEditorConfig(tab);
+                    previous.map(Path::getParent).ifPresent(folder -> validateFolder(folder, Optional.of(tab)));
+                    validateFolder(file.getParent(), Optional.of(tab));
                 }
+                validateNeighbours(tab);
                 if (written.substitutes() == null) {
                     // a line separator or byte order mark chosen meanwhile is not in the file yet
                     if (document.lineSeparator() == separator && document.encoding().equals(encoding)) {
@@ -893,6 +916,7 @@ public final class EditorTabs {
                         if (editor.version() == version) {
                             editor.showFile(model);
                             validate(tab);
+                            validateNeighbours(tab);
                             tab.update();
                         }
                     }, FX);
@@ -1113,6 +1137,8 @@ public final class EditorTabs {
             } else {
                 language(tab, detected);
             }
+            // what is typed counts for the documents that are compared with this one before it is saved
+            validateNeighbours(tab);
         });
         tab.editor().addEditListener(pause::playFromStart);
     }
@@ -1134,17 +1160,67 @@ public final class EditorTabs {
         }
         final var version = editor.version();
         final var lines = editor.lines();
-        this.tasks.submit(() -> Mark.of(validator.get().validate(String.join("\n", lines)), lines))
+        final var context = tab.document().path().map(this::folderContext);
+        this.tasks.submit(() -> Mark.of(validator.get().validate(String.join("\n", lines),
+                context.map(ValidationContext.class::cast).orElse(ValidationContext.NONE)), lines))
                 .whenCompleteAsync((marks, error) -> {
                     this.validating.remove(tab);
                     if (marks != null && editor.version() == version && language.equals(tab.document().language())
                             && tabs().contains(tab)) {
                         editor.marks(marks);
+                        if (context.filter(FolderContext::used).isPresent()) {
+                            this.comparing.put(tab, context.get().readNames());
+                        } else {
+                            this.comparing.remove(tab);
+                        }
                     }
                     if (this.validateAgain.remove(tab) && tabs().contains(tab)) {
                         validate(tab);
                     }
                 }, FX);
+    }
+
+    /// Returns what a validator may know about the folder of a file: the other files there, and the lines of the
+    /// documents open there at this moment, which count instead of their files.
+    private FolderContext folderContext(final Path file) {
+        final var own = file.toAbsolutePath().normalize();
+        final var open = new HashMap<String, List<String>>();
+        for (final var other : tabs()) {
+            other.document().path().map(path -> path.toAbsolutePath().normalize())
+                    .filter(path -> !path.equals(own) && path.getParent().equals(own.getParent()))
+                    .ifPresent(path -> open.put(path.getFileName().toString(), other.editor().lines()));
+        }
+        return new FolderContext(own, open, this.diskTexts);
+    }
+
+    /// Checks again the documents in the folder of a document whose last check read its file, since its text changed:
+    /// it was edited, read again or saved.
+    private void validateNeighbours(final EditorTab tab) {
+        tab.document().path().ifPresent(file -> {
+            final var name = String.valueOf(file.getFileName());
+            validateNeighbours(file.getParent(), Optional.of(tab), read -> read.contains(name));
+        });
+    }
+
+    /// Checks again every document that was compared with the files of a folder, since files there may have
+    /// appeared, gone, been renamed or changed on the disk.
+    ///
+    /// @param folder the folder
+    /// @param changed the document that caused it and need not be checked again, if it is one
+    private void validateFolder(final Path folder, final Optional<EditorTab> changed) {
+        validateNeighbours(folder, changed, _ -> true);
+    }
+
+    private void validateNeighbours(final Path folder, final Optional<EditorTab> changed,
+            final Predicate<Set<String>> affected) {
+        final var target = folder.toAbsolutePath().normalize();
+        List.copyOf(this.comparing.entrySet()).stream()
+                .filter(entry -> affected.test(entry.getValue()))
+                .map(Map.Entry::getKey)
+                .filter(tab -> changed.filter(tab::equals).isEmpty() && tabs().contains(tab))
+                .filter(tab -> tab.document().path()
+                        .filter(file -> target.equals(file.toAbsolutePath().normalize().getParent())).isPresent())
+                .forEach(this::validate);
     }
 
     /// Formats the text of a document with the formatter of its language, in the background; the result
@@ -1252,6 +1328,16 @@ public final class EditorTabs {
         tab.hideChanged();
         this.pane.getTabs().remove(tab.tab());
         watch(tab.document().path(), false);
+        this.comparing.remove(tab);
+        tab.document().path().map(Path::getParent).ifPresent(folder -> {
+            // the file counts again instead of the text that was not saved, if it is still there
+            validateFolder(folder, Optional.empty());
+            final var target = folder.toAbsolutePath().normalize();
+            if (tabs().stream().noneMatch(other -> other.document().path()
+                    .filter(file -> target.equals(file.toAbsolutePath().normalize().getParent())).isPresent())) {
+                this.diskTexts.forget(folder);
+            }
+        });
     }
 
     /// Starts or stops watching the folder of a file, in the background and in the order of the calls.

@@ -127,12 +127,22 @@ language (Format Options…) and lists the commands of the language; both replac
 edit that can be undone; a change of more than a million characters starts the undo history anew. When a charset
 cannot hold some characters, the language can write them as escapes instead of substitutes.
 
+A validator may also compare a text with the other files in its folder. For an open file it takes the text in the
+editor, changes that are not saved yet included, otherwise the file on the disk; the files are read in the background
+and kept until they change. A document that was compared this way is checked again when another file in its folder is
+edited, saved, closed, renamed or changes on the disk.
+
 Properties files are the first language: keys, separators, values, escapes, comments and continued lines are
 coloured; malformed Unicode escapes are errors and duplicate keys warnings. Formatting writes every entry as
 `key = value`, removes white space at the start of lines, indents continued lines evenly and can align the separators
 of a block; what a program reads never changes, which a test checks with `java.util.Properties`. Commands convert
-non-ASCII characters to Unicode escapes and back. New files are UTF-8, files that are not valid UTF-8 are read as
-ISO-8859-1.
+non-ASCII characters to Unicode escapes and back, and sort the keys, either in each block or in the whole file, where
+the comments right above a property move with it and the comments that start the file stay there; the sort is
+stable, so of a key that appears twice the last one still counts. The files of a resource bundle in one folder, such
+as `messages.properties` and `messages_de_CH.properties`, are compared with each other if they share a key or one of
+them has none yet: a key that another file of the bundle lacks is a warning where it stands, and the keys of another
+file that this one lacks are named in one warning for each file at its first line. New files are UTF-8, files that
+are not valid UTF-8 are read as ISO-8859-1.
 
 JSON files (`.json`) and JSON with comments (`.jsonc`) are two languages of one module. Names, strings, escapes,
 numbers, literals, punctuation and comments are coloured; malformed strings, numbers and unknown words are errors, and
@@ -159,7 +169,9 @@ HTML. Typing closes the quotes of attribute values, and `</` is completed to the
 Albedo knows only plain text by itself. Every file format is a language module that implements
 `name.ulbricht.albedo.spi.Language`; Properties, JSON and XML are the first ones. Everything that concerns one format
 lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig`, the
-user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own.
+user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own. A validator that
+overrides `Validator.validate(String, ValidationContext)` learns the name of its file and may list and read the other
+files in the same folder, but nothing outside it.
 
 The user interface is made of views in FXML. Each view has a class that loads `<View>.fxml` from next to it, a
 controller that binds the controls and runs their actions, and, where it has state or logic, a view model with
