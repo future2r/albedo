@@ -301,6 +301,24 @@ final class EditingTest {
     }
 
     @Test
+    void tabInsertsOneLevelAndTheCaretFollows() throws Exception {
+        final var seen = onFx(() -> {
+            final var editor = editor("ab");
+            final var result = new ArrayList<String>();
+            editor.area().select(TextPos.ofLeading(0, 1));
+            press(editor, KeyCode.TAB);
+            result.add(editor.text() + "@" + caret(editor));
+            type(editor, "x");
+            result.add(editor.text());
+            editor.area().select(TextPos.ZERO, TextPos.ofLeading(0, 1));
+            press(editor, KeyCode.TAB);
+            result.add(editor.text() + "@" + caret(editor));
+            return result;
+        });
+        assertEquals(List.of("a  b@0:3", "a  xb", "    xb@0:2"), seen, "a selection in one line is replaced");
+    }
+
+    @Test
     void backspaceDeletesAnEmptyPairAndASelectionIsEnclosed() throws Exception {
         final var seen = onFx(() -> {
             final var editor = editor("x");

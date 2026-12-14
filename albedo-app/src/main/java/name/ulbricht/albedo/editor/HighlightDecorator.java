@@ -76,9 +76,9 @@ final class HighlightDecorator implements SyntaxDecorator {
     /// Returns the style class of a type of token.
     ///
     /// @param type the type
-    /// @return the style class, such as `token-keyword`
+    /// @return the style class, such as `token-keyword` or `token-column-1`
     static String styleClass(final TokenType type) {
-        return "token-" + type.name().toLowerCase(Locale.ROOT);
+        return "token-" + type.name().toLowerCase(Locale.ROOT).replace('_', '-');
     }
 
     @Override

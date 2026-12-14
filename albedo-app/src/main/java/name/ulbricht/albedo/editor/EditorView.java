@@ -984,7 +984,10 @@ public final class EditorView {
             if (event.isShiftDown() || selection != null && selection.getMin().index() != selection.getMax().index()) {
                 indent(event.isShiftDown());
             } else if (selection != null) {
-                this.area.replaceText(selection.getMin(), selection.getMax(), this.rules.indent().unit());
+                final var min = selection.getMin();
+                final var unit = this.rules.indent().unit();
+                this.area.replaceText(min, selection.getMax(), unit);
+                this.area.select(TextPos.ofLeading(min.index(), min.offset() + unit.length()));
             }
             event.consume();
         }
