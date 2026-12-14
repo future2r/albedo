@@ -7,10 +7,12 @@
 <?import javafx.scene.control.SeparatorMenuItem?>
 <?import javafx.scene.control.SplitPane?>
 <?import javafx.scene.control.ToggleButton?>
+<?import javafx.scene.control.Tooltip?>
 <?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.GridPane?>
 <?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 
@@ -103,6 +105,11 @@
                 <MenuItem fx:id="zoomOut" text="%menu.view.zoomOut" onAction="#zoomOut"/>
                 <MenuItem text="%menu.view.resetZoom" accelerator="Shortcut+0" onAction="#resetZoom"/>
                 <SeparatorMenuItem/>
+                <!-- the side with the folder or the search, as the buttons of the bar on the left show it -->
+                <CheckMenuItem fx:id="sideBar" text="%menu.view.side" onAction="#toggleSide"/>
+                <MenuItem fx:id="folderSide" text="%menu.view.folder" accelerator="Shortcut+Shift+E"
+                          onAction="#showFolderSide"/>
+                <SeparatorMenuItem/>
                 <Menu fx:id="theme" text="%menu.view.theme"/>
             </Menu>
             <Menu text="%menu.help">
@@ -112,27 +119,37 @@
             </Menu>
         </MenuBar>
     </top>
+    <!-- the bar on the left shows the side with the folder or the search; a click on the one shown hides the side -->
+    <left>
+        <VBox styleClass="activity-bar">
+            <ToggleButton fx:id="showFolder" accessibleText="%side.folder" focusTraversable="false"
+                          onAction="#showFolder">
+                <graphic>
+                    <Region styleClass="activity-icon, activity-folder"/>
+                </graphic>
+                <tooltip>
+                    <Tooltip fx:id="folderTip"/>
+                </tooltip>
+            </ToggleButton>
+            <ToggleButton fx:id="showSearch" accessibleText="%side.search" focusTraversable="false"
+                          onAction="#showSearch">
+                <graphic>
+                    <Region styleClass="activity-icon, activity-search"/>
+                </graphic>
+                <tooltip>
+                    <Tooltip fx:id="searchTip"/>
+                </tooltip>
+            </ToggleButton>
+        </VBox>
+    </left>
     <center>
-        <SplitPane dividerPositions="0.22">
-            <!-- with a folder open, the switch on top shows the folder or the search -->
-            <BorderPane styleClass="side-panel" SplitPane.resizableWithParent="false">
-                <top>
-                    <HBox fx:id="sideSwitch" styleClass="side-switch">
-                        <ToggleButton fx:id="showFolder" text="%side.folder" maxWidth="Infinity" HBox.hgrow="ALWAYS"
-                                      focusTraversable="false" onAction="#showFolder"/>
-                        <ToggleButton fx:id="showSearch" text="%side.search" maxWidth="Infinity" HBox.hgrow="ALWAYS"
-                                      focusTraversable="false" onAction="#showSearch"/>
-                    </HBox>
-                </top>
-                <center>
-                    <StackPane fx:id="side">
-                        <VBox fx:id="treePlaceholder" styleClass="tree-placeholder">
-                            <Label text="%tree.empty" styleClass="placeholder"/>
-                            <Button text="%tree.openFolder" onAction="#openFolder"/>
-                        </VBox>
-                    </StackPane>
-                </center>
-            </BorderPane>
+        <SplitPane fx:id="split" dividerPositions="0.22">
+            <StackPane fx:id="side" styleClass="side-panel" SplitPane.resizableWithParent="false">
+                <VBox fx:id="treePlaceholder" styleClass="tree-placeholder">
+                    <Label text="%tree.empty" styleClass="placeholder"/>
+                    <Button text="%tree.openFolder" onAction="#openFolder"/>
+                </VBox>
+            </StackPane>
             <StackPane fx:id="editorArea" styleClass="editor-area">
                 <VBox fx:id="welcome" styleClass="welcome">
                     <ImageView fx:id="welcomeIcon" fitWidth="96" fitHeight="96" smooth="true"/>

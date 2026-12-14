@@ -33,6 +33,7 @@ import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SplitPane;
 import javafx.scene.control.TextField;
+import javafx.scene.control.ToggleButton;
 import javafx.scene.control.TreeItem;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCombination;
@@ -448,6 +449,91 @@ final class MainViewTest {
         return new ScrollEvent(ScrollEvent.SCROLL, 0, 0, 0, 0, false, !MAC, false, MAC, false, inertia, 0, lines * 10,
                 0, lines * 10, 1, 10, ScrollEvent.HorizontalTextScrollUnits.NONE, 0,
                 ScrollEvent.VerticalTextScrollUnits.LINES, lines, 0, null);
+    }
+
+    @Test
+    void theBarOnTheLeftShowsTheFolderOrTheSearchAndHidesTheSide() throws Exception {
+        final var store = new SettingsStore(InMemoryPreferences.root());
+        final var registry = new LanguageRegistry(List.of(TestLanguage.of("alpha")));
+        final var window = onFx(() -> MainView.load(store, registry, this.tasks, this.watcher));
+        final var folderButton = onFx(() -> activity(window, 0));
+        final var searchButton = onFx(() -> activity(window, 1));
+        assertEquals(List.of(true, false, true, 2), onFx(() -> side(window)),
+                "the folder is shown, the search needs one");
+
+        click(folderButton);
+        assertEquals(List.of(false, false, true, 1), onFx(() -> side(window)), "a click on it hides the side");
+        assertTrue(store.sideHidden());
+        assertEquals(List.of(false, false, true, 1), onFx(() -> side(MainView.load(store, registry, this.tasks,
+                this.watcher))), "hidden on the next start");
+        click(folderButton);
+        assertEquals(List.of(true, false, true, 2), onFx(() -> side(window)), "another click shows it again");
+
+        final var folder = Files.createDirectory(this.directory.resolve("folder"));
+        await(onFx(() -> window.tree().open(folder)));
+        click(searchButton);
+        assertEquals(List.of(false, true, false, 2), onFx(() -> side(window)), "with a folder the search is shown");
+        assertTrue(onFx(() -> window.search().shownProperty().get()));
+        click(searchButton);
+        assertEquals(List.of(false, false, false, 1), onFx(() -> side(window)));
+        click(folderButton);
+        assertEquals(List.of(true, false, false, 2), onFx(() -> side(window)), "the folder in place of the search");
+        assertFalse(onFx(() -> window.search().shownProperty().get()));
+    }
+
+    @Test
+    void theViewMenuHidesAndShowsTheSide() throws Exception {
+        final var sideBar = (CheckMenuItem) onFx(() -> item("menu.view", "menu.view.side"));
+        final var folder = onFx(() -> item("menu.view", "menu.view.folder"));
+        assertTrue(onFx(sideBar::isSelected), "shown on the first start");
+        onFx(() -> {
+            // the menu ticks the item itself before it runs it
+            sideBar.setSelected(false);
+            sideBar.fire();
+            return null;
+        });
+        assertEquals(List.of(false, false, true, 1), onFx(() -> side(this.window)));
+        onFx(() -> {
+            folder.fire();
+            return null;
+        });
+        assertEquals(List.of(true, false, true, 2), onFx(() -> side(this.window)), "the folder brings the side back");
+        assertTrue(onFx(sideBar::isSelected));
+    }
+
+    @Test
+    void openingAFolderShowsItsTreeAlsoOnAHiddenSide() throws Exception {
+        final var folder = Files.createDirectory(this.directory.resolve("folder"));
+        final var model = onFx(() -> new MainViewModel(new SettingsStore(InMemoryPreferences.root()),
+                new LanguageRegistry(List.of(TestLanguage.of("alpha"))), this.tasks, this.watcher));
+        final var shown = onFx(() -> {
+            model.search().shownProperty().set(true);
+            model.sideHiddenProperty().set(true);
+            model.openFolder(folder);
+            return List.of(model.sideHiddenProperty().get(), model.search().shownProperty().get());
+        });
+        assertEquals(List.of(false, false), shown, "the side shows the tree");
+    }
+
+    private static void click(final ToggleButton button) throws Exception {
+        onFx(() -> {
+            button.fire();
+            return null;
+        });
+    }
+
+    /// Returns a button of the bar on the left; called on the JavaFX thread.
+    private static ToggleButton activity(final MainView window, final int index) {
+        return (ToggleButton) ((Parent) window.root().lookup(".activity-bar")).getChildrenUnmodifiable().get(index);
+    }
+
+    /// Tells whether the buttons of the folder and the search are marked, whether the search is disabled, and how
+    /// many items the split pane has: two while the side is shown; called on the JavaFX thread.
+    private static List<Object> side(final MainView window) {
+        final var split = (SplitPane) ((BorderPane) window.root()).getCenter();
+        final var search = activity(window, 1);
+        return List.of(activity(window, 0).isSelected(), search.isSelected(), search.isDisabled(),
+                split.getItems().size());
     }
 
     @Test

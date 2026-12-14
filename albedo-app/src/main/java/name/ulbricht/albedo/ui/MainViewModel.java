@@ -16,7 +16,10 @@ import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 
 import javafx.application.Platform;
+import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.ReadOnlyBooleanWrapper;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ObservableValue;
 
@@ -66,6 +69,8 @@ final class MainViewModel {
 
     private static final String THEME = "theme";
     private static final Executor FX = Platform::runLater;
+    // what the side shows without a folder: never the search
+    private static final ObservableValue<Boolean> NO_SEARCH = new ReadOnlyBooleanWrapper(false).getReadOnlyProperty();
 
     private final SettingsStore settings;
     private final LanguageRegistry languages;
@@ -79,6 +84,8 @@ final class MainViewModel {
     private final RecentViewModel recent;
     // how the editors show their text, switched in the View menu
     private final ObjectProperty<ViewSettings> view;
+    private final BooleanProperty sideHidden;
+    private final ObservableValue<Boolean> sideSearch;
     private final SearchViewModel search;
     // the files of the opened folder, for Quick Open
     private final FileIndex index = new FileIndex();
@@ -109,6 +116,8 @@ final class MainViewModel {
             this.tabs.viewSettings(changed);
             settings.viewSettings(changed);
         });
+        this.sideHidden = new SimpleBooleanProperty(this, "sideHidden", settings.sideHidden());
+        this.sideHidden.subscribe((_, hidden) -> settings.sideHidden(hidden));
         this.tree = new WorkspaceTree(tasks, watcher, file -> this.tabs.open(List.of(file)));
         this.tabs.editorConfigFolder(
                 () -> Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root));
@@ -121,6 +130,8 @@ final class MainViewModel {
         this.search = new SearchViewModel(tasks,
                 new FileSearch(DocumentReader.system(), resolver::byFileName, new EditorConfigLookup()), settings,
                 new SearchContext());
+        this.sideSearch = this.tree.workspaceProperty().map(_ -> true).orElse(false)
+                .flatMap(folder -> folder ? this.search.shownProperty() : NO_SEARCH);
         // the matches belong to the folder they were found in
         this.tree.workspaceProperty().subscribe((_, _) -> this.search.reset());
         this.quickOpen = new QuickOpenViewModel(tasks, new QuickOpenContext());
@@ -200,6 +211,40 @@ final class MainViewModel {
     /// @return the theme manager
     ThemeManager themes() {
         return this.themes;
+    }
+
+    /// Whether the side with the folder or the search is hidden; kept for the next start.
+    ///
+    /// @return the property
+    BooleanProperty sideHiddenProperty() {
+        return this.sideHidden;
+    }
+
+    /// Tells whether the side shows the search: only with a folder, and only if the user chose it.
+    ///
+    /// @return `true` for the search, `false` for the folder or the offer to open one
+    ObservableValue<Boolean> sideSearchProperty() {
+        return this.sideSearch;
+    }
+
+    /// Answers a click on a button of the bar on the left: shows the side with the folder or with the search; if the
+    /// side shows that already, it hides the side.
+    ///
+    /// @param search `true` for the search, `false` for the folder
+    void side(final boolean search) {
+        if (!this.sideHidden.get() && this.sideSearch.getValue() == search) {
+            this.sideHidden.set(true);
+        } else {
+            showSide(search);
+        }
+    }
+
+    /// Shows the side with the folder or with the search, whatever it showed before.
+    ///
+    /// @param search `true` for the search, `false` for the folder
+    void showSide(final boolean search) {
+        this.search.shownProperty().set(search);
+        this.sideHidden.set(false);
     }
 
     /// Returns how the editors show their text; changes are used at once and kept for the next start.
@@ -430,11 +475,13 @@ final class MainViewModel {
                 List.<FormatOption<?>>of())).orElse(List.of());
     }
 
-    /// Opens a folder in the tree and puts it at the top of the folders used last.
+    /// Opens a folder in the tree and puts it at the top of the folders used last; the side shows the tree, also if
+    /// it was hidden.
     ///
     /// @param folder the folder
     void openFolder(final Path folder) {
         this.recent.folders().add(folder);
+        showSide(false);
         show(folder);
     }
 

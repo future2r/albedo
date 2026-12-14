@@ -2,10 +2,12 @@ package name.ulbricht.albedo.theme;
 
 import static name.ulbricht.albedo.FxTesting.onFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.util.List;
 
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.scene.control.DialogPane;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
@@ -33,6 +35,26 @@ final class ThemeManagerTest {
             return List.of(shown, hidden, again);
         });
         assertEquals(List.of(true, true, false), dark, "dark while shown, unchanged while hidden, light again");
+    }
+
+    @Test
+    void anAlertGetsTheIconOfTheStylesheet() throws Exception {
+        final var classes = onFx(() -> {
+            final var alert = new Alert(Alert.AlertType.WARNING);
+            new ThemeManager(Theme.LIGHT).install(alert.getDialogPane());
+            return List.copyOf(alert.getDialogPane().getGraphic().getStyleClass());
+        });
+        assertEquals(List.of(ThemeManager.DIALOG_ICON), classes);
+    }
+
+    @Test
+    void aDialogOfItsOwnGetsNoIcon() throws Exception {
+        final var graphic = onFx(() -> {
+            final var pane = new DialogPane();
+            new ThemeManager(Theme.LIGHT).install(pane);
+            return pane.getGraphic();
+        });
+        assertNull(graphic);
     }
 
     private static boolean isDark(final DialogPane pane) {

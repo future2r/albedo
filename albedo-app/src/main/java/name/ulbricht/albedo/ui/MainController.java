@@ -21,6 +21,7 @@ import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.SplitPane;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
@@ -77,6 +78,9 @@ final class MainController {
     private double zoomScroll;
     // when the zoom last took a step, in nanoseconds
     private long zoomStepped = System.nanoTime() - STEP_PAUSE;
+    // where the divider of the layout stands, and how wide the side was when it was hidden, to bring it back so
+    private double sideDivider;
+    private double sideWidth;
 
     @FXML
     private BorderPane root;
@@ -129,7 +133,15 @@ final class MainController {
     @FXML
     private MenuItem previousResult;
     @FXML
-    private Node sideSwitch;
+    private CheckMenuItem sideBar;
+    @FXML
+    private MenuItem folderSide;
+    @FXML
+    private Tooltip folderTip;
+    @FXML
+    private Tooltip searchTip;
+    @FXML
+    private SplitPane split;
     @FXML
     private ToggleButton showFolder;
     @FXML
@@ -573,44 +585,83 @@ final class MainController {
     }
 
     /// Puts the tree and the search on the left side: without a folder it offers to open one; with a folder the
-    /// switch on top shows the tree or the search.
+    /// bar on the left shows the tree or the search. A click on the button of what the side shows hides the side.
     private void side() {
         final var tree = this.model.tree().view();
         this.searchView = SearchView.load(this.model.search());
         final var search = this.searchView.node();
         this.side.getChildren().addAll(tree, search);
         final var noFolder = this.model.noFolderProperty();
-        final var shown = this.model.search().shownProperty();
+        final var sideSearch = this.model.sideSearchProperty();
         this.treePlaceholder.visibleProperty().bind(noFolder);
-        tree.visibleProperty().bind(Bindings.createBooleanBinding(() -> !noFolder.getValue() && !shown.get(),
-                noFolder, shown));
-        search.visibleProperty().bind(Bindings.createBooleanBinding(() -> !noFolder.getValue() && shown.get(),
-                noFolder, shown));
-        this.sideSwitch.visibleProperty().bind(noFolder.map(none -> !none));
-        this.sideSwitch.managedProperty().bind(this.sideSwitch.visibleProperty());
-        shown.subscribe(this::selectSide);
+        tree.visibleProperty().bind(Bindings.createBooleanBinding(
+                () -> !noFolder.getValue() && !sideSearch.getValue(), noFolder, sideSearch));
+        search.visibleProperty().bind(sideSearch);
+        this.showSearch.disableProperty().bind(noFolder);
+        this.folderTip.setText(Messages.format("side.tip", Messages.get("side.folder"),
+                this.folderSide.getAccelerator().getDisplayText()));
+        this.searchTip.setText(Messages.format("side.tip", Messages.get("side.search"),
+                this.findInFiles.getAccelerator().getDisplayText()));
+        this.sideDivider = this.split.getDividerPositions()[0];
+        final var hidden = this.model.sideHiddenProperty();
+        hidden.subscribe(this::hideSide);
+        hidden.subscribe(shut -> this.sideBar.setSelected(!shut));
+        hidden.subscribe(this::selectSide);
+        sideSearch.subscribe(this::selectSide);
+        selectSide();
     }
 
-    private void selectSide(final boolean search) {
-        this.showFolder.setSelected(!search);
-        this.showSearch.setSelected(search);
+    /// Takes the side out of the window or puts it back as wide as it was. Before the first layout the side has no
+    /// width yet; then it comes back where the divider of the layout stands.
+    private void hideSide(final boolean hidden) {
+        final var items = this.split.getItems();
+        if (hidden && items.contains(this.side)) {
+            if (this.side.getWidth() > 0) {
+                this.sideWidth = this.side.getWidth();
+            }
+            items.remove(this.side);
+        } else if (!hidden && !items.contains(this.side)) {
+            items.addFirst(this.side);
+            final var width = this.split.getWidth();
+            this.split.setDividerPositions(this.sideWidth > 0 && width > 0 ? this.sideWidth / width
+                    : this.sideDivider);
+        }
+    }
+
+    @FXML
+    private void toggleSide() {
+        this.model.sideHiddenProperty().set(!this.sideBar.isSelected());
+    }
+
+    @FXML
+    private void showFolderSide() {
+        this.model.showSide(false);
+    }
+
+    /// Marks the button of what the side shows; none while it is hidden.
+    private void selectSide() {
+        final var shown = !this.model.sideHiddenProperty().get();
+        final boolean search = this.model.sideSearchProperty().getValue();
+        this.showFolder.setSelected(shown && !search);
+        this.showSearch.setSelected(shown && search);
     }
 
     @FXML
     private void showFolder() {
-        this.model.search().shownProperty().set(false);
-        // a click on the switch that is already on leaves it on
-        selectSide(false);
+        this.model.side(false);
+        // the button changed itself on the click
+        selectSide();
     }
 
     @FXML
     private void showSearch() {
-        this.model.search().shownProperty().set(true);
-        selectSide(true);
+        this.model.side(true);
+        selectSide();
     }
 
     @FXML
     private void findInFiles() {
+        this.model.sideHiddenProperty().set(false);
         this.searchView.open();
     }
 

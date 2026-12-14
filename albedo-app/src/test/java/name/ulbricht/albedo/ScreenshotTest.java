@@ -23,15 +23,27 @@ import javax.imageio.ImageIO;
 
 import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
+import javafx.css.Styleable;
 
 import name.ulbricht.albedo.core.task.Blocking;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
+import javafx.scene.control.ButtonBar.ButtonData;
+import javafx.scene.control.ButtonType;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.ListView;
+import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.TextField;
+import javafx.scene.control.skin.ContextMenuSkin;
 import javafx.scene.image.PixelFormat;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.Pane;
+import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.language.Plugin;
@@ -59,7 +71,8 @@ import jfx.incubator.scene.control.richtext.TextPos;
 /// `mvnw test -pl albedo-app -am -Dtest=ScreenshotTest -Dsurefire.failIfNoSpecifiedTests=false
 /// -Dscreenshot=<file>` writes the main window in the light theme;
 /// `-Dshots=<directory>` writes the main window, the main window with two documents, the main window with an
-/// opened folder, the main window with a document compared with its file, the plugins and the about dialog in the
+/// opened folder, the main window with a document compared with its file, the main window with its File menu open, a
+/// message, the plugins and the about dialog in the
 /// light and the
 /// dark theme.
 /// Without the properties the tests are skipped.
@@ -102,6 +115,8 @@ final class ScreenshotTest {
                     directory.resolve("quick-open-line-" + suffix + ".png"));
             render(() -> plugins(theme), PLUGINS_WIDTH, PLUGINS_HEIGHT,
                     directory.resolve("plugins-" + suffix + ".png"));
+            render(() -> menu(theme), WIDTH, HEIGHT, directory.resolve("menu-" + suffix + ".png"));
+            render(() -> alert(theme), 0, 0, directory.resolve("alert-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
                     directory.resolve("about-" + suffix + ".png"));
             // the size the dialog takes once styled; a scene without one measures the tabs before they are styled
@@ -319,6 +334,57 @@ final class ScreenshotTest {
         };
         timer.start();
         return done;
+    }
+
+    /// The main window with its File menu open. A snapshot of the scene leaves out the windows of popups, so the
+    /// content of the menu is drawn over the window below the menu bar, where the menu opens; it takes its colours
+    /// from the menu bar, as a menu that is shown takes them from the node it belongs to.
+    private static Shot menu(final Theme theme) {
+        final var window = mainWindow(theme);
+        final var bar = (MenuBar) window.root().lookup(".menu-bar");
+        final var items = bar.getMenus().getFirst().getItems().stream().map(ScreenshotTest::copy)
+                .toArray(MenuItem[]::new);
+        final var popup = new ContextMenu(items) {
+
+            @Override
+            public Styleable getStyleableParent() {
+                return bar;
+            }
+        };
+        final var content = (Region) new ContextMenuSkin(popup).getNode();
+        // without a window the menu does not know the height of the screen, which limits its own
+        content.setMaxHeight(Region.USE_PREF_SIZE);
+        content.setLayoutX(4);
+        content.layoutYProperty().bind(bar.heightProperty());
+        final var layer = new Pane(content);
+        layer.setPickOnBounds(false);
+        return new Shot(new StackPane(window.root(), layer), window.themes());
+    }
+
+    /// Copies an item of a menu with its text, its shortcut and whether it is disabled: an item can be in one menu
+    /// only.
+    private static MenuItem copy(final MenuItem item) {
+        if (item instanceof SeparatorMenuItem) {
+            return new SeparatorMenuItem();
+        }
+        final var copy = item instanceof Menu ? new Menu(item.getText()) : new MenuItem(item.getText());
+        copy.setAccelerator(item.getAccelerator());
+        copy.setDisable(item.isDisable());
+        return copy;
+    }
+
+    /// A message that asks, like the question for the unsaved changes of a document. The pane of the alert is the root
+    /// of the scene of the alert, which is never shown, until it gets another one.
+    private static Shot alert(final Theme theme) {
+        final var themes = new ThemeManager(theme);
+        final var alert = new Alert(Alert.AlertType.WARNING, Messages.get("unsaved.text"),
+                new ButtonType(Messages.get("unsaved.save"), ButtonData.YES),
+                new ButtonType(Messages.get("unsaved.discard"), ButtonData.NO), ButtonType.CANCEL);
+        alert.setHeaderText(Messages.format("unsaved.header", "notes.txt"));
+        final var pane = alert.getDialogPane();
+        themes.install(pane);
+        pane.getScene().setRoot(new Pane());
+        return new Shot(pane, themes);
     }
 
     private static Shot about(final Theme theme) {

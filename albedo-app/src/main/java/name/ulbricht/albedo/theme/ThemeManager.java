@@ -1,5 +1,6 @@
 package name.ulbricht.albedo.theme;
 
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -12,6 +13,7 @@ import javafx.beans.property.SimpleObjectProperty;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.DialogPane;
+import javafx.scene.layout.Region;
 import javafx.stage.WindowEvent;
 
 /// Applies the Albedo stylesheet and switches between the light and the dark colours.
@@ -23,6 +25,13 @@ public final class ThemeManager {
 
     /// The style class of a root in the dark theme.
     public static final String DARK = "dark";
+
+    /// The style class of the icon that an alert, or a dialog of JavaFX that asks for a choice or a text, gets in
+    /// place of the pictures of Modena; the stylesheet draws it in the colour of the kind of the dialog.
+    public static final String DIALOG_ICON = "dialog-icon";
+
+    // the style classes of the dialog panes that get an icon
+    private static final List<String> WITH_ICON = List.of("alert", "choice-dialog", "text-input-dialog");
 
     private static final String STYLESHEET = Objects.requireNonNull(
             ThemeManager.class.getResource("/name/ulbricht/albedo/albedo.css"), "albedo.css").toExternalForm();
@@ -67,11 +76,18 @@ public final class ThemeManager {
     }
 
     /// Styles a dialog pane like a scene; the pane follows the theme while the dialog is open. A hidden dialog no
-    /// longer follows it, so the theme does not keep it in memory; shown again, it follows it again.
+    /// longer follows it, so the theme does not keep it in memory; shown again, it follows it again. An alert, or a
+    /// dialog of JavaFX that asks for a choice or a text, gets the icon [#DIALOG_ICON] unless it has a graphic of its
+    /// own.
     ///
     /// @param pane the dialog pane
     public void install(final DialogPane pane) {
         pane.getStylesheets().add(STYLESHEET);
+        if (pane.getGraphic() == null && pane.getStyleClass().stream().anyMatch(WITH_ICON::contains)) {
+            final var icon = new Region();
+            icon.getStyleClass().add(DIALOG_ICON);
+            pane.setGraphic(icon);
+        }
         final var subscription = new AtomicReference<>(this.dark.subscribe(value -> mark(pane, value)));
         pane.sceneProperty().flatMap(Scene::windowProperty).subscribe(window -> {
             if (window != null) {

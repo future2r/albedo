@@ -76,6 +76,295 @@
     -fx-faint-focus-color: #6cb6ff22;
 }
 
+/* Flat controls: the colours Modena draws as gradients are plain colours and the frames have the colour of the lines,
+   so buttons, toggles, check boxes, table headers and the arrows of spinners are flat; the rules below flatten what
+   Modena paints with gradients of its own */
+.root {
+    -fx-outer-border: -a-line;
+    -fx-text-box-border: -a-line;
+    -fx-shadow-highlight-color: transparent;
+    -fx-inner-border: -fx-color;
+    -fx-inner-border-horizontal: -fx-color;
+    -fx-inner-border-bottomup: -fx-color;
+    -fx-body-color: -fx-color;
+    -fx-body-color-bottomup: -fx-color;
+    -fx-body-color-to-right: -fx-color;
+}
+
+.toggle-button:selected {
+    -fx-background-color: -a-accent, -a-selection;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 3, 2;
+    -fx-text-fill: -a-text;
+}
+
+.toggle-button:selected:focused {
+    -fx-background-color: -fx-focus-color, -a-selection, -fx-faint-focus-color, -a-selection;
+    -fx-background-insets: -0.2, 1, -1.4, 2.6;
+    -fx-background-radius: 3, 2, 4, 0;
+}
+
+/* the default button of a dialog is filled with the accent */
+.button:default {
+    -fx-base: -fx-accent;
+    -fx-text-fill: white;
+}
+
+/* the focus has the colour of the accent too, so a gap of the background lies between the ring and the button */
+.button:default:focused {
+    -fx-background-color: -fx-focus-color, -fx-control-inner-background, -fx-faint-focus-color, -fx-body-color;
+    -fx-background-insets: -0.2, 1, -1.4, 2;
+    -fx-background-radius: 3, 2, 4, 1;
+}
+
+.text-input,
+.text-area,
+.spinner {
+    -fx-background-color: -fx-text-box-border, -fx-control-inner-background;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 3, 2;
+}
+
+.text-input:focused,
+.text-area:focused {
+    -fx-background-color: -fx-focus-color, -fx-control-inner-background, -fx-faint-focus-color,
+        -fx-control-inner-background;
+    -fx-background-insets: -0.2, 1, -1.4, 3;
+    -fx-background-radius: 3, 2, 4, 0;
+}
+
+.text-area .content {
+    -fx-background-color: -fx-control-inner-background;
+}
+
+.spinner:focused,
+.spinner:contains-focus {
+    -fx-background-color: -fx-focus-color, -fx-control-inner-background, -fx-faint-focus-color,
+        -fx-control-inner-background;
+    -fx-background-insets: -0.2, 1, -1.4, 2.6;
+    -fx-background-radius: 3, 2, 4, 1;
+}
+
+.spinner > .text-field,
+.spinner:focused > .text-field,
+.spinner:contains-focus > .text-field {
+    -fx-background-color: transparent;
+}
+
+.progress-bar > .bar {
+    -fx-background-color: -fx-accent;
+}
+
+.progress-bar > .track {
+    -fx-background-color: -fx-text-box-border, -fx-control-inner-background;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 3, 2;
+}
+
+/* Scroll bars without arrows: a track in the colour of what they scroll and a slim, rounded thumb */
+.scroll-bar:horizontal,
+.scroll-bar:vertical,
+.scroll-bar:focused,
+.scroll-bar:vertical:focused {
+    -fx-background-color: transparent;
+    -fx-background-insets: 0;
+}
+
+.scroll-bar > .thumb,
+.scroll-bar:vertical > .thumb {
+    -fx-background-color: -a-line;
+    -fx-background-insets: 2;
+    -fx-background-radius: 4;
+}
+
+.scroll-bar > .thumb:hover,
+.scroll-bar > .thumb:pressed {
+    -fx-background-color: -a-muted;
+}
+
+.scroll-bar > .increment-button,
+.scroll-bar > .decrement-button,
+.scroll-bar > .increment-button:hover,
+.scroll-bar > .decrement-button:hover,
+.scroll-bar > .increment-button:pressed,
+.scroll-bar > .decrement-button:pressed {
+    -fx-background-color: transparent;
+}
+
+/* the buttons give the bar its breadth but have no length */
+.scroll-bar:vertical > .increment-button,
+.scroll-bar:vertical > .decrement-button {
+    -fx-padding: 0 5 0 5;
+}
+
+.scroll-bar:horizontal > .increment-button,
+.scroll-bar:horizontal > .decrement-button {
+    -fx-padding: 5 0 5 0;
+}
+
+.scroll-bar > .increment-button > .increment-arrow,
+.scroll-bar > .decrement-button > .decrement-arrow {
+    -fx-shape: null;
+    -fx-padding: 0;
+}
+
+.scroll-pane > .corner,
+.list-view > .corner,
+.tree-view > .corner,
+.table-view > .corner {
+    -fx-background-color: transparent;
+}
+
+/* The menu bar has the colour of the status bar; an open menu is a card with a thin frame and a soft shadow */
+.menu-bar {
+    -fx-background-color: -a-line, -a-status;
+    -fx-background-insets: 0, 0 0 1 0;
+    -fx-padding: 0 4 1 4;
+    -fx-spacing: 0;
+}
+
+.menu-bar > .container > .menu-button > .label {
+    -fx-text-fill: -a-text;
+}
+
+.menu-bar > .container > .menu-button:hover,
+.menu-bar > .container > .menu-button:focused,
+.menu-bar > .container > .menu-button:showing {
+    -fx-background-color: -a-line;
+}
+
+.menu-bar > .container > .menu-button:hover > .label,
+.menu-bar > .container > .menu-button:focused > .label,
+.menu-bar > .container > .menu-button:showing > .label {
+    -fx-text-fill: -a-text;
+}
+
+.context-menu,
+.combo-box-popup > .list-view {
+    -fx-background-color: -a-line, -a-card;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 4, 3;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.18), 10, 0, 0, 3);
+}
+
+.context-menu {
+    -fx-padding: 4 1 4 1;
+}
+
+.context-menu .separator:horizontal .line {
+    -fx-border-color: -a-line transparent transparent transparent;
+}
+
+.separator-menu-item {
+    -fx-padding: 3 0 3 0;
+}
+
+.menu-item {
+    -fx-padding: 4 16 4 10;
+}
+
+.menu-item > .label {
+    -fx-text-fill: -a-text;
+}
+
+.menu-item > .right-container > .accelerator-text {
+    -fx-text-fill: -a-muted;
+}
+
+.menu-item:focused {
+    -fx-background-color: -a-selection;
+}
+
+.menu-item:focused > .label,
+.menu-item:focused > .right-container > .accelerator-text {
+    -fx-text-fill: -a-text;
+}
+
+.menu > .right-container > .arrow,
+.menu:focused > .right-container > .arrow,
+.check-menu-item:checked > .left-container > .check,
+.check-menu-item:focused:checked > .left-container > .check,
+.radio-menu-item:checked > .left-container > .radio,
+.radio-menu-item:focused:checked > .left-container > .radio {
+    -fx-background-color: -a-text;
+}
+
+.combo-box-popup > .list-view > .virtual-flow > .clipped-container > .sheet > .list-cell {
+    -fx-background: -a-card;
+    -fx-background-color: -a-card;
+    -fx-text-fill: -a-text;
+}
+
+.combo-box-popup > .list-view > .virtual-flow > .clipped-container > .sheet > .list-cell:filled:hover,
+.combo-box-popup > .list-view > .virtual-flow > .clipped-container > .sheet > .list-cell:filled:selected {
+    -fx-background-color: -a-selection;
+    -fx-text-fill: -a-text;
+}
+
+.tooltip {
+    -fx-background-color: -a-line, -a-card;
+    -fx-background-insets: 0, 1;
+    -fx-background-radius: 4, 3;
+    -fx-text-fill: -a-text;
+    -fx-padding: 5 8 5 8;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.18), 8, 0, 0, 2);
+    -fx-font-size: 0.9em;
+}
+
+/* Dialogs: a plain header with a line below it, the icon of an alert drawn in the colour of its kind */
+.dialog-pane:header .header-panel {
+    -fx-background-color: -a-line, -a-panel;
+    -fx-background-insets: 0, 0 0 1 0;
+    -fx-padding: 14 16 14 16;
+}
+
+.dialog-pane:header .header-panel .label {
+    -fx-font-size: 1.15em;
+    -fx-font-weight: bold;
+    -fx-text-fill: -a-text;
+}
+
+.dialog-pane > .content.label {
+    -fx-padding: 16 16 0 16;
+    -fx-text-fill: -a-text;
+}
+
+.dialog-pane > .button-bar > .container {
+    -fx-padding: 12 16 12 16;
+}
+
+.dialog-icon {
+    -fx-min-width: 32;
+    -fx-min-height: 32;
+    -fx-max-width: 32;
+    -fx-max-height: 32;
+    -fx-background-color: -a-accent;
+    -fx-scale-shape: false;
+    -fx-position-shape: true;
+}
+
+/* a circle with an exclamation mark, a triangle with one, and a circle with a question mark or an "i"; the marks run
+   the other way round than their outline, so they are cut out of it */
+.alert.error .dialog-icon {
+    -fx-background-color: -a-mark-error;
+    -fx-shape: "M16 0a16 16 0 1 0 0 32a16 16 0 1 0 0-32zM14 7h4l-.6 12h-2.8zM16 21.5a2.2 2.2 0 1 1 0 4.4a2.2 2.2 0 1 1 0-4.4z";
+}
+
+.alert.warning .dialog-icon {
+    -fx-background-color: -a-mark-warning;
+    -fx-shape: "M16 1.5c.9 0 1.7.5 2.2 1.3l13.4 23.6c1 1.7-.3 3.8-2.2 3.8H2.6c-1.9 0-3.2-2.1-2.2-3.8L13.8 2.8c.5-.8 1.3-1.3 2.2-1.3zM14.2 10l.5 10h2.6l.5-10zM16 22a2 2 0 1 0 0 4a2 2 0 1 0 0-4z";
+}
+
+.alert.confirmation .dialog-icon,
+.choice-dialog .dialog-icon,
+.text-input-dialog .dialog-icon {
+    -fx-shape: "M16 0a16 16 0 1 0 0 32a16 16 0 1 0 0-32zM16 6.5c3.6 0 6.2 2.2 6.2 5.4c0 2.4-1.4 3.6-2.8 4.6c-1.2.9-1.7 1.4-1.7 2.7v.8h-3.6v-1c0-2.4 1-3.5 2.4-4.5c1.1-.8 1.9-1.3 1.9-2.5c0-1.3-1-2.2-2.5-2.2c-1.6 0-2.6 1-2.7 2.6H9.6c.1-3.6 2.7-5.9 6.4-5.9zM16 21.6a2.2 2.2 0 1 1 0 4.4a2.2 2.2 0 1 1 0-4.4z";
+}
+
+.alert.information .dialog-icon {
+    -fx-shape: "M16 0a16 16 0 1 0 0 32a16 16 0 1 0 0-32zM16 6a2.2 2.2 0 1 1 0 4.4a2.2 2.2 0 1 1 0-4.4zM14.2 12.5h3.6V26h-3.6z";
+}
+
 .main-window > .split-pane {
     -fx-padding: 0;
     -fx-background-insets: 0;
@@ -561,29 +850,53 @@
     -fx-text-fill: -a-mark-error;
 }
 
-/* The switch on top of the side shows the folder or the search; the one that is on has a line of the accent */
-.side-switch {
-    -fx-border-color: transparent transparent -a-line transparent;
+/* The bar on the left: a button for the folder and one for the search; the one whose view the side shows has a line
+   of the accent on its left and a brighter icon */
+.activity-bar {
+    -fx-background-color: -a-line, -a-status;
+    -fx-background-insets: 0, 0 1 0 0;
+    -fx-padding: 4 1 0 0;
+    -fx-spacing: 2;
 }
 
-.side-switch .toggle-button {
+.activity-bar .toggle-button,
+.activity-bar .toggle-button:selected,
+.activity-bar .toggle-button:selected:focused {
     -fx-background-color: transparent;
+    -fx-background-insets: 0;
     -fx-background-radius: 0;
-    -fx-text-fill: -a-muted;
-    -fx-padding: 5 0 5 0;
-    -fx-font-size: 0.9em;
+    -fx-padding: 8 9 8 7;
+    -fx-border-color: transparent;
+    -fx-border-width: 0 0 0 2;
 }
 
-.side-switch .toggle-button:selected {
-    -fx-text-fill: -a-text;
-    -fx-border-color: transparent transparent -a-accent transparent;
-    -fx-border-width: 0 0 2 0;
+.activity-bar .toggle-button:selected {
+    -fx-border-color: -a-accent;
 }
 
-.side-switch .toggle-button:hover {
-    -fx-text-fill: -a-text;
+.activity-icon {
+    -fx-min-width: 20;
+    -fx-min-height: 20;
+    -fx-max-width: 20;
+    -fx-max-height: 20;
+    -fx-background-color: -a-muted;
+    -fx-scale-shape: false;
+    -fx-position-shape: true;
 }
 
+.activity-bar .toggle-button:hover .activity-icon,
+.activity-bar .toggle-button:selected .activity-icon {
+    -fx-background-color: -a-text;
+}
+
+/* the outlines are drawn as a shape with a hole that runs the other way round */
+.activity-folder {
+    -fx-shape: "M1 5Q1 3 3 3H8L10 5H17Q19 5 19 7V15Q19 17 17 17H3Q1 17 1 15ZM2.6 7.4V15Q2.6 15.4 3 15.4H17Q17.4 15.4 17.4 15V7.4Z";
+}
+
+.activity-search {
+    -fx-shape: "M8 2A6 6 0 1 1 8 14A6 6 0 1 1 8 2ZM8 3.8A4.2 4.2 0 1 0 8 12.2A4.2 4.2 0 1 0 8 3.8ZM11.6 13L13 11.6L18.4 17L17 18.4Z";
+}
 /* The search in files: its fields on top, the matches by file below */
 .search-view {
     -fx-background-color: -a-panel;

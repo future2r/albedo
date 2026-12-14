@@ -21,7 +21,10 @@ Characters a charset cannot hold are listed before saving.
 A folder opened with Ctrl+Shift+O is shown as a tree on the left until File > Close Folder; its folders are listed when they are expanded, and a double click
 opens a file. The tree selects the file of the current tab and follows changes on the disk. A file that someone else
 changed is read again; if it has unsaved changes, a bar above the editor asks first. The folder, the open files and
-the window are restored on the next start.
+the window are restored on the next start. The bar at the left edge of the window shows the folder or the search on
+the side; a click on the one that is shown hides the side, and the next click brings it back as wide as it was. View >
+Side Bar does the same from the keyboard, View > Folder (Ctrl+Shift+E) shows the tree, and opening a folder shows it
+too; a hidden side stays hidden after a restart.
 
 The bar offers to compare the document with the file (Compare), and File > Compare with File on Disk does the same for
 any document with a file and unsaved changes. The file then stands on the left, where it cannot be edited, the document
@@ -72,9 +75,10 @@ to the string or other token, to the content of the enclosing brackets, to the b
 whole lines and to all of the text; Shift+Alt+Left takes the steps back.
 
 Edit > Find in Files (Ctrl+Shift+F) searches every file of the opened folder, in the background on the side where the
-tree is; the switch on top of the side goes back to the folder. It takes the same switches as the find bar and globs
-of files to include and to exclude (`target` and `node_modules` unless the user says otherwise), skips hidden files and
-folders, files that are not text and files over 10 MB, and reads each file with the charset it would be opened with.
+tree is; the folder button of the bar on the left goes back to the folder. It takes the same switches as the find
+bar and globs of files to include and to exclude (`target` and `node_modules` unless the user says otherwise), skips
+hidden files and folders, files that are not text and files over 10 MB, and reads each file with the charset it would
+be opened with.
 An open document is searched as it is in its editor, unsaved changes included (marked with ●). The matches arrive
 grouped by file while the search runs, with their lines and the matches highlighted; Enter or a double click opens
 the file at a match, and F4 and Shift+F4 go to the next and the previous match from anywhere. A changed switch
@@ -128,7 +132,9 @@ only the lines up to the first one that starts as before are highlighted again, 
 the highlighted ones is shown plain until the lines above it are highlighted in pieces, so the window keeps
 responding. A new file takes the charset of its language. The colours belong to generic token
 types, so every language looks alike in both themes; View > Theme or the settings choose the light or the dark one,
-or follow the system, also when it changes. The user interface speaks English and German, after the language of the system.
+or follow the system, also when it changes. Controls, menus and dialogs are flat, without the gradients of Modena;
+messages carry their own icons in the colours of errors, warnings and questions. The user interface speaks English
+and German, after the language of the system.
 
 A language may also check a text, lay it out, escape characters and bring commands. Its validator runs in the
 background when typing pauses; problems get a wavy line, red for errors and yellow for warnings, and the status bar

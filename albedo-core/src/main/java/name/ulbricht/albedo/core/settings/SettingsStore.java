@@ -31,6 +31,7 @@ public final class SettingsStore {
     private static final String WIDTH = "width";
     private static final String HEIGHT = "height";
     private static final String MAXIMIZED = "maximized";
+    private static final String SIDE_HIDDEN = "sideHidden";
     private static final String FILES = "files";
     private static final String SESSION = "session";
     private static final String RECENT = "recent";
@@ -197,6 +198,20 @@ public final class SettingsStore {
         window.putDouble(WIDTH, bounds.width());
         window.putDouble(HEIGHT, bounds.height());
         window.putBoolean(MAXIMIZED, bounds.maximized());
+    }
+
+    /// Reads whether the side of the main window, with the folder or the search, is hidden.
+    ///
+    /// @return `true` if it is hidden; `false` if it is shown or nothing was stored
+    public boolean sideHidden() {
+        return this.node.node(WINDOW).getBoolean(SIDE_HIDDEN, false);
+    }
+
+    /// Writes whether the side of the main window is hidden.
+    ///
+    /// @param hidden `true` if it is hidden
+    public void sideHidden(final boolean hidden) {
+        this.node.node(WINDOW).putBoolean(SIDE_HIDDEN, hidden);
     }
 
     /// Reads the values the user chose for the options of the formatter of a language.

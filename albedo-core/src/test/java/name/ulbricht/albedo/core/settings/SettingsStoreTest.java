@@ -175,6 +175,15 @@ final class SettingsStoreTest {
     }
 
     @Test
+    void whetherTheSideIsHiddenIsKept() {
+        assertFalse(this.store.sideHidden(), "shown on the first run");
+        this.store.sideHidden(true);
+        assertTrue(new SettingsStore(this.node).sideHidden());
+        this.store.sideHidden(false);
+        assertFalse(new SettingsStore(this.node).sideHidden());
+    }
+
+    @Test
     void invalidWindowBoundsAreIgnored() {
         this.node.node("window").putDouble("width", 0);
         this.node.node("window").putDouble("height", 600);
