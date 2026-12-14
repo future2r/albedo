@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-All 15 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
+All 16 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
 Ctrl+Shift+S, Ctrl+W); a window without documents shows the first shortcuts. Each open file is a tab that marks
 unsaved changes and asks before they are lost; undoing back to the saved text removes the mark. Save As onto a file
 that is open in another tab closes that tab, after asking if it has unsaved changes. The charset of a file comes from its byte
@@ -66,7 +66,7 @@ gives each one a background, also found in the background, again after every edi
 be undone, unless it changes more than a million characters. Ctrl+G or a click on the position
 in the status bar shows Quick Open with `:` and the line of the caret selected, which goes to a line (`:12`) or a
 line and column (`:12:5`) of the selected document. The rules of the language add more: the bracket at the caret and its partner are
-shown, Ctrl+/ comments the selected lines out and in again, Enter keeps the indentation and goes one level deeper
+shown, Ctrl+/ comments the selected lines out and in again, Enter continues a list item or a quote where the language says so, keeps the indentation and goes one level deeper
 after an opening bracket or a start tag, Tab and Shift+Tab move the selected lines, and a closing bracket typed on
 an empty line moves it back. The Edit menu works on whole lines too: Ctrl+D duplicates the selected lines below
 them, Alt+Up and Alt+Down move them past the line next to them, and Ctrl+Shift+K deletes them; each is one edit that
@@ -217,17 +217,39 @@ charset names it in the XML declaration, so the file is read back in the same ch
 with an XML declaration is XML; one that starts with a tag, a comment or a document type is likely XML, unless it is
 HTML. Typing closes the quotes of attribute values, and `</` is completed to the end tag of the open element.
 
+Markdown files (`.md`, `.markdown`, `.mdown`, `.mkd`, `.mkdn`) follow CommonMark with the tables, task lists,
+strikethrough and bare links of GitHub. Headings, emphasis, strong emphasis, code spans and blocks, links and their
+targets, images, quotes, list markers, task boxes, tables, link reference definitions, HTML, comments and front matter
+are coloured; the colours of headings, emphasis, code and links are generic token types of their own. A heading
+underlined on the next line keeps the colour of a paragraph, and emphasis does not run over a line break. The
+structure view shows the headings as a tree. Warnings, with quick fixes, mark a link to a label without definition
+(a definition is added at the end), a label defined twice (either definition goes), a code block that is never
+closed (it is closed at the end), a heading more than one level below the one before (it moves up), a row of a table
+with another number of cells than the header (cells are added or removed), a link to an anchor that no heading
+has (it links to the closest one) and a link to a file of the same folder that does not exist. Formatting removes
+white space at the end of lines but keeps a hard line break, joins blank lines, puts blank lines around headings,
+fences and breaks outside of lists, writes headings with a single space after their `#` and numbers ordered lists
+on; options write every bullet as `-` (a list that another bullet separates stays separate), write underlined
+headings with `#` and align the columns of tables. Code, HTML and front matter stay as they are. Commands insert or
+update a table of contents between `<!-- toc -->` and `<!-- /toc -->`, align the table at the caret, copy the
+link to the heading at or above the caret and tick the tasks of the selected lines. Enter after a list item starts
+the next one, with the next number or an empty task box, and after a quote line continues the quote; Enter on an
+empty item moves a nested item one level out and ends the list at the top. Typing closes brackets. A file whose
+first line is a heading that starts with `#`, or that starts with front matter, could be Markdown; with more
+markup after it, it is likely.
+
 ## Design
 
 Albedo knows only plain text by itself. Every file format is a language module that implements
-`name.ulbricht.albedo.spi.Language`; Properties, JSON and XML are the first ones. Everything that concerns one format
+`name.ulbricht.albedo.spi.Language`; Properties, JSON, XML and Markdown are the first ones. Everything that concerns one format
 lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig`, the
 user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own. A validator that
 overrides `Validator.validate(String, ValidationContext)` learns the name of its file and may list and read the other
 files in the same folder, but nothing outside it. A `Diagnostic` may carry `Fix`es, each a title and replacements in
 exactly the text that was checked; the application applies one only while the text is unchanged. An outliner finds the symbols of a document as a tree that
 knows only names, kinds and ranges; core turns them into lines and paths for the structure view and Go to Symbol, and
-the language writes a path in its own notation.
+the language writes a path in its own notation. The rules of editing may hold a `Continuer`, which Enter asks first: it
+begins the next line with a marker, such as the bullet of a list item, or replaces the line up to the caret.
 
 The user interface is made of views in FXML. Each view has a class that loads `<View>.fxml` from next to it, a
 controller that binds the controls and runs their actions, and, where it has state or logic, a view model with
@@ -238,7 +260,7 @@ and the tree; plain questions and messages are alerts.
 ## Plugins
 
 Albedo loads its languages at start from the folder `plugins` next to its launcher (`Albedo.exe` on Windows), or from
-the folder the system property `albedo.plugins` names; Properties, JSON and XML come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
+the folder the system property `albedo.plugins` names; Properties, JSON, XML and Markdown come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
 together, which provides `name.ulbricht.albedo.spi.Language` as a service; it needs no rebuild of Albedo, only a
 restart. Each plugin gets a module layer of its own, so a broken one harms no other. A plugin may use the SPI and
 the modules the application loads itself, among them `java.xml`; it cannot use another plugin or bring a module of

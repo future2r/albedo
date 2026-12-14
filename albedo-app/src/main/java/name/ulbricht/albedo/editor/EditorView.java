@@ -959,11 +959,16 @@ public final class EditorView {
         final var max = selection.getMax();
         final var before = this.area.getPlainText(min.index()).substring(0, min.offset());
         final var after = this.area.getPlainText(max.index()).substring(max.offset());
-        final var insertion = Indentation.newLine(before, after, this.rules);
-        this.area.replaceText(min, max, insertion.text());
+        final var model = this.area.getModel();
+        final var literal = model instanceof final CodeTextModel code
+                && code.getDecorator() instanceof final HighlightDecorator decorator
+                && decorator.literal(min.index(), this.area.getPlainText(min.index()));
+        final var insertion = Indentation.newLine(before, after, this.rules, literal);
+        final var start = min.offset() - insertion.removed();
+        this.area.replaceText(TextPos.ofLeading(min.index(), start), max, insertion.text());
         final var head = insertion.text().substring(0, insertion.caret());
         final var breaks = (int) head.chars().filter(character -> character == '\n').count();
-        final var column = breaks == 0 ? min.offset() + head.length() : head.length() - head.lastIndexOf('\n') - 1;
+        final var column = breaks == 0 ? start + head.length() : head.length() - head.lastIndexOf('\n') - 1;
         this.area.select(TextPos.ofLeading(min.index() + breaks, column));
     }
 

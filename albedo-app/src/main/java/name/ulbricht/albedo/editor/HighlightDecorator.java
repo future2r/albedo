@@ -184,7 +184,8 @@ final class HighlightDecorator implements SyntaxDecorator {
                     } else if (column >= token.end()) {
                         low = middle + 1;
                     } else {
-                        return token.type() != TokenType.STRING && token.type() != TokenType.COMMENT;
+                        return token.type() != TokenType.STRING && token.type() != TokenType.COMMENT
+                                && token.type() != TokenType.CODE;
                     }
                 }
                 return true;
@@ -215,6 +216,23 @@ final class HighlightDecorator implements SyntaxDecorator {
         return code(tokens, column - 1) || column < length && code(tokens, column);
     }
 
+    /// Tells whether a line is literal code: its first character that is not white space is [TokenType#CODE]. Like
+    /// [#inCode] it highlights the lines up to it first, if they are at most [#REACH] lines beyond the highlighted
+    /// ones; a line further down counts as not literal.
+    ///
+    /// @param line the index of the line
+    /// @param text the text of the line
+    /// @return `true` if the line is literal code
+    boolean literal(final int line, final String text) {
+        var column = 0;
+        while (column < text.length() && Character.isWhitespace(text.charAt(column))) {
+            column++;
+        }
+        final var first = column;
+        return first < text.length() && tokensNear(line).stream()
+                .anyMatch(token -> token.type() == TokenType.CODE && first >= token.start() && first < token.end());
+    }
+
     /// Returns the tokens of a line, for growing a selection. Like [#inCode] it highlights the lines up to it first,
     /// if they are at most [#REACH] lines beyond the highlighted ones.
     ///
@@ -227,10 +245,11 @@ final class HighlightDecorator implements SyntaxDecorator {
         return this.highlighting.get().tokens(line);
     }
 
-    /// Tells whether the character in a column is not part of a string or a comment.
+    /// Tells whether the character in a column is not part of a string, a comment or code within text.
     private static boolean code(final List<Token> tokens, final int column) {
         return tokens.stream().filter(token -> column >= token.start() && column < token.end()).findFirst()
-                .map(token -> token.type() != TokenType.STRING && token.type() != TokenType.COMMENT).orElse(true);
+                .map(token -> token.type() != TokenType.STRING && token.type() != TokenType.COMMENT
+                        && token.type() != TokenType.CODE).orElse(true);
     }
 
     @Override
