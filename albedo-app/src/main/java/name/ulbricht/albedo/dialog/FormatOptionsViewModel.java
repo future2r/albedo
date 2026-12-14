@@ -3,6 +3,7 @@ package name.ulbricht.albedo.dialog;
 import java.util.ArrayList;
 import java.util.List;
 
+import javafx.beans.Observable;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleBooleanProperty;
@@ -11,21 +12,16 @@ import javafx.beans.property.SimpleObjectProperty;
 import name.ulbricht.albedo.spi.FormatOption;
 import name.ulbricht.albedo.spi.FormatSettings;
 
-/// The view model of the dialog that asks for the options of a formatter: one value per option.
+/// The values of the options of the formatter of one language: one value per option.
 final class FormatOptionsViewModel {
 
     private final List<Field> fields = new ArrayList<>();
-    private final boolean indentPrescribed;
 
     /// Creates the view model.
     ///
     /// @param options the options of the formatter
     /// @param current the values to start with
-    /// @param indentPrescribed `true` if the user or an EditorConfig file prescribes the indentation of the document,
-    ///     which then comes before an option for it
-    FormatOptionsViewModel(final List<FormatOption<?>> options, final FormatSettings current,
-            final boolean indentPrescribed) {
-        this.indentPrescribed = indentPrescribed;
+    FormatOptionsViewModel(final List<FormatOption<?>> options, final FormatSettings current) {
         for (final var option : options) {
             this.fields.add(switch (option.defaultValue()) {
                 case Boolean _ -> {
@@ -43,13 +39,6 @@ final class FormatOptionsViewModel {
         }
     }
 
-    /// Tells whether the indentation of the document is prescribed, so an option for it does not count.
-    ///
-    /// @return `true` if it is prescribed
-    boolean indentPrescribed() {
-        return this.indentPrescribed;
-    }
-
     /// Returns the values of the options, in the order of the options.
     ///
     /// @return the fields
@@ -57,7 +46,18 @@ final class FormatOptionsViewModel {
         return this.fields;
     }
 
-    /// Returns settings with the values of the fields.
+    /// Returns the values, to observe them.
+    ///
+    /// @return one observable per option
+    List<Observable> observables() {
+        return this.fields.stream().<Observable>map(field -> switch (field) {
+            case Flag(_, final var value) -> value;
+            case Numeric(_, final var value) -> value;
+        }).toList();
+    }
+
+    /// Returns settings with the values of the fields; an option whose value is the one of the settings stays as it
+    /// is, so settings without changes stay equal.
     ///
     /// @param settings the settings to change
     /// @return the settings with the values of the options replaced
@@ -65,11 +65,16 @@ final class FormatOptionsViewModel {
         var result = settings;
         for (final var field : this.fields) {
             result = switch (field) {
-                case Flag(final var option, final var value) -> result.with(option, value.get());
-                case Numeric(final var option, final var value) -> result.with(option, value.get());
+                case Flag(final var option, final var value) -> with(result, option, value.get());
+                case Numeric(final var option, final var value) -> with(result, option, value.get());
             };
         }
         return result;
+    }
+
+    private static <T> FormatSettings with(final FormatSettings settings, final FormatOption<T> option,
+            final T value) {
+        return settings.get(option).equals(value) ? settings : settings.with(option, value);
     }
 
     /// The value of one option.

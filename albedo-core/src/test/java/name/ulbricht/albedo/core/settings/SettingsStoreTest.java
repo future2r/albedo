@@ -9,9 +9,12 @@ import java.time.DayOfWeek;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
 import name.ulbricht.albedo.core.testing.TestLanguage;
+import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.spi.FormatOption;
 import name.ulbricht.albedo.spi.FormatSettings;
 
@@ -76,6 +79,47 @@ final class SettingsStoreTest {
         assertEquals(plain, this.store.session(), "plain text chosen by the user");
         assertThrows(IllegalArgumentException.class, () -> new Session(Optional.empty(), List.of(),
                 Optional.empty(), Map.of(first, "alpha")));
+    }
+
+    @Test
+    void editorSettingsAreKept() {
+        assertEquals(EditorSettings.DEFAULTS, this.store.editorSettings());
+        final var chosen = new EditorSettings(Optional.of(LineSeparator.CRLF), OptionalInt.of(4),
+                IndentChoice.spaces(3), Optional.of("Consolas"), OptionalDouble.of(14.5));
+        this.store.editorSettings(chosen);
+        assertEquals(chosen, new SettingsStore(this.node).editorSettings());
+
+        final var tabs = new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.TABS,
+                Optional.empty(), OptionalDouble.empty());
+        this.store.editorSettings(tabs);
+        assertEquals(tabs, this.store.editorSettings(), "values that are empty again are removed");
+        this.store.editorSettings(EditorSettings.DEFAULTS);
+        assertEquals(EditorSettings.DEFAULTS, this.store.editorSettings());
+    }
+
+    @Test
+    void invalidEditorSettingsFallBackToTheDefaults() {
+        final var editor = this.node.node("editor");
+        editor.put("separator", "NEL");
+        editor.put("tabWidth", "0");
+        editor.put("indent", "spaces");
+        editor.put("indentSize", "99");
+        editor.put("fontFamily", " ");
+        editor.put("fontSize", "NaN");
+        assertEquals(EditorSettings.DEFAULTS, this.store.editorSettings());
+        editor.put("indent", "wavy");
+        assertEquals(IndentChoice.LANGUAGE, this.store.editorSettings().indent());
+        assertThrows(IllegalArgumentException.class, () -> IndentChoice.spaces(0));
+        assertThrows(IllegalArgumentException.class, () -> new EditorSettings(Optional.empty(), OptionalInt.of(33),
+                IndentChoice.LANGUAGE, Optional.empty(), OptionalDouble.empty()));
+    }
+
+    @Test
+    void indentChoicesHaveTheirUnit() {
+        assertEquals(Optional.empty(), IndentChoice.LANGUAGE.unit());
+        assertEquals(Optional.of("\t"), IndentChoice.TABS.unit());
+        assertEquals(Optional.of("  "), IndentChoice.spaces(2).unit());
+        assertEquals(LineSeparator.system(), EditorSettings.DEFAULTS.separatorOfNewFiles());
     }
 
     @Test

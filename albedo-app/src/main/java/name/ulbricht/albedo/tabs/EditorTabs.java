@@ -47,6 +47,7 @@ import name.ulbricht.albedo.core.io.UnmappableException;
 import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageResolver;
 import name.ulbricht.albedo.core.language.PluginCalls;
+import name.ulbricht.albedo.core.settings.EditorSettings;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
@@ -86,6 +87,8 @@ public final class EditorTabs {
     private static final Executor FX = Platform::runLater;
     // how long typing pauses before the language of a guessed document is detected again
     private static final Duration DETECT_DELAY = Duration.millis(500);
+    // the spaces of one level in place of a tab when nothing gives their number
+    private static final int SPACES = 4;
 
     private final TabPane pane = new TabPane();
     // the documents being checked in the background, and those to check again once that is done
@@ -101,6 +104,8 @@ public final class EditorTabs {
     private final EditorConfigLookup editorConfigs = new EditorConfigLookup();
     // the folder whose EditorConfig files a new document follows
     private Supplier<Optional<Path>> folder = Optional::empty;
+    // what the user chose for every editor
+    private EditorSettings settings = EditorSettings.DEFAULTS;
     private CompletableFuture<Void> watching = CompletableFuture.completedFuture(null);
 
     /// Creates the tabs, without any open document.
@@ -167,6 +172,35 @@ public final class EditorTabs {
         this.folder = supplier;
     }
 
+    /// Returns what the user chose for every editor.
+    ///
+    /// @return the settings in use
+    public EditorSettings editorSettings() {
+        return this.settings;
+    }
+
+    /// Uses what the user chose for every editor: open documents take the indentation, the width of a tab and the
+    /// font at once, and a new document that still has the line separator of the settings before takes the new one.
+    ///
+    /// @param changed the settings
+    public void editorSettings(final EditorSettings changed) {
+        final var before = this.settings;
+        if (changed.equals(before)) {
+            return;
+        }
+        this.settings = changed;
+        for (final var tab : tabs()) {
+            final var document = tab.document();
+            if (document.path().isEmpty() && !tab.separatorChosen() && document.editorConfig().endOfLine().isEmpty()
+                    && document.lineSeparator() == before.separatorOfNewFiles()) {
+                document.lineSeparator(changed.separatorOfNewFiles());
+            }
+            applyIndent(tab);
+            applyFont(tab);
+            tab.update();
+        }
+    }
+
     /// Opens a new, empty document and selects it. It follows the EditorConfig files of the opened folder, which are
     /// read in the background.
     ///
@@ -174,7 +208,7 @@ public final class EditorTabs {
     public EditorTab newFile() {
         final var documents = tabs().stream().map(EditorTab::document).toList();
         final var tab = new EditorTab(Document.untitled(Document.nextUntitled(documents), Encoding.UTF_8,
-                LineSeparator.system()));
+                this.settings.separatorOfNewFiles()));
         add(tab);
         lookUpEditorConfig(tab);
         return tab;
@@ -574,6 +608,7 @@ public final class EditorTabs {
     /// @param separator the line separator
     public void changeLineSeparator(final EditorTab tab, final LineSeparator separator) {
         final var document = tab.document();
+        tab.chooseSeparator();
         if (separator != document.lineSeparator() || document.mixedSeparators()) {
             document.lineSeparator(separator);
             tab.editor().markModified();
@@ -801,6 +836,7 @@ public final class EditorTabs {
         watch(tab.document().path(), true);
         detectWhileTyping(tab);
         applyIndent(tab);
+        applyFont(tab);
         tab.update();
         this.pane.getTabs().add(tab.tab());
         select(tab);
@@ -879,8 +915,9 @@ public final class EditorTabs {
             if (document.encoding().equals(newEncoding(before, document.language()))) {
                 document.encoding(newEncoding(config, document.language()));
             }
-            if (document.lineSeparator() == before.endOfLine().orElse(LineSeparator.system())) {
-                document.lineSeparator(config.endOfLine().orElse(LineSeparator.system()));
+            if (!tab.separatorChosen()
+                    && document.lineSeparator() == before.endOfLine().orElseGet(this.settings::separatorOfNewFiles)) {
+                document.lineSeparator(config.endOfLine().orElseGet(this.settings::separatorOfNewFiles));
             }
         }
         document.editorConfig(config);
@@ -888,37 +925,60 @@ public final class EditorTabs {
         tab.update();
     }
 
-    /// Returns the indentation the user or the EditorConfig files prescribe for a document, before the one of its
-    /// language.
-    private static Optional<String> prescribedIndent(final EditorTab tab) {
-        final var document = tab.document();
-        return document.indentChoice()
-                .or(() -> document.editorConfig().indentUnit(tab.languageRules().indent().unit()));
+    /// Returns the unit of indentation that comes before the one of the language of a document when nothing else
+    /// prescribes one: the one of the settings, or the one of the language.
+    private String baseIndent(final EditorTab tab) {
+        return this.settings.indent().unit().orElse(tab.languageRules().indent().unit());
     }
 
-    /// Gives the editor of a document the indentation of the user, of its EditorConfig files or of its language,
-    /// and the tab width of its EditorConfig files.
-    private static void applyIndent(final EditorTab tab) {
+    /// Returns the indentation the EditorConfig files of a document prescribe; when they name spaces but no number,
+    /// the unit of the settings or of the language stays, and a tab of it becomes as many spaces as the tab width of
+    /// the settings, otherwise four.
+    private Optional<String> editorConfigIndent(final EditorTab tab) {
+        return tab.document().editorConfig().indentUnit(baseIndent(tab), this.settings.tabWidth().orElse(SPACES));
+    }
+
+    /// Returns the indentation the user, the EditorConfig files or the settings prescribe for a document, before the
+    /// one of its language. EditorConfig files that name spaces but no number keep the unit of the settings or of
+    /// the language.
+    private Optional<String> prescribedIndent(final EditorTab tab) {
+        final var document = tab.document();
+        return document.indentChoice()
+                .or(() -> editorConfigIndent(tab))
+                .or(() -> this.settings.indent().unit());
+    }
+
+    /// Gives the editor of a document the indentation of the user, of its EditorConfig files, of the settings or of
+    /// its language, and the tab width of its EditorConfig files or of the settings.
+    private void applyIndent(final EditorTab tab) {
         final var document = tab.document();
         final var rules = tab.languageRules();
         final var language = rules.indent().unit();
         final var unit = prescribedIndent(tab).orElse(language);
         tab.editor().editingRules(unit.equals(language) ? rules
                 : rules.withIndent(new IndentRule(unit, rules.indent().opens())));
-        tab.editor().tabSize(document.editorConfig().tabWidth());
+        final var width = document.editorConfig().tabWidth();
+        tab.editor().tabSize(width.isPresent() ? width : this.settings.tabWidth());
         final Indent.Source source;
         if (document.indentChoice().isPresent()) {
             source = Indent.Source.USER;
-        } else if (document.editorConfig().indentUnit(language).isPresent()) {
+        } else if (editorConfigIndent(tab).isPresent()) {
             source = Indent.Source.EDITOR_CONFIG;
+        } else if (this.settings.indent().unit().isPresent()) {
+            source = Indent.Source.SETTINGS;
         } else {
             source = Indent.Source.LANGUAGE;
         }
         tab.indent(new Indent(unit, tab.editor().tabSize(), source));
     }
 
-    /// Tells whether the user or the EditorConfig files prescribe the indentation of a document; formatting uses it
-    /// instead of an option of the formatter.
+    /// Gives the editor of a document the font of the settings.
+    private void applyFont(final EditorTab tab) {
+        tab.editor().font(this.settings.fontFamily(), this.settings.fontSize());
+    }
+
+    /// Tells whether the user, the EditorConfig files or the settings prescribe the indentation of a document;
+    /// formatting uses it instead of an option of the formatter.
     ///
     /// @param tab the document
     /// @return `true` if the indentation is prescribed
@@ -993,8 +1053,8 @@ public final class EditorTabs {
     /// than a million characters.
     ///
     /// @param tab the document
-    /// @param settings the values of the options of the formatter; the indentation the user or the EditorConfig files
-    ///     prescribe for the document is added
+    /// @param settings the values of the options of the formatter; the indentation the user, the EditorConfig files
+    ///     or the editor settings prescribe for the document is added
     /// @return completes with `true` once the text is formatted, `false` if the language has no formatter or
     ///     the text could not be formatted
     public CompletableFuture<Boolean> format(final EditorTab tab, final FormatSettings settings) {

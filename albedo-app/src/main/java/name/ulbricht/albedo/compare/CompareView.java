@@ -29,6 +29,7 @@ public final class CompareView {
     private CompareView(final EditorView document, final Optional<Highlighter> highlighter, final TaskService tasks) {
         final var disk = new EditorView();
         disk.area().setEditable(false);
+        disk.fontOf(document);
         disk.highlighter(highlighter);
         this.model = new CompareViewModel(document, disk, tasks);
         this.controller = new CompareController(this.model, document, disk);

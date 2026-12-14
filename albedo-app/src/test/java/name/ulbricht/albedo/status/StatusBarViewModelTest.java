@@ -101,7 +101,7 @@ final class StatusBarViewModelTest {
 
             final var entries = onFx(model::indentEntries);
             assertEquals(List.of("Indent with 2 Spaces", "Indent with 4 Spaces", "Indent with 8 Spaces",
-                    "Indent with _Tabs", "_Follow .editorconfig and Language", "", "indent_size = 3", "",
+                    "Indent with _Tabs", "_Follow .editorconfig, Settings and Language", "", "indent_size = 3", "",
                     "Open " + config.toAbsolutePath().normalize()),
                     entries.stream().map(MenuEntry::text).toList());
             assertEquals(true, entries.get(4).selected());

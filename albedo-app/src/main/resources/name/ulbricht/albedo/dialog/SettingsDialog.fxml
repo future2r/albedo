@@ -1,0 +1,76 @@
+<?import javafx.scene.control.ButtonType?>
+<?import javafx.scene.control.ChoiceBox?>
+<?import javafx.scene.control.ComboBox?>
+<?import javafx.scene.control.DialogPane?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.Spinner?>
+<?import javafx.scene.control.Tab?>
+<?import javafx.scene.control.TabPane?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.VBox?>
+
+<!-- The settings of Albedo: the editor, the appearance and the options of the formatters. The controller fills the
+     choices and builds the fields of the options of the language selected in the list. -->
+<DialogPane xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+            fx:controller="name.ulbricht.albedo.dialog.SettingsController"
+            accessibleText="%settings.title">
+    <buttonTypes>
+        <ButtonType fx:constant="OK"/>
+        <ButtonType fx:constant="CANCEL"/>
+        <ButtonType fx:constant="APPLY"/>
+    </buttonTypes>
+    <content>
+        <!-- the pages do not shrink below their size, so the dialog never hides their fields -->
+        <TabPane fx:id="pages" styleClass="settings-pages" tabClosingPolicy="UNAVAILABLE" prefWidth="580"
+                 prefHeight="340" minWidth="-Infinity" minHeight="-Infinity">
+            <Tab text="%settings.page.editor">
+                <VBox styleClass="settings-page">
+                    <GridPane styleClass="settings-grid">
+                        <Label text="%settings.font" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+                        <ComboBox fx:id="font" styleClass="settings-font" GridPane.rowIndex="0"
+                                  GridPane.columnIndex="1"/>
+                        <Label text="%settings.fontSize" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
+                        <Spinner fx:id="fontSize" editable="true" styleClass="settings-number" GridPane.rowIndex="1"
+                                 GridPane.columnIndex="1"/>
+                        <Label text="%settings.tabWidth" GridPane.rowIndex="2" GridPane.columnIndex="0"/>
+                        <Spinner fx:id="tabWidth" editable="true" styleClass="settings-number" GridPane.rowIndex="2"
+                                 GridPane.columnIndex="1"/>
+                        <Label text="%settings.indent" GridPane.rowIndex="3" GridPane.columnIndex="0"/>
+                        <HBox styleClass="settings-row" GridPane.rowIndex="3" GridPane.columnIndex="1">
+                            <ChoiceBox fx:id="indent"/>
+                            <Spinner fx:id="indentSize" editable="true" styleClass="settings-number"
+                                     accessibleText="%settings.indentSize"/>
+                        </HBox>
+                        <Label text="%settings.separator" GridPane.rowIndex="4" GridPane.columnIndex="0"/>
+                        <ChoiceBox fx:id="separator" GridPane.rowIndex="4" GridPane.columnIndex="1"/>
+                    </GridPane>
+                    <Label text="%settings.note" styleClass="format-note" wrapText="true"/>
+                </VBox>
+            </Tab>
+            <Tab text="%settings.page.appearance">
+                <VBox styleClass="settings-page">
+                    <GridPane styleClass="settings-grid">
+                        <Label text="%settings.theme" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+                        <ChoiceBox fx:id="theme" GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+                    </GridPane>
+                </VBox>
+            </Tab>
+            <Tab fx:id="languagesPage" text="%settings.page.languages">
+                <VBox styleClass="settings-page">
+                    <Label fx:id="noLanguages" text="%settings.languages.none" wrapText="true"/>
+                    <HBox styleClass="settings-languages">
+                        <ListView fx:id="languages" styleClass="settings-language-list" prefWidth="170"
+                                  prefHeight="240"/>
+                        <VBox styleClass="format-options-box">
+                            <GridPane fx:id="formatFields" styleClass="format-options"/>
+                            <Label fx:id="indentNote" styleClass="format-note,indent-note"
+                                   text="%settings.indentPrescribed" wrapText="true"/>
+                        </VBox>
+                    </HBox>
+                </VBox>
+            </Tab>
+        </TabPane>
+    </content>
+</DialogPane>

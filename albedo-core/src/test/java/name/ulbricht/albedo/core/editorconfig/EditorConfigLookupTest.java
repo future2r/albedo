@@ -128,6 +128,7 @@ final class EditorConfigLookupTest {
                 List.of()).indentUnit("\t"));
         assertEquals(Optional.of("  "), values("indent_style", "space").indentUnit("  "), "the size of the language");
         assertEquals(Optional.of("    "), values("indent_style", "space").indentUnit("\t"));
+        assertEquals(Optional.of("      "), values("indent_style", "space").indentUnit("\t", 6), "the width asked for");
         assertEquals(Optional.of("    "), values("indent_size", "4").indentUnit("  "));
         assertEquals(Optional.empty(), values("indent_size", "4").indentUnit("\t"), "tabs stay tabs");
         assertEquals(Optional.empty(), EditorConfig.NONE.indentUnit("  "));

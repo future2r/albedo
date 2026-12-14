@@ -6,9 +6,12 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
+import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.spi.FormatOption;
 import name.ulbricht.albedo.spi.FormatSettings;
 
@@ -32,6 +35,15 @@ public final class SettingsStore {
     private static final String SELECTED = "selected";
     private static final String LANGUAGES = "languages";
     private static final String FORMAT = "format";
+    private static final String EDITOR = "editor";
+    private static final String SEPARATOR = "separator";
+    private static final String TAB_WIDTH = "tabWidth";
+    private static final String INDENT = "indent";
+    private static final String INDENT_SIZE = "indentSize";
+    private static final String FONT_FAMILY = "fontFamily";
+    private static final String FONT_SIZE = "fontSize";
+    private static final String INDENT_TABS = "tabs";
+    private static final String INDENT_SPACES = "spaces";
 
     private final Preferences node;
 
@@ -193,6 +205,79 @@ public final class SettingsStore {
         }
     }
 
+    /// Reads what the user chose for every editor, in the child node `editor`.
+    ///
+    /// @return the settings; a value that is missing or invalid has its default
+    public EditorSettings editorSettings() {
+        final var node = this.node.node(EDITOR);
+        final var separator = Optional.ofNullable(node.get(SEPARATOR, null)).flatMap(name -> {
+            try {
+                return Optional.of(LineSeparator.valueOf(name));
+            } catch (IllegalArgumentException _) {
+                return Optional.empty();
+            }
+        });
+        final var width = Optional.ofNullable(number(node.get(TAB_WIDTH, null)))
+                .filter(EditorSettings::validTabWidth);
+        final var size = Optional.ofNullable(number(node.get(INDENT_SIZE, null)))
+                .filter(count -> count >= IndentChoice.MIN_SPACES && count <= IndentChoice.MAX_SPACES);
+        final var indent = switch (node.get(INDENT, "")) {
+            case INDENT_TABS -> IndentChoice.TABS;
+            case INDENT_SPACES -> size.map(IndentChoice::spaces).orElse(IndentChoice.LANGUAGE);
+            default -> IndentChoice.LANGUAGE;
+        };
+        final var family = Optional.ofNullable(node.get(FONT_FAMILY, null)).filter(name -> !name.isBlank());
+        final var fontSize = Optional.ofNullable(decimal(node.get(FONT_SIZE, null)))
+                .filter(EditorSettings::validFontSize);
+        return new EditorSettings(separator, width.map(OptionalInt::of).orElse(OptionalInt.empty()), indent, family,
+                fontSize.map(OptionalDouble::of).orElse(OptionalDouble.empty()));
+    }
+
+    /// Writes what the user chose for every editor; a value that is empty is removed.
+    ///
+    /// @param settings the settings
+    public void editorSettings(final EditorSettings settings) {
+        final var node = this.node.node(EDITOR);
+        put(node, SEPARATOR, settings.newFileSeparator().map(Enum::name));
+        if (settings.tabWidth().isPresent()) {
+            node.putInt(TAB_WIDTH, settings.tabWidth().getAsInt());
+        } else {
+            node.remove(TAB_WIDTH);
+        }
+        switch (settings.indent()) {
+            case IndentChoice.FollowLanguage _ -> {
+                node.remove(INDENT);
+                node.remove(INDENT_SIZE);
+            }
+            case IndentChoice.Tabs _ -> {
+                node.put(INDENT, INDENT_TABS);
+                node.remove(INDENT_SIZE);
+            }
+            case IndentChoice.Spaces(final var count) -> {
+                node.put(INDENT, INDENT_SPACES);
+                node.putInt(INDENT_SIZE, count);
+            }
+        }
+        put(node, FONT_FAMILY, settings.fontFamily());
+        if (settings.fontSize().isPresent()) {
+            node.putDouble(FONT_SIZE, settings.fontSize().getAsDouble());
+        } else {
+            node.remove(FONT_SIZE);
+        }
+    }
+
+    private static Double decimal(final String value) {
+        if (value == null) {
+            return null;
+        }
+        try {
+            final var number = Double.valueOf(value);
+            return number.isNaN() ? null : number;
+        } catch (NumberFormatException _) {
+            return null;
+        }
+    }
+
     private static Integer number(final String value) {
         try {
             return Integer.valueOf(value);
@@ -201,9 +286,9 @@ public final class SettingsStore {
         }
     }
 
-    private static void put(final Preferences node, final String key, final Optional<Path> path) {
-        if (path.isPresent()) {
-            node.put(key, path.get().toString());
+    private static void put(final Preferences node, final String key, final Optional<?> value) {
+        if (value.isPresent()) {
+            node.put(key, value.get().toString());
         } else {
             node.remove(key);
         }

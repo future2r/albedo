@@ -3,6 +3,7 @@
    colours (.token-…) are generic and never name a file format. */
 .root {
     -a-panel: #fafafa;
+    -a-card: #ffffff;
     -a-editor: #ffffff;
     -a-line: #c8c8c8;
     -a-text: #1f1f1f;
@@ -37,6 +38,7 @@
 .root.dark,
 .dialog-pane.dark {
     -a-panel: #262626;
+    -a-card: #333333;
     -a-editor: #1e1e1e;
     -a-line: #3d3d3d;
     -a-text: #e4e4e4;
@@ -264,7 +266,6 @@
 }
 
 .editor {
-    -fx-font: 13px "Consolas";
     -fx-background-color: -a-editor;
     -fx-background-insets: 0;
     -fx-background-radius: 0;
@@ -467,6 +468,74 @@
 .format-note {
     -fx-max-width: 360;
     -fx-opacity: 0.75;
+}
+
+/* The pages of the settings are cards: the selected header and its page share one colour and one frame, which is
+   open where they meet; around them lies the dialog, and the other headers stand back in its colour */
+.settings-pages > .tab-header-area {
+    -fx-padding: 0;
+}
+
+.settings-pages > .tab-header-area > .tab-header-background {
+    -fx-background-color: transparent;
+    -fx-border-color: -a-line;
+    -fx-border-width: 0 0 1 0;
+    -fx-effect: null;
+}
+
+.settings-pages > .tab-header-area > .headers-region > .tab {
+    -fx-background-color: -a-line, -fx-background;
+    -fx-background-insets: 3 0 0 0, 4 1 1 1;
+    -fx-background-radius: 0;
+    -fx-padding: 6 10 4 10;
+}
+
+/* the selected header is taller and covers the line below the headers, so it opens into its page */
+.settings-pages > .tab-header-area > .headers-region > .tab:selected {
+    -fx-background-color: -a-line, -a-card;
+    -fx-background-insets: 0, 1 1 0 1;
+    -fx-padding: 4 10 6 10;
+}
+
+.settings-pages > .tab-header-area > .headers-region > .tab .tab-label {
+    -fx-text-fill: -a-text;
+}
+
+.settings-pages > .tab-header-area > .headers-region > .tab .focus-indicator {
+    -fx-border-color: transparent;
+}
+
+.settings-pages > .tab-content-area {
+    -fx-background-color: -a-line, -a-card;
+    -fx-background-insets: 0, 0 1 1 1;
+    -fx-padding: 0 12 12 12;
+}
+
+.settings-page {
+    -fx-padding: 16 4 4 4;
+    -fx-spacing: 16;
+}
+
+.settings-grid {
+    -fx-hgap: 12;
+    -fx-vgap: 10;
+}
+
+.settings-row {
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+}
+
+.settings-font {
+    -fx-pref-width: 240;
+}
+
+.settings-number {
+    -fx-pref-width: 90;
+}
+
+.settings-languages {
+    -fx-spacing: 16;
 }
 
 .task-field {

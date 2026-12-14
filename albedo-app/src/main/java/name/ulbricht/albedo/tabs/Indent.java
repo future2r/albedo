@@ -38,6 +38,9 @@ public record Indent(String unit, int tabWidth, Source source) {
         /// An EditorConfig file.
         EDITOR_CONFIG,
 
+        /// The settings of the user for every editor.
+        SETTINGS,
+
         /// The user, for this document.
         USER
     }

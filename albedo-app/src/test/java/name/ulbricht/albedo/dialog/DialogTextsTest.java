@@ -11,6 +11,7 @@ import java.util.Locale;
 
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Spinner;
+import javafx.scene.layout.GridPane;
 
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.text.Unmappable;
@@ -46,32 +47,27 @@ final class DialogTextsTest {
     @Test
     void theOptionsOfAFormatterBecomeFields() throws Exception {
         final var chosen = onFx(() -> {
-            final var form = FormatOptionsDialog.form(List.of(TestLanguage.UPPER, TestLanguage.WIDTH),
-                    FormatSettings.defaults().with(TestLanguage.WIDTH, 100), false);
-            final var box = (CheckBox) form.fields().getChildren().get(0);
-            final var spinner = (Spinner<?>) form.fields().getChildren().get(2);
+            final var model = new FormatOptionsViewModel(List.of(TestLanguage.UPPER, TestLanguage.WIDTH),
+                    FormatSettings.defaults().with(TestLanguage.WIDTH, 100));
+            final var grid = new GridPane();
+            final var form = new FormatOptionsForm(grid, model);
+            final var box = (CheckBox) grid.getChildren().get(0);
+            final var spinner = (Spinner<?>) grid.getChildren().get(2);
             assertEquals(100, spinner.getValue());
             box.setSelected(true);
-            final var typed = form.values().apply(FormatSettings.defaults());
+            form.commit();
+            final var typed = model.apply(FormatSettings.defaults());
             // typed without Enter, and not a number
             spinner.getEditor().setText("120");
-            final var number = form.values().apply(FormatSettings.defaults());
+            form.commit();
+            final var number = model.apply(FormatSettings.defaults());
             spinner.getEditor().setText("many");
-            return List.of(typed, number, form.values().apply(FormatSettings.defaults()));
+            form.commit();
+            return List.of(typed, number, model.apply(FormatSettings.defaults()));
         });
         final var expected = FormatSettings.defaults().with(TestLanguage.UPPER, true);
         assertEquals(List.of(expected.with(TestLanguage.WIDTH, 100), expected.with(TestLanguage.WIDTH, 120),
                 expected.with(TestLanguage.WIDTH, 120)), chosen);
-    }
-
-    @Test
-    void aPrescribedIndentationIsNoted() throws Exception {
-        final var shown = onFx(() -> List.of(
-                FormatOptionsDialog.form(List.of(TestLanguage.WIDTH), FormatSettings.defaults(), true).pane()
-                        .lookup(".format-note").isVisible(),
-                FormatOptionsDialog.form(List.of(TestLanguage.WIDTH), FormatSettings.defaults(), false).pane()
-                        .lookup(".format-note").isVisible()));
-        assertEquals(List.of(true, false), shown);
     }
 
     @Test

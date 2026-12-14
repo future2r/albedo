@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-All 14 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
+All 15 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
 Ctrl+Shift+S, Ctrl+W); a window without documents shows the first shortcuts. Each open file is a tab that marks
 unsaved changes and asks before they are lost; undoing back to the saved text removes the mark. Save As onto a file
 that is open in another tab closes that tab, after asking if it has unsaved changes. The charset of a file comes from its byte
@@ -60,6 +60,16 @@ The files are read when a document is opened or gets another name, not again whe
 the indentation (in italics when it comes from `.editorconfig`); its menu chooses spaces or tabs for the document,
 lists the properties that apply and opens their files.
 
+File > Settings… (Ctrl+,) holds what the user chooses for every editor. The page Editor sets the font and its size,
+the width of a tab, the indentation (as the language does, tabs, or a number of spaces) and the line separator of new
+files (like the system, LF, CRLF or CR); Appearance sets the theme; Languages lists every language whose formatter has
+options and sets them. Apply and OK take effect at once in every open document, Cancel keeps what was applied, and
+the values are kept for the next start. The indentation of a document comes from the choice in the status bar,
+otherwise from `.editorconfig`, otherwise from the settings, otherwise from its language; the width of a tab and the
+line separator of a new document likewise come from `.editorconfig` before the settings. An indentation chosen in the
+settings is also what Format uses. The font list offers only fonts whose characters have one width, found in the
+background. Code > Format Options… opens the settings on the page of the language of the current document.
+
 Files are read and written in the background, on virtual threads, in pieces of one megabyte; the editor receives
 the text of a large file ready to show, so the window never stops responding. Work that takes longer than a moment
 appears on the left of the status bar with its progress; a click on it opens a menu that cancels it. File access on
@@ -73,8 +83,8 @@ that brings a highlighter colours its text line by line: the state at each line 
 only the lines up to the first one that starts as before are highlighted again, at most 2000 at once. A line far below
 the highlighted ones is shown plain until the lines above it are highlighted in pieces, so the window keeps
 responding. A new file takes the charset of its language. The colours belong to generic token
-types, so every language looks alike in both themes; View > Theme chooses the light or the dark one, or follows the
-system, also when it changes. The user interface speaks English and German, after the language of the system.
+types, so every language looks alike in both themes; View > Theme or the settings choose the light or the dark one,
+or follow the system, also when it changes. The user interface speaks English and German, after the language of the system.
 
 A language may also check a text, lay it out, escape characters and bring commands. Its validator runs in the
 background when typing pauses; problems get a wavy line, red for errors and yellow for warnings, and the status bar
@@ -114,8 +124,8 @@ HTML.
 
 Albedo knows only plain text by itself. Every file format is a language module that implements
 `name.ulbricht.albedo.spi.Language`; Properties, JSON and XML are the first ones. Everything that concerns one format
-lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig` or
-the user prescribes in `FormatSettings.indent()` and prefers it to an option of its own.
+lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig`, the
+user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own.
 
 The user interface is made of views in FXML. Each view has a class that loads `<View>.fxml` from next to it, a
 controller that binds the controls and runs their actions, and, where it has state or logic, a view model with

@@ -56,6 +56,8 @@ public final class EditorTab {
     private ChangedBarViewModel bar;
     private final BooleanBinding comparable;
     private CompareView comparison;
+    // whether the user chose the line separator, which then stays when the settings or EditorConfig files change
+    private boolean separatorChosen;
 
     EditorTab(final Document document) {
         this.document = document;
@@ -209,6 +211,18 @@ public final class EditorTab {
         this.comparison = view;
         this.bar.comparison(Optional.of(view));
         this.content.setCenter(view.node());
+    }
+
+    /// Tells whether the user chose the line separator of the document.
+    ///
+    /// @return `true` once the user chose it
+    boolean separatorChosen() {
+        return this.separatorChosen;
+    }
+
+    /// Notes that the user chose the line separator of the document.
+    void chooseSeparator() {
+        this.separatorChosen = true;
     }
 
     /// Returns the comparison of the document with its file while it is shown.

@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.ui;
 
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 import javafx.application.Platform;
@@ -23,7 +24,8 @@ import javafx.stage.Window;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.dialog.ErrorDialog;
-import name.ulbricht.albedo.dialog.FormatOptionsDialog;
+import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.status.StatusBarView;
 import name.ulbricht.albedo.theme.Theme;
 
@@ -291,12 +293,21 @@ final class MainController {
         this.model.formatSelected();
     }
 
-    /// Asks for the options of the formatter of the language of the selected document and stores them.
+    /// Shows the settings, with the settings of the editor first.
+    @FXML
+    private void settings() {
+        showSettings(Optional.empty());
+    }
+
+    /// Shows the settings, with the options of the formatter of the language of the selected document first.
     @FXML
     private void formatOptions() {
-        this.model.formatChoice().ifPresent(choice -> FormatOptionsDialog.choose(window(), this.model.themes(),
-                choice.language(), choice.options(), choice.current(), choice.indentPrescribed())
-                .ifPresent(choice.store()));
+        showSettings(this.model.selectedLanguage().map(Language::id));
+    }
+
+    private void showSettings(final Optional<String> page) {
+        SettingsDialog.show(window(), this.model.themes(), this.model.tasks(), this.model.settingsValues(),
+                this.model.formatLanguages(), page, this.model::applySettings);
     }
 
     /// Shows the plugin folder in the file manager.

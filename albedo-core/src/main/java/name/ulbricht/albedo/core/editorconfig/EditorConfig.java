@@ -28,6 +28,8 @@ public record EditorConfig(Map<String, String> values, List<Path> sources) {
 
     // more than this many columns of indentation is not taken
     private static final int MAX_SIZE = 64;
+    // the spaces of one level in place of a tab when nothing else gives their number
+    private static final int DEFAULT_SPACES = 4;
 
     /// Copies the components.
     ///
@@ -82,6 +84,16 @@ public record EditorConfig(Map<String, String> values, List<Path> sources) {
     /// @param languageUnit the unit the language uses otherwise
     /// @return the unit; empty if the EditorConfig files say nothing about it
     public Optional<String> indentUnit(final String languageUnit) {
+        return indentUnit(languageUnit, DEFAULT_SPACES);
+    }
+
+    /// Returns the text of one level of indentation like [#indentUnit(String)], with the spaces that take the place
+    /// of a tab when the files name spaces but no size and set no width of a tab.
+    ///
+    /// @param languageUnit the unit used otherwise
+    /// @param spaces the spaces of one level in place of a tab of the unit used otherwise
+    /// @return the unit; empty if the EditorConfig files say nothing about it
+    public Optional<String> indentUnit(final String languageUnit, final int spaces) {
         final var style = indentStyle();
         final var size = indentSize();
         if (style.isPresent() && style.get() == IndentStyle.TAB) {
@@ -91,7 +103,7 @@ public record EditorConfig(Map<String, String> values, List<Path> sources) {
             if (size.isPresent()) {
                 return Optional.of(" ".repeat(size.getAsInt()));
             }
-            return Optional.of(languageUnit.contains("\t") ? " ".repeat(tabWidth().orElse(4)) : languageUnit);
+            return Optional.of(languageUnit.contains("\t") ? " ".repeat(tabWidth().orElse(spaces)) : languageUnit);
         }
         if (size.isPresent() && !languageUnit.contains("\t")) {
             return Optional.of(" ".repeat(size.getAsInt()));

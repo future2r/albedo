@@ -2,6 +2,7 @@ package name.ulbricht.albedo.ui;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,7 @@ import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.language.LanguageResolver;
+import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.core.settings.Session;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.settings.WindowBounds;
@@ -26,12 +28,15 @@ import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.core.workspace.Workspace;
 import name.ulbricht.albedo.dialog.FileDialogs;
+import name.ulbricht.albedo.dialog.SettingsDialog;
 import name.ulbricht.albedo.spi.FormatOption;
 import name.ulbricht.albedo.spi.FormatSettings;
+import name.ulbricht.albedo.spi.Formatter;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.tabs.EditorTab;
 import name.ulbricht.albedo.tabs.EditorTabs;
+import name.ulbricht.albedo.tabs.Indent;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
 import name.ulbricht.albedo.tree.FileManager;
@@ -73,6 +78,7 @@ final class MainViewModel {
         this.themes.themeProperty().subscribe((_, theme) -> settings.put(THEME, theme));
         this.tabs = new EditorTabs(tasks, DocumentReader.system(), new LanguageResolver(languages), this.dialogs,
                 this.themes, watcher);
+        this.tabs.editorSettings(settings.editorSettings());
         this.tree = new WorkspaceTree(tasks, watcher, file -> this.tabs.open(List.of(file)));
         this.tabs.editorConfigFolder(
                 () -> Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root));
@@ -225,22 +231,58 @@ final class MainViewModel {
         }
     }
 
-    /// Returns what the dialog of the format options needs for the language of the selected document.
+    /// Returns the languages whose formatter has options, with the values the user chose for them, for the settings
+    /// dialog.
     ///
-    /// @return the options and their values, empty if the language has no formatter
-    Optional<FormatChoice> formatChoice() {
-        final var language = selectedLanguage();
-        final var formatter = language.flatMap(Language::formatter);
-        if (formatter.isEmpty()) {
-            return Optional.empty();
+    /// @return the languages in the order of the registry
+    List<SettingsDialog.LanguagePage> formatLanguages() {
+        final var pages = new ArrayList<SettingsDialog.LanguagePage>();
+        final var selected = Optional.ofNullable(this.tabs.selectedProperty().get());
+        for (final var language : this.languages.languages()) {
+            final var options = formatOptions(language);
+            if (!options.isEmpty()) {
+                pages.add(new SettingsDialog.LanguagePage(language.id(), PluginCalls.call(language, "displayName",
+                        language::displayName, language.id()), options,
+                        this.settings.formatSettings(language.id(), options),
+                        selected.filter(tab -> documentIndent(tab, language)).isPresent()));
+            }
         }
-        final var id = language.get().id();
-        final var options = formatter.get().options();
-        final var prescribed = Optional.ofNullable(this.tabs.selectedProperty().get())
-                .map(this.tabs::indentPrescribed).orElse(false);
-        return Optional.of(new FormatChoice(language.get().displayName(), options,
-                this.settings.formatSettings(id, options), prescribed,
-                chosen -> this.settings.formatSettings(id, options, chosen)));
+        return pages;
+    }
+
+    /// Tells whether a document has a language and the user or its EditorConfig files prescribe its indentation.
+    private static boolean documentIndent(final EditorTab tab, final Language language) {
+        final var source = tab.indentProperty().get().source();
+        return tab.document().language().language().map(Language::id).filter(language.id()::equals).isPresent()
+                && (source == Indent.Source.USER || source == Indent.Source.EDITOR_CONFIG);
+    }
+
+    /// Returns the values the settings dialog starts with: what is in use now.
+    ///
+    /// @return the values
+    SettingsDialog.Values settingsValues() {
+        final var formats = new HashMap<String, FormatSettings>();
+        formatLanguages().forEach(page -> formats.put(page.id(), page.current()));
+        return new SettingsDialog.Values(this.tabs.editorSettings(), this.themes.themeProperty().get(), formats);
+    }
+
+    /// Uses and keeps the values the user applied in the settings dialog.
+    ///
+    /// @param values the values
+    void applySettings(final SettingsDialog.Values values) {
+        this.settings.editorSettings(values.editor());
+        this.tabs.editorSettings(values.editor());
+        this.themes.themeProperty().set(values.theme());
+        values.formats().forEach((id, chosen) -> this.languages.byId(id).ifPresent(language ->
+                this.settings.formatSettings(id, formatOptions(language), chosen)));
+    }
+
+    /// Returns the options of the formatter of a language; a language module that fails here has none.
+    private static List<FormatOption<?>> formatOptions(final Language language) {
+        final Optional<Formatter> formatter = PluginCalls.call(language, "formatter", language::formatter,
+                Optional.empty());
+        return formatter.map(found -> PluginCalls.call(language, "options", found::options,
+                List.<FormatOption<?>>of())).orElse(List.of());
     }
 
     /// Opens a folder in the tree.
@@ -342,16 +384,5 @@ final class MainViewModel {
         Optional.ofNullable(this.tabs.selectedProperty().get())
                 .flatMap(tab -> tab.document().path())
                 .ifPresentOrElse(this.tree::reveal, this.tree::unselect);
-    }
-
-    /// What the dialog of the format options needs.
-    ///
-    /// @param language the name of the language
-    /// @param options the options of its formatter
-    /// @param current the values the user chose so far
-    /// @param indentPrescribed `true` if the user or an EditorConfig file prescribes the indentation of the document
-    /// @param store keeps the values the user chose
-    record FormatChoice(String language, List<FormatOption<?>> options, FormatSettings current,
-            boolean indentPrescribed, Consumer<FormatSettings> store) {
     }
 }

@@ -8,8 +8,12 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -26,11 +30,16 @@ import javafx.scene.Scene;
 import javafx.scene.image.PixelFormat;
 
 import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.settings.EditorSettings;
+import name.ulbricht.albedo.core.settings.IndentChoice;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
+import name.ulbricht.albedo.dialog.DialogTesting;
+import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
 import name.ulbricht.albedo.ui.MainView;
@@ -51,6 +60,8 @@ final class ScreenshotTest {
 
     private static final double WIDTH = 1040;
     private static final double HEIGHT = 640;
+    private static final double SETTINGS_WIDTH = 580;
+    private static final double SETTINGS_HEIGHT = 385;
     private static final TaskService TASKS = new TaskService();
     private static final DiskWatcher WATCHER = watcher();
 
@@ -75,6 +86,11 @@ final class ScreenshotTest {
             render(() -> compare(theme), WIDTH, HEIGHT, directory.resolve("compare-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
                     directory.resolve("about-" + suffix + ".png"));
+            // the size the dialog takes once styled; a scene without one measures the tabs before they are styled
+            render(() -> settings(theme, Optional.empty()), SETTINGS_WIDTH, SETTINGS_HEIGHT,
+                    directory.resolve("settings-" + suffix + ".png"));
+            render(() -> settings(theme, Optional.of("second")), SETTINGS_WIDTH, SETTINGS_HEIGHT,
+                    directory.resolve("settings-languages-" + suffix + ".png"));
         }
     }
 
@@ -175,6 +191,20 @@ final class ScreenshotTest {
 
     private static Shot about(final Theme theme) {
         return new Shot(UiTesting.about(languages()), new ThemeManager(theme));
+    }
+
+    /// The settings dialog with spaces chosen for the indentation, on the page of the editor or of a language.
+    private static Shot settings(final Theme theme, final Optional<String> page) {
+        final var pages = languages().languages().stream()
+                .map(language -> new SettingsDialog.LanguagePage(language.id(), language.displayName(),
+                        language.formatter().orElseThrow().options(), FormatSettings.defaults(), false))
+                .toList();
+        final var formats = new HashMap<String, FormatSettings>();
+        pages.forEach(language -> formats.put(language.id(), language.current()));
+        final var editor = new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.spaces(4),
+                Optional.empty(), OptionalDouble.empty());
+        return new Shot(DialogTesting.settings(new SettingsDialog.Values(editor, theme, formats), pages, page),
+                new ThemeManager(theme));
     }
 
     private static void delete(final Path folder) throws IOException {

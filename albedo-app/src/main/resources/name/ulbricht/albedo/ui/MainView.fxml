@@ -33,6 +33,8 @@
                 <SeparatorMenuItem/>
                 <MenuItem fx:id="close" text="%menu.file.close" accelerator="Shortcut+W" onAction="#close"/>
                 <SeparatorMenuItem/>
+                <MenuItem text="%menu.file.settings" accelerator="Shortcut+Comma" onAction="#settings"/>
+                <SeparatorMenuItem/>
                 <MenuItem text="%menu.file.exit" onAction="#exit"/>
             </Menu>
             <!-- undo, redo and the clipboard have no shortcuts here: the editor handles them itself -->

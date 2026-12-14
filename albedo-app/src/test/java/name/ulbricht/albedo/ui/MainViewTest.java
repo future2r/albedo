@@ -13,11 +13,14 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.TreeItem;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.layout.BorderPane;
 
 import name.ulbricht.albedo.Messages;
@@ -25,6 +28,8 @@ import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.language.PluginProblem;
 import name.ulbricht.albedo.core.language.PluginProblem.Kind;
+import name.ulbricht.albedo.core.settings.EditorSettings;
+import name.ulbricht.albedo.core.settings.IndentChoice;
 import name.ulbricht.albedo.core.settings.Session;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.task.TaskService;
@@ -32,6 +37,9 @@ import name.ulbricht.albedo.core.testing.InMemoryPreferences;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
+import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.spi.FormatSettings;
+import name.ulbricht.albedo.theme.Theme;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -145,6 +153,44 @@ final class MainViewTest {
         assertFalse(onFx(compare::isDisable), "unsaved changes");
         onFx(() -> this.window.tabs().newFile().editor().area().appendText("new"));
         assertTrue(onFx(compare::isDisable), "no file");
+    }
+
+    @Test
+    void theSettingsAreOfferedWithTheirShortcut() throws Exception {
+        final var item = onFx(() -> menu("menu.file").getItems().stream()
+                .filter(found -> Messages.get("menu.file.settings").equals(found.getText())).findFirst()
+                .orElseThrow());
+        assertEquals(KeyCombination.keyCombination("Shortcut+Comma"), onFx(item::getAccelerator));
+        assertFalse(onFx(item::isDisable), "also without a document");
+    }
+
+    @Test
+    void appliedSettingsAreUsedAndKept() throws Exception {
+        final var store = new SettingsStore(InMemoryPreferences.root());
+        final var stored = new EditorSettings(Optional.of(LineSeparator.CR), OptionalInt.of(6), IndentChoice.TABS,
+                Optional.empty(), OptionalDouble.of(18));
+        store.editorSettings(stored);
+        final var model = onFx(() -> new MainViewModel(store, new LanguageRegistry(List.of(TestLanguage.of("alpha"))),
+                this.tasks, this.watcher));
+        assertEquals(stored, onFx(() -> model.tabs().editorSettings()), "the stored settings are used at once");
+
+        final var pages = onFx(model::formatLanguages);
+        assertEquals(List.of("alpha"), pages.stream().map(SettingsDialog.LanguagePage::id).toList());
+        assertEquals(List.of(TestLanguage.UPPER, TestLanguage.WIDTH), pages.getFirst().options());
+        final var current = onFx(model::settingsValues);
+        assertEquals(stored, current.editor());
+
+        final var upper = FormatSettings.defaults().with(TestLanguage.UPPER, true);
+        onFx(() -> {
+            model.applySettings(new SettingsDialog.Values(EditorSettings.DEFAULTS, Theme.DARK,
+                    Map.of("alpha", upper)));
+            return null;
+        });
+        assertEquals(EditorSettings.DEFAULTS, store.editorSettings());
+        assertEquals(EditorSettings.DEFAULTS, onFx(() -> model.tabs().editorSettings()));
+        assertEquals(Theme.DARK, onFx(() -> model.themes().themeProperty().get()));
+        final var kept = store.formatSettings("alpha", List.of(TestLanguage.UPPER, TestLanguage.WIDTH));
+        assertEquals(List.of(true, 80), List.of(kept.get(TestLanguage.UPPER), kept.get(TestLanguage.WIDTH)));
     }
 
     private Menu codeMenu() {

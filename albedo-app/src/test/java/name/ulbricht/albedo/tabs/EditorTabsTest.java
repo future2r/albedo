@@ -16,6 +16,8 @@ import java.nio.file.attribute.FileTime;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -25,6 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import javafx.application.Platform;
 import javafx.scene.Node;
+import javafx.scene.text.Font;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.edit.Search;
@@ -32,6 +35,8 @@ import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.language.LanguageResolver;
+import name.ulbricht.albedo.core.settings.EditorSettings;
+import name.ulbricht.albedo.core.settings.IndentChoice;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.task.Task;
 import name.ulbricht.albedo.core.task.TaskService;
@@ -603,6 +608,86 @@ final class EditorTabsTest {
         assertEquals(new Indent("  ", onFx(() -> alpha.editor().tabSize()), Indent.Source.LANGUAGE),
                 onFx(() -> alpha.indentProperty().get()));
         assertFalse(onFx(() -> this.tabs.indentPrescribed(alpha)));
+    }
+
+    @Test
+    void theSettingsComeAfterTheEditorConfigFilesAndBeforeTheLanguage() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), """
+                root = true
+                [*.txt]
+                indent_style = tab
+                tab_width = 3
+                """);
+        final var alpha = open(Files.writeString(this.directory.resolve("a.alpha"), "a"));
+        final var text = open(Files.writeString(this.directory.resolve("b.txt"), "b"));
+        final var untitled = onFx(() -> this.tabs.newFile());
+        eventually("the new file has no EditorConfig files", () -> untitled.indentProperty().get() != null);
+        final var other = LineSeparator.system() == LineSeparator.CR ? LineSeparator.LF : LineSeparator.CR;
+        final var settings = new EditorSettings(Optional.of(other), OptionalInt.of(5), IndentChoice.spaces(3),
+                Optional.of("Serif"), OptionalDouble.of(21));
+        onFx(() -> {
+            this.tabs.editorSettings(settings);
+            return null;
+        });
+
+        assertEquals(new Indent("   ", 5, Indent.Source.SETTINGS), onFx(() -> alpha.indentProperty().get()));
+        assertEquals("   ", onFx(() -> alpha.editor().editingRules().indent().unit()));
+        assertTrue(onFx(() -> this.tabs.indentPrescribed(alpha)), "formatting takes the indentation of the settings");
+        assertEquals(new Indent("\t", 3, Indent.Source.EDITOR_CONFIG), onFx(() -> text.indentProperty().get()),
+                "the EditorConfig files come first");
+        assertEquals(21.0, onFx(() -> alpha.editor().area().getFont().getSize()));
+        assertEquals(Font.font("Serif", 21).getFamily(), onFx(() -> text.editor().area().getFont().getFamily()));
+        assertTrue(onFx(() -> alpha.editor().area().getStyle()).contains("-fx-font-size: 21"),
+                "a style sheet does not take the place of the font");
+        assertEquals(other, onFx(() -> untitled.lineSeparatorProperty().get()),
+                "a new file takes the line separator of the settings");
+        assertEquals(LineSeparator.LF, onFx(() -> text.lineSeparatorProperty().get()), "a file keeps its own");
+        assertEquals(other, onFx(() -> this.tabs.newFile().lineSeparatorProperty().get()));
+
+        onFx(() -> {
+            this.tabs.chooseIndent(alpha, Optional.of("\t"));
+            this.tabs.editorSettings(EditorSettings.DEFAULTS);
+            return null;
+        });
+        assertEquals(Indent.Source.USER, onFx(() -> alpha.indentProperty().get().source()),
+                "the choice for the document comes first");
+        onFx(() -> {
+            this.tabs.chooseIndent(alpha, Optional.empty());
+            return null;
+        });
+        assertEquals(new Indent("  ", EditorView.defaultTabSize(), Indent.Source.LANGUAGE),
+                onFx(() -> alpha.indentProperty().get()), "as the language, again");
+        assertEquals(EditorView.defaultFont(), onFx(() -> alpha.editor().area().getFont()));
+        assertEquals(LineSeparator.system(), onFx(() -> untitled.lineSeparatorProperty().get()));
+    }
+
+    @Test
+    void aLineSeparatorTheUserChoseStays() throws Exception {
+        final var untitled = onFx(() -> this.tabs.newFile());
+        final var other = LineSeparator.system() == LineSeparator.CR ? LineSeparator.LF : LineSeparator.CR;
+        onFx(() -> {
+            this.tabs.changeLineSeparator(untitled, LineSeparator.system());
+            this.tabs.editorSettings(new EditorSettings(Optional.of(other), OptionalInt.empty(),
+                    IndentChoice.LANGUAGE, Optional.empty(), OptionalDouble.empty()));
+            return null;
+        });
+        assertEquals(LineSeparator.system(), onFx(() -> untitled.lineSeparatorProperty().get()));
+    }
+
+    @Test
+    void spacesWithoutANumberTakeTheTabWidthOfTheSettingsInPlaceOfTabs() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), """
+                root = true
+                [*]
+                indent_style = space
+                """);
+        final var alpha = open(Files.writeString(this.directory.resolve("a.alpha"), "a"));
+        onFx(() -> {
+            this.tabs.editorSettings(new EditorSettings(Optional.empty(), OptionalInt.of(6), IndentChoice.TABS,
+                    Optional.empty(), OptionalDouble.empty()));
+            return null;
+        });
+        assertEquals(new Indent("      ", 6, Indent.Source.EDITOR_CONFIG), onFx(() -> alpha.indentProperty().get()));
     }
 
     @Test

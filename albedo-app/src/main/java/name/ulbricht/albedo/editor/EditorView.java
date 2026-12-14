@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.concurrent.CopyOnWriteArrayList;
 
@@ -15,6 +16,7 @@ import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.paint.Color;
+import javafx.scene.text.Font;
 import javafx.util.Subscription;
 
 import name.ulbricht.albedo.core.edit.Brackets;
@@ -88,6 +90,7 @@ public final class EditorView {
     /// Creates an empty editor.
     public EditorView() {
         this.area.getStyleClass().add("editor");
+        font(Optional.empty(), OptionalDouble.empty());
         this.area.setLineEnding(LineEnding.LF);
         this.area.setLineNumbersEnabled(true);
         this.area.setHighlightCurrentParagraph(true);
@@ -373,6 +376,54 @@ public final class EditorView {
     /// @return the columns
     public int tabSize() {
         return this.area.getTabSize();
+    }
+
+    /// Changes the font of the text. It is set as the style of the editor too, so no style sheet takes its place.
+    ///
+    /// @param family the family, or empty for the default of the editor
+    /// @param size the size in points, or empty for the default of the editor
+    public void font(final Optional<String> family, final OptionalDouble size) {
+        final var font = Font.font(family.orElse(Defaults.FONT.getFamily()), size.orElse(Defaults.FONT.getSize()));
+        this.area.setFont(font);
+        this.area.setStyle("-fx-font-family: \"" + font.getFamily().replace("\\", "\\\\").replace("\"", "\\\"")
+                + "\"; -fx-font-size: " + font.getSize() + "px;");
+    }
+
+    /// Lets the editor show the text in the font of another one, also when that one changes.
+    ///
+    /// @param other the editor whose font is taken
+    public void fontOf(final EditorView other) {
+        this.area.fontProperty().bind(other.area.fontProperty());
+        this.area.styleProperty().bind(other.area.styleProperty());
+    }
+
+    /// Returns the font an editor has before it is changed: Consolas at 13 points, or the monospaced font of the
+    /// system where Consolas is missing.
+    ///
+    /// @return the default font
+    public static Font defaultFont() {
+        return Defaults.FONT;
+    }
+
+    /// Returns how many columns a tab takes before it is changed.
+    ///
+    /// @return the default columns
+    public static int defaultTabSize() {
+        return Defaults.TAB_SIZE;
+    }
+
+    // the defaults, made when they are first needed
+    private static final class Defaults {
+
+        private static final String FAMILY = "Consolas";
+        private static final double SIZE = 13;
+        private static final Font FONT = font();
+        private static final int TAB_SIZE = new CodeArea().getTabSize();
+
+        private static Font font() {
+            final var font = Font.font(FAMILY, SIZE);
+            return font.getFamily().equals(FAMILY) ? font : Font.font("Monospaced", SIZE);
+        }
     }
 
     /// Gives the matches of a search a background. They are found in the background, so a slow pattern does not
