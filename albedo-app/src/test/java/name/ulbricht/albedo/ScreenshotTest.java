@@ -13,9 +13,11 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 import javax.imageio.ImageIO;
 
+import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
 
 import name.ulbricht.albedo.core.task.Blocking;
@@ -36,11 +38,14 @@ import name.ulbricht.albedo.ui.UiTesting;
 
 import org.junit.jupiter.api.Test;
 
+import jfx.incubator.scene.control.richtext.TextPos;
+
 /// Writes PNGs of the user interface without opening a window, in English:
 /// `mvnw test -pl albedo-app -am -Dtest=ScreenshotTest -Dsurefire.failIfNoSpecifiedTests=false
 /// -Dscreenshot=<file>` writes the main window in the light theme;
 /// `-Dshots=<directory>` writes the main window, the main window with two documents, the main window with an
-/// opened folder and the about dialog in the light and the dark theme.
+/// opened folder, the main window with a document compared with its file and the about dialog in the light and the
+/// dark theme.
 /// Without the properties the tests are skipped.
 final class ScreenshotTest {
 
@@ -67,6 +72,7 @@ final class ScreenshotTest {
             render(() -> window(theme), WIDTH, HEIGHT, directory.resolve("window-" + suffix + ".png"));
             render(() -> editor(theme), WIDTH, HEIGHT, directory.resolve("editor-" + suffix + ".png"));
             render(() -> folder(theme), WIDTH, HEIGHT, directory.resolve("folder-" + suffix + ".png"));
+            render(() -> compare(theme), WIDTH, HEIGHT, directory.resolve("compare-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
                     directory.resolve("about-" + suffix + ".png"));
         }
@@ -122,6 +128,49 @@ final class ScreenshotTest {
                 .thenCompose(_ -> window.tabs().open(List.of(file, highlighted)))
                 .thenCompose(_ -> window.tree().reveal(highlighted));
         return new Shot(window.root(), window.themes(), ready);
+    }
+
+    /// The main window with a document next to its file on the disk, which lies below `target` like the folder of
+    /// [#folder(Theme)].
+    private static Shot compare(final Theme theme) {
+        final Path file;
+        try {
+            final var folder = Path.of("target", "compare-" + theme.name().toLowerCase(Locale.ROOT)).toAbsolutePath();
+            delete(folder);
+            Files.createDirectories(folder);
+            file = Files.writeString(folder.resolve("plan.one"), "/* Milestone 14 */\nLANGUAGE first\nTOKENS 11 types\n"
+                    + "STATE carried over\nMARKS a bad word\nDONE\n");
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        final var window = mainWindow(theme);
+        final var tabs = window.tabs();
+        final var ready = tabs.open(List.of(file)).thenCompose(_ -> {
+            final var tab = tabs.selectedProperty().get();
+            final var area = tab.editor().area();
+            area.replaceText(TextPos.ofLeading(2, 0), TextPos.ofLeading(2, 15), "TOKENS 12 types");
+            area.replaceText(TextPos.ofLeading(4, 0), TextPos.ofLeading(5, 0), "");
+            area.appendText("NEXT a comparison\n");
+            return tabs.compareWithFile(tab)
+                    .thenCompose(_ -> until(() -> tab.comparison().map(view -> view.count() > 0).orElse(false)));
+        });
+        return new Shot(window.root(), window.themes(), ready);
+    }
+
+    /// Completes on the JavaFX thread once a condition holds, checked on every pulse.
+    private static CompletableFuture<Void> until(final BooleanSupplier condition) {
+        final var done = new CompletableFuture<Void>();
+        final var timer = new AnimationTimer() {
+            @Override
+            public void handle(final long now) {
+                if (condition.getAsBoolean()) {
+                    stop();
+                    done.complete(null);
+                }
+            }
+        };
+        timer.start();
+        return done;
     }
 
     private static Shot about(final Theme theme) {

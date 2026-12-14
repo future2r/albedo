@@ -7,6 +7,7 @@ module name.ulbricht.albedo.core {
     requires transitive name.ulbricht.albedo.spi;
     requires transitive java.prefs;
 
+    exports name.ulbricht.albedo.core.diff;
     exports name.ulbricht.albedo.core.document;
     exports name.ulbricht.albedo.core.edit;
     exports name.ulbricht.albedo.core.editorconfig;

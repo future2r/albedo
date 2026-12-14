@@ -1,5 +1,6 @@
 package name.ulbricht.albedo.editor;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -49,5 +50,51 @@ public record TextEdit(int first, int last, String replacement, Optional<CodeTex
                     Optional.of(EditorView.model(text))));
         }
         return Optional.of(new TextEdit(first, lines.size() - 1 - same, replacement, Optional.empty()));
+    }
+
+    /// Replaces some lines of a text by other lines; the range may be empty to insert lines, and so may the new
+    /// lines to delete some. It may be called on any thread and should be called in the background for a large
+    /// text.
+    ///
+    /// @param lines the lines of the text, at least one
+    /// @param from the index of the first line to replace
+    /// @param to the index after the last line to replace; equal to `from` to insert before that line
+    /// @param newLines the lines to put in their place
+    /// @return the edit, empty if nothing changes
+    public static Optional<TextEdit> replace(final List<String> lines, final int from, final int to,
+            final List<String> newLines) {
+        if (from < 0 || to < from || to > lines.size() || lines.isEmpty()) {
+            throw new IndexOutOfBoundsException("lines " + from + ".." + to + " of " + lines.size());
+        }
+        if (lines.subList(from, to).equals(newLines)) {
+            return Optional.empty();
+        }
+        final var size = lines.size();
+        final var inserted = String.join("\n", newLines);
+        // a range of whole lines needs a line on one side of it, so its line separator goes with it
+        final TextEdit edit;
+        if (newLines.isEmpty()) {
+            if (to < size) {
+                edit = new TextEdit(from, to, lines.get(to), Optional.empty());
+            } else if (from > 0) {
+                edit = new TextEdit(from - 1, to - 1, lines.get(from - 1), Optional.empty());
+            } else {
+                edit = new TextEdit(0, size - 1, "", Optional.empty());
+            }
+        } else if (from == to) {
+            edit = from < size ? new TextEdit(from, from, inserted + "\n" + lines.get(from), Optional.empty())
+                    : new TextEdit(size - 1, size - 1, lines.get(size - 1) + "\n" + inserted, Optional.empty());
+        } else {
+            edit = new TextEdit(from, to - 1, inserted, Optional.empty());
+        }
+        if (edit.replacement().length() <= LARGE) {
+            return Optional.of(edit);
+        }
+        final var updated = new ArrayList<String>(size - (to - from) + newLines.size());
+        updated.addAll(lines.subList(0, from));
+        updated.addAll(newLines);
+        updated.addAll(lines.subList(to, size));
+        return Optional.of(new TextEdit(edit.first(), edit.last(), edit.replacement(),
+                Optional.of(EditorView.model(String.join("\n", updated)))));
     }
 }

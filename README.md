@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-All 13 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
+All 14 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
 Ctrl+Shift+S, Ctrl+W); a window without documents shows the first shortcuts. Each open file is a tab that marks
 unsaved changes and asks before they are lost; undoing back to the saved text removes the mark. Save As onto a file
 that is open in another tab closes that tab, after asking if it has unsaved changes. The charset of a file comes from its byte
@@ -22,6 +22,18 @@ A folder opened with Ctrl+Shift+O is shown as a tree on the left until File > Cl
 opens a file. The tree selects the file of the current tab and follows changes on the disk. A file that someone else
 changed is read again; if it has unsaved changes, a bar above the editor asks first. The folder, the open files and
 the window are restored on the next start.
+
+The bar offers to compare the document with the file (Compare), and File > Compare with File on Disk does the same for
+any document with a file and unsaved changes. The file then stands on the left, where it cannot be edited, the document
+on the right, where editing goes on, and between them an overview shows each block in which they differ, joined across
+both sides. Changed, added and removed lines get a colour, and within a changed line the characters that differ get a
+background of their own. The bar counts the blocks and moves between them (Previous and Next, F7 and Shift+F7; a click
+on a block in the overview selects it too); Take Over puts the lines of the file in place of the selected block, as
+one edit that can be undone. Typing compares again when it pauses, a new change on the disk refreshes the left side,
+and scrolling one side scrolls the other to the corresponding line. Reloading, keeping the changes or saving ends the
+comparison. The texts are compared in the background with an own implementation of the algorithm of Eugene W. Myers
+(line by line, then character by character within the lines of a changed block); a part so different that it would
+take too long becomes one block.
 
 The context menu of the tree creates files and folders, renames (F2) and deletes (Delete) them and shows them in the
 file manager of the system. A deleted file goes to the trash; without a trash Albedo says that it deletes for good.

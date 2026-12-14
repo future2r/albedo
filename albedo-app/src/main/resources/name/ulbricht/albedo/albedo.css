@@ -26,6 +26,10 @@
     -a-mark-warning: #c79100;
     -a-search-match: #f5d76e88;
     -a-bracket-match: #9fc3ea;
+    -a-diff-changed: #dde9fb;
+    -a-diff-added: #dcf3dd;
+    -a-diff-removed: #f9dddd;
+    -a-diff-char: #a8c7f0;
     -fx-accent: #2b6cb0;
     -fx-focus-color: #2b6cb0;
 }
@@ -56,6 +60,10 @@
     -a-mark-warning: #e0b341;
     -a-search-match: #8a6d1a99;
     -a-bracket-match: #3a5a80;
+    -a-diff-changed: #22344d;
+    -a-diff-added: #213d27;
+    -a-diff-removed: #472424;
+    -a-diff-char: #2e5a8c;
     -fx-base: #2b2b2b;
     -fx-background: #2b2b2b;
     -fx-control-inner-background: #1e1e1e;
@@ -373,6 +381,62 @@
 
 .editor .bracket-match {
     -fx-fill: -a-bracket-match;
+}
+
+/* a document next to its file on the disk: the colours of the lines that differ come from the swatches */
+.compare-header {
+    -fx-alignment: center-left;
+    -fx-spacing: 6;
+    -fx-padding: 3 8;
+    -fx-background-color: -a-line, -a-status;
+    -fx-background-insets: 0, 0 0 1 0;
+}
+
+.compare-title {
+    -fx-text-fill: -a-text;
+    -fx-font-weight: bold;
+}
+
+.compare-legend,
+.compare-status {
+    -fx-text-fill: -a-muted;
+}
+
+.compare-buttons {
+    -fx-alignment: center-left;
+    -fx-spacing: 4;
+    -fx-padding: 0 8 0 0;
+}
+
+.compare-strip {
+    -fx-background-color: -a-line, -a-panel;
+    -fx-background-insets: 0, 0 1 0 1;
+    -fx-cursor: hand;
+}
+
+.diff-swatch {
+    -fx-min-width: 10;
+    -fx-min-height: 10;
+    -fx-max-width: 10;
+    -fx-max-height: 10;
+    -fx-border-color: -a-muted;
+    -fx-border-width: 0.5;
+}
+
+.diff-swatch.diff-changed {
+    -fx-background-color: -a-diff-changed;
+}
+
+.diff-swatch.diff-added {
+    -fx-background-color: -a-diff-added;
+}
+
+.diff-swatch.diff-removed {
+    -fx-background-color: -a-diff-removed;
+}
+
+.editor .diff-char {
+    -fx-fill: -a-diff-char;
 }
 
 .find-bar {

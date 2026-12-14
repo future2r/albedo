@@ -70,6 +70,18 @@ final class EditorConfigLookupTest {
     }
 
     @Test
+    void aFileThatIsNotUtf8StillCounts() throws IOException {
+        write(this.directory.resolve(".editorconfig"), "[*]\ncharset = latin1\n");
+        final var middle = this.directory.resolve("a/.editorconfig");
+        Files.createDirectories(middle.getParent());
+        // a comment in ISO 8859-1, not valid UTF-8
+        Files.write(middle,
+                "# Gr\u00FC\u00DFe\nroot = true\n[*]\ntab_width = 8\n".getBytes(StandardCharsets.ISO_8859_1));
+        final var config = this.lookup.lookup(this.directory.resolve("a/c.txt"));
+        assertEquals(Map.of("tab_width", "8"), config.values());
+    }
+
+    @Test
     void unsetRemovesAProperty() {
         write(this.directory.resolve(".editorconfig"), """
                 root = true

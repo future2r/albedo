@@ -26,6 +26,9 @@ final class GlobTest {
             [!abc].txt   | d.txt          | true
             [!abc].txt   | a.txt          | false
             [a-c].txt    | b.txt          | true
+            [z-a].txt    | a.txt          | false
+            [\\d].txt    | d.txt          | true
+            [\\d].txt    | 1.txt          | false
             *.{cmd,bat}  | run.bat        | true
             *.{cmd,bat}  | run.sh         | false
             {mvnw,mvnw.cmd} | mvnw        | true

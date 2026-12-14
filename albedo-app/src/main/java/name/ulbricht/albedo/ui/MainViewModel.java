@@ -168,6 +168,14 @@ final class MainViewModel {
                 .map(choice -> choice.language().flatMap(Language::formatter).isEmpty()).orElse(true);
     }
 
+    /// Whether the selected document cannot be compared with its file: it has none, or no unsaved changes.
+    ///
+    /// @return `true` while there is nothing to compare
+    ObservableValue<Boolean> compareDisabledProperty() {
+        return this.tabs.selectedProperty().flatMap(EditorTab::comparableProperty).map(comparable -> !comparable)
+                .orElse(true);
+    }
+
     /// Whether the formatter of the selected document has no options.
     ///
     /// @return `true` while there are none to choose

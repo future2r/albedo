@@ -4,6 +4,7 @@ import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 
 /// The glob of a section of an EditorConfig file, matched against the path of a file relative to the folder of
 /// that EditorConfig file, with `/` as separator.
@@ -28,7 +29,7 @@ final class Glob {
     /// Compiles a glob.
     ///
     /// @param glob the glob as written between the brackets of a section
-    /// @return the glob
+    /// @return the glob; one that matches no path if the glob is not valid, such as `[z-a]`
     static Glob of(final String glob) {
         final var regex = new StringBuilder();
         final var ranges = new ArrayList<BigInteger[]>();
@@ -38,7 +39,11 @@ final class Glob {
             regex.append("(?:.*/)?");
             translate(glob, regex, ranges);
         }
-        return new Glob(Pattern.compile(regex.toString(), Pattern.DOTALL), ranges);
+        try {
+            return new Glob(Pattern.compile(regex.toString(), Pattern.DOTALL), ranges);
+        } catch (PatternSyntaxException _) {
+            return new Glob(Pattern.compile("(?!)"), List.of());
+        }
     }
 
     /// Tells whether a path matches the glob.
@@ -137,8 +142,14 @@ final class Glob {
         for (var i = start; i < close; i++) {
             final var c = glob.charAt(i);
             if (c == '\\' && i + 1 < close) {
+                // an escaped character stands for itself; a regular expression would read a letter as a class
                 i++;
-                regex.append('\\').append(glob.charAt(i));
+                final var escaped = glob.charAt(i);
+                if (Character.isLetterOrDigit(escaped)) {
+                    regex.append(escaped);
+                } else {
+                    regex.append('\\').append(escaped);
+                }
             } else if (c == '-' || Character.isLetterOrDigit(c)) {
                 regex.append(c);
             } else {

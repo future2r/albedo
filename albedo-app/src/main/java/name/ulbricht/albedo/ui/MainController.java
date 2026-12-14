@@ -48,6 +48,8 @@ final class MainController {
     @FXML
     private MenuItem saveAs;
     @FXML
+    private MenuItem compare;
+    @FXML
     private MenuItem close;
     @FXML
     private Menu edit;
@@ -95,6 +97,7 @@ final class MainController {
         this.closeFolder.disableProperty().bind(this.model.noFolderProperty());
         this.save.disableProperty().bind(noDocument);
         this.saveAs.disableProperty().bind(noDocument);
+        this.compare.disableProperty().bind(this.model.compareDisabledProperty());
         this.close.disableProperty().bind(noDocument);
         // every item of the Edit menu acts on the selected document
         this.edit.getItems().forEach(item -> item.disableProperty().bind(noDocument));
@@ -210,6 +213,11 @@ final class MainController {
     @FXML
     private void saveAs() {
         this.model.tabs().saveSelectedAs();
+    }
+
+    @FXML
+    private void compareWithFile() {
+        this.model.withSelected(tab -> this.model.tabs().compareWithFile(tab));
     }
 
     @FXML

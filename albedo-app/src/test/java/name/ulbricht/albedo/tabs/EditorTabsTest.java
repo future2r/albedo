@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javafx.application.Platform;
+import javafx.scene.Node;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.edit.Search;
@@ -203,6 +204,74 @@ final class EditorTabsTest {
         changeOnDisk(file, "theirs\n");
         assertTrue(onFx(tab::isChangedShown), "asked");
         assertEquals("one\nmine", onFx(() -> tab.editor().text()));
+    }
+
+    @Test
+    void aDocumentIsComparedWithItsFileInThePlaceOfItsEditor() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\ntwo\n");
+        final var tab = open(file);
+        onFx(() -> {
+            tab.editor().area().appendText("mine");
+            return null;
+        });
+        assertTrue(onFx(() -> tab.comparableProperty().getValue()));
+        await(onFx(() -> this.tabs.compareWithFile(tab)));
+        final var view = onFx(() -> tab.comparison().orElseThrow());
+        eventually("compared", () -> view.count() == 1);
+        assertTrue(onFx(tab::isChangedShown), "the bar of the comparison");
+        assertTrue(onFx(() -> isInside(tab.editor().area(), view.node())), "the editor is part of the comparison");
+
+        changeOnDisk(file, "zero\none\ntwo\n");
+        eventually("the comparison follows the file", () -> view.count() == 2);
+        assertEquals(Optional.of(view), onFx(tab::comparison), "still compared");
+
+        assertTrue(save(tab));
+        assertFalse(onFx(tab::isChangedShown), "the file holds the document now");
+        assertEquals(Optional.empty(), onFx(tab::comparison));
+        assertFalse(onFx(() -> isInside(tab.editor().area(), view.node())), "the editor got its place back");
+        assertEquals("one\ntwo\nmine", Files.readString(file));
+    }
+
+    @Test
+    void aSecondComparisonTakesTheEditorFromTheFirst() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
+        final var tab = open(file);
+        onFx(() -> {
+            tab.editor().area().appendText("mine");
+            return null;
+        });
+        await(onFx(() -> this.tabs.compareWithFile(tab)));
+        final var first = onFx(() -> tab.comparison().orElseThrow());
+        await(onFx(() -> this.tabs.compareWithFile(tab)));
+        final var second = onFx(() -> tab.comparison().orElseThrow());
+        assertFalse(first == second, "a new comparison");
+        assertTrue(onFx(() -> isInside(tab.editor().area(), second.node())), "the editor is part of the new one");
+        assertTrue(onFx(() -> isInside(second.node(), tab.tab().getContent())), "the new one is shown");
+        eventually("compared", () -> second.count() == 1);
+    }
+
+    @Test
+    void aDocumentWithoutUnsavedChangesOrFileIsNotCompared() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
+        final var tab = open(file);
+        assertFalse(onFx(() -> tab.comparableProperty().getValue()), "no unsaved changes");
+        final var untitled = onFx(() -> {
+            final var created = this.tabs.newFile();
+            created.editor().area().appendText("text");
+            return created;
+        });
+        assertFalse(onFx(() -> untitled.comparableProperty().getValue()), "no file");
+        await(onFx(() -> this.tabs.compareWithFile(untitled)));
+        assertEquals(Optional.empty(), onFx(untitled::comparison));
+    }
+
+    private static boolean isInside(final Node node, final Node ancestor) {
+        for (var parent = node.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent == ancestor) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test

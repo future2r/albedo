@@ -130,9 +130,30 @@ final class MainViewTest {
         assertTrue(onFx(format::isDisable), "plain text has none");
     }
 
+    @Test
+    void onlyADocumentWithAFileAndUnsavedChangesCanBeCompared() throws Exception {
+        final var compare = onFx(() -> menu("menu.file").getItems().stream()
+                .filter(item -> Messages.get("menu.file.compare").equals(item.getText())).findFirst().orElseThrow());
+        assertTrue(onFx(compare::isDisable), "no document");
+        final var file = Files.writeString(this.directory.resolve("text.alpha"), "text");
+        await(onFx(() -> this.window.tabs().open(List.of(file))));
+        assertTrue(onFx(compare::isDisable), "no unsaved changes");
+        onFx(() -> {
+            this.window.tabs().selectedProperty().get().editor().area().appendText(" more");
+            return null;
+        });
+        assertFalse(onFx(compare::isDisable), "unsaved changes");
+        onFx(() -> this.window.tabs().newFile().editor().area().appendText("new"));
+        assertTrue(onFx(compare::isDisable), "no file");
+    }
+
     private Menu codeMenu() {
+        return menu("menu.code");
+    }
+
+    private Menu menu(final String key) {
         final var bar = (MenuBar) ((BorderPane) this.window.root()).getTop();
-        return bar.getMenus().stream().filter(menu -> menu.getText().equals(Messages.get("menu.code")))
+        return bar.getMenus().stream().filter(menu -> menu.getText().equals(Messages.get(key)))
                 .findFirst().orElseThrow();
     }
 

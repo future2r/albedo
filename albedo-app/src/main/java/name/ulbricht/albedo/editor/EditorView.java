@@ -2,6 +2,7 @@ package name.ulbricht.albedo.editor;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -13,6 +14,8 @@ import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.paint.Color;
+import javafx.util.Subscription;
 
 import name.ulbricht.albedo.core.edit.Brackets;
 import name.ulbricht.albedo.core.edit.Comments;
@@ -78,6 +81,9 @@ public final class EditorView {
     private List<Match> matches = List.of();
     // the bracket at the caret and its partner
     private Optional<Brackets.Pair> brackets = Optional.empty();
+    // the backgrounds of the lines that differ from a compared text, and the characters that differ, by line
+    private Map<Integer, Color> differentLines = Map.of();
+    private List<Difference> differences = List.of();
 
     /// Creates an empty editor.
     public EditorView() {
@@ -240,8 +246,10 @@ public final class EditorView {
     /// Adds a listener that is called after every edit of the text, on the thread of the user interface.
     ///
     /// @param listener the listener
-    public void addEditListener(final Runnable listener) {
+    /// @return removes the listener again
+    public Subscription addEditListener(final Runnable listener) {
         this.editListeners.add(listener);
+        return () -> this.editListeners.remove(listener);
     }
 
     /// Marks the text as modified although the text itself did not change, for example after a new line
@@ -373,6 +381,18 @@ public final class EditorView {
     /// @param matches the matches in the order of the text, or none to show no matches
     public void showMatches(final List<Match> matches) {
         this.matches = List.copyOf(matches);
+        final var model = this.area.getModel();
+        model.fireStyleChangeEvent(TextPos.ZERO, model.getDocumentEnd());
+    }
+
+    /// Shows how the text differs from a text it is compared with: whole lines get a background colour, and the
+    /// characters that differ within them a background of their own.
+    ///
+    /// @param lines the background colour of each line that differs, by its index
+    /// @param characters the characters that differ, in the order of the text
+    public void showDifferences(final Map<Integer, Color> lines, final List<Difference> characters) {
+        this.differentLines = Map.copyOf(lines);
+        this.differences = List.copyOf(characters);
         final var model = this.area.getModel();
         model.fireStyleChangeEvent(TextPos.ZERO, model.getDocumentEnd());
     }
@@ -522,7 +542,8 @@ public final class EditorView {
         }
     }
 
-    /// Returns the backgrounds of one line, for the decorator: the matching brackets and the search matches.
+    /// Returns the backgrounds of one line, for the decorator: the matching brackets, the search matches and the
+    /// characters that differ from a compared text.
     List<Span> spansOf(final int line) {
         final var result = new ArrayList<Span>();
         this.brackets.ifPresent(pair -> {
@@ -538,7 +559,27 @@ public final class EditorView {
             final var match = this.matches.get(index);
             result.add(new Span(match.start(), match.end(), "search-match"));
         }
+        for (var index = firstDifference(line); index < this.differences.size()
+                && this.differences.get(index).line() == line && result.size() < MAX_SPANS; index++) {
+            final var difference = this.differences.get(index);
+            result.add(new Span(difference.start(), difference.end(), "diff-char"));
+        }
         return result;
+    }
+
+    /// Returns the index of the first difference in a line or after it.
+    private int firstDifference(final int line) {
+        var low = 0;
+        var high = this.differences.size();
+        while (low < high) {
+            final var middle = (low + high) >>> 1;
+            if (this.differences.get(middle).line() < line) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return low;
     }
 
     /// Returns the index of the first match in a line or after it.
@@ -557,7 +598,8 @@ public final class EditorView {
     }
 
     private void decorate(final CodeTextModel model) {
-        model.setDecorator(new HighlightDecorator(this.highlighter, model, this::marksOf, this::spansOf));
+        model.setDecorator(new HighlightDecorator(this.highlighter, model, this::marksOf, this::spansOf,
+                line -> this.differentLines.get(line)));
     }
 
     /// Returns the marks of one line, for the decorator.

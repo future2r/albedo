@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.function.IntFunction;
 
 import javafx.application.Platform;
+import javafx.scene.paint.Color;
 
 import name.ulbricht.albedo.core.edit.Brackets;
 import name.ulbricht.albedo.core.highlight.IncrementalHighlighter;
@@ -17,9 +18,11 @@ import jfx.incubator.scene.control.richtext.SyntaxDecorator;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 import jfx.incubator.scene.control.richtext.model.RichParagraph;
+import jfx.incubator.scene.control.richtext.model.StyleAttributeMap;
 
 /// Colours the text of one model with the highlighter of its language, if it has one, and draws a wavy line below
-/// the [Mark]s of problems. [Span]s, such as matching brackets and search matches, get a background.
+/// the [Mark]s of problems. [Span]s, such as matching brackets and search matches, get a background, and so do whole
+/// lines that differ from a compared text.
 ///
 /// The [CodeArea][jfx.incubator.scene.control.richtext.CodeArea] asks for a paragraph when it shows it, and tells
 /// about every change; [IncrementalHighlighter] keeps the states of the line starts. Every token gets the style
@@ -37,13 +40,16 @@ final class HighlightDecorator implements SyntaxDecorator {
     private final CodeTextModel model;
     private final IntFunction<List<Mark>> marks;
     private final IntFunction<List<Span>> spans;
+    private final IntFunction<Color> backgrounds;
     // the lines shown plain while the lines above them are highlighted, or -1 if none
     private int plainFrom = -1;
     private int plainTo = -1;
 
     HighlightDecorator(final Optional<Highlighter> highlighter, final CodeTextModel model,
-            final IntFunction<List<Mark>> marks, final IntFunction<List<Span>> spans) {
+            final IntFunction<List<Mark>> marks, final IntFunction<List<Span>> spans,
+            final IntFunction<Color> backgrounds) {
         this.model = model;
+        this.backgrounds = backgrounds;
         this.marks = marks;
         this.spans = spans;
         this.highlighting = highlighter.map(known -> new IncrementalHighlighter(known, lines(model)));
@@ -98,8 +104,13 @@ final class HighlightDecorator implements SyntaxDecorator {
         return mark(paragraph, index, text).build();
     }
 
-    /// Draws the wavy lines of the marks of a line; a mark of no characters marks the one after it, or the end.
+    /// Gives a line its background and draws the wavy lines of its marks; a mark of no characters marks the one after
+    /// it, or the end.
     private RichParagraph.Builder mark(final RichParagraph.Builder paragraph, final int index, final String text) {
+        final var background = this.backgrounds.apply(index);
+        if (background != null) {
+            paragraph.setParagraphAttributes(StyleAttributeMap.builder().setBackground(background).build());
+        }
         if (text.isEmpty()) {
             // an empty line has no character to draw below
             return paragraph;

@@ -1,0 +1,47 @@
+<?import javafx.scene.canvas.Canvas?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Pane?>
+<?import javafx.scene.layout.Region?>
+<?import javafx.scene.layout.RowConstraints?>
+<?import javafx.scene.layout.StackPane?>
+
+<!--
+    A document next to its file on the disk: the file on the left, which cannot be edited, the document on the right,
+    and between them an overview of the blocks in which they differ. The controller puts the two editors into their
+    places and draws the overview; the swatches of the legend give the colours of the lines.
+-->
+<GridPane xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+          fx:controller="name.ulbricht.albedo.compare.CompareController"
+          fx:id="root" styleClass="compare-view">
+    <columnConstraints>
+        <ColumnConstraints hgrow="ALWAYS" prefWidth="100"/>
+        <ColumnConstraints minWidth="40" prefWidth="40" maxWidth="40"/>
+        <ColumnConstraints hgrow="ALWAYS" prefWidth="100"/>
+    </columnConstraints>
+    <rowConstraints>
+        <RowConstraints/>
+        <RowConstraints vgrow="ALWAYS"/>
+    </rowConstraints>
+    <HBox styleClass="compare-header" GridPane.columnIndex="0" GridPane.rowIndex="0">
+        <Label text="%compare.disk" styleClass="compare-title"/>
+    </HBox>
+    <HBox styleClass="compare-header" GridPane.columnIndex="1" GridPane.rowIndex="0"/>
+    <HBox styleClass="compare-header" GridPane.columnIndex="2" GridPane.rowIndex="0">
+        <Label text="%compare.document" styleClass="compare-title"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Region fx:id="changed" styleClass="diff-swatch,diff-changed"/>
+        <Label text="%compare.changed" styleClass="compare-legend"/>
+        <Region fx:id="added" styleClass="diff-swatch,diff-added"/>
+        <Label text="%compare.added" styleClass="compare-legend"/>
+        <Region fx:id="removed" styleClass="diff-swatch,diff-removed"/>
+        <Label text="%compare.removed" styleClass="compare-legend"/>
+    </HBox>
+    <StackPane fx:id="diskSide" GridPane.columnIndex="0" GridPane.rowIndex="1"/>
+    <Pane fx:id="strip" styleClass="compare-strip" GridPane.columnIndex="1" GridPane.rowIndex="1">
+        <Canvas fx:id="canvas"/>
+    </Pane>
+    <StackPane fx:id="documentSide" GridPane.columnIndex="2" GridPane.rowIndex="1"/>
+</GridPane>

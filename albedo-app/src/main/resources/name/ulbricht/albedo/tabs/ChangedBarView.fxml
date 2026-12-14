@@ -3,12 +3,23 @@
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.Region?>
 
-<!-- The bar above an editor whose file was changed on the disk while it has unsaved changes -->
+<!--
+    The bar above an editor whose file was changed on the disk while it has unsaved changes, or whose document is
+    compared with its file; the controller shows the buttons that fit
+-->
 <HBox xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
       fx:controller="name.ulbricht.albedo.tabs.ChangedBarController"
       fx:id="root" styleClass="changed-bar">
     <Label fx:id="message"/>
     <Region HBox.hgrow="ALWAYS"/>
+    <HBox fx:id="comparing" styleClass="compare-buttons">
+        <Button text="%compare.previous" onAction="#previous"/>
+        <Label fx:id="status" styleClass="compare-status"/>
+        <Button text="%compare.next" onAction="#next"/>
+        <Button fx:id="adopt" text="%compare.adopt" onAction="#adopt"/>
+    </HBox>
+    <Button fx:id="compare" text="%changed.compare" onAction="#compare"/>
     <Button text="%changed.reload" onAction="#reload"/>
-    <Button text="%changed.keep" onAction="#keep"/>
+    <Button fx:id="keep" text="%changed.keep" onAction="#keep"/>
+    <Button fx:id="close" text="%compare.close" onAction="#close"/>
 </HBox>

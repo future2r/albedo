@@ -34,6 +34,7 @@ import javafx.util.Duration;
 import javafx.util.Subscription;
 
 import name.ulbricht.albedo.Messages;
+import name.ulbricht.albedo.compare.CompareView;
 import name.ulbricht.albedo.core.document.Document;
 import name.ulbricht.albedo.core.edit.Whitespace;
 import name.ulbricht.albedo.core.editorconfig.EditorConfig;
@@ -284,11 +285,49 @@ public final class EditorTabs {
                         return CompletableFuture.<Void>completedFuture(null);
                     }
                     if (tab.editor().isModified()) {
-                        tab.showChanged(() -> reload(tab, file), () -> tab.document().modifiedTime(time.get()));
-                        return CompletableFuture.<Void>completedFuture(null);
+                        tab.showChanged(() -> reload(tab, file), () -> tab.document().modifiedTime(time.get()),
+                                () -> compare(tab, file));
+                        // a comparison that is shown follows the file
+                        return tab.comparison().map(view -> readForComparison(tab, file, view))
+                                .orElseGet(() -> CompletableFuture.completedFuture(null));
                     }
                     return reload(tab, file);
                 }, FX);
+    }
+
+    /// Shows a document next to its file on the disk, in the place of its editor; the document stays editable, and
+    /// blocks of the file can be taken over into it. A document without a file is not compared.
+    ///
+    /// @param tab the document
+    /// @return completes when the file is read and shown; the texts are compared in the background after that
+    public CompletableFuture<Void> compareWithFile(final EditorTab tab) {
+        return tab.document().path().map(file -> compare(tab, file))
+                .orElseGet(() -> CompletableFuture.completedFuture(null));
+    }
+
+    private CompletableFuture<Void> compare(final EditorTab tab, final Path file) {
+        // the text on the disk is coloured like the document
+        final var highlighter = tab.document().language().language().flatMap(language -> PluginCalls.call(language,
+                "highlighter", language::highlighter, Optional.empty()));
+        // a comparison that is shown gives the editor back first, so that the new one can take it
+        tab.hideComparison();
+        final var view = CompareView.load(tab.editor(), highlighter, this.tasks);
+        tab.showComparison(view, () -> reload(tab, file), () -> compare(tab, file));
+        return readForComparison(tab, file, view);
+    }
+
+    /// Reads a file in the charset of its document and shows it in a comparison, as long as that is shown.
+    private CompletableFuture<Void> readForComparison(final EditorTab tab, final Path file, final CompareView view) {
+        final var charset = tab.document().encoding().charset();
+        final var reading = this.tasks.run(Messages.format("task.reload", tab.name()), () -> read(file, charset));
+        return reading.result().handleAsync((loaded, error) -> {
+            if (error != null) {
+                failed(Messages.format("error.open", file), cause(error));
+            } else if (tabs().contains(tab) && tab.comparison().orElse(null) == view) {
+                view.disk(loaded.model());
+            }
+            return null;
+        }, FX);
     }
 
     /// Reads a file again in the charset of its document; the caret stays in its line. Text typed while the file
@@ -301,7 +340,8 @@ public final class EditorTabs {
             if (error != null) {
                 failed(Messages.format("error.open", file), cause(error));
             } else if (tabs().contains(tab) && tab.editor().version() != version) {
-                tab.showChanged(() -> reload(tab, file), () -> tab.document().modifiedTime(loaded.time()));
+                tab.showChanged(() -> reload(tab, file), () -> tab.document().modifiedTime(loaded.time()),
+                        () -> compare(tab, file));
             } else if (tabs().contains(tab)) {
                 tab.document().reloaded(loaded.content());
                 tab.document().modifiedTime(loaded.time());
@@ -665,12 +705,13 @@ public final class EditorTabs {
                 .thenCompose(_ -> write(tab, file, false, false));
     }
 
-    /// Removes white space at the end of lines and ends the text with a line separator, as the EditorConfig files
-    /// say; as one edit in the background that can be undone, and only if the text was not edited meanwhile.
+    /// Removes white space at the end of lines and ends the text with a line separator or without one, as the
+    /// EditorConfig files say; as one edit in the background that can be undone, and only if the text was not edited
+    /// meanwhile.
     private CompletableFuture<Boolean> cleanUp(final EditorTab tab, final EditorConfig config) {
         final var trim = config.trimTrailingWhitespace().orElse(false);
-        final var finalNewline = config.insertFinalNewline().orElse(false);
-        if (!trim && !finalNewline) {
+        final var finalNewline = config.insertFinalNewline();
+        if (!trim && finalNewline.isEmpty()) {
             return CompletableFuture.completedFuture(true);
         }
         return transform(tab, Messages.format("task.cleanUp", tab.name()), text -> String.join("\n",
@@ -1048,6 +1089,8 @@ public final class EditorTabs {
     }
 
     private void remove(final EditorTab tab) {
+        // a comparison stops following the document
+        tab.hideChanged();
         this.pane.getTabs().remove(tab.tab());
         watch(tab.document().path(), false);
     }

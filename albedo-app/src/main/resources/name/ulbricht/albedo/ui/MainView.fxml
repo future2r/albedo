@@ -29,6 +29,7 @@
                 <SeparatorMenuItem/>
                 <MenuItem fx:id="save" text="%menu.file.save" accelerator="Shortcut+S" onAction="#save"/>
                 <MenuItem fx:id="saveAs" text="%menu.file.saveAs" accelerator="Shortcut+Shift+S" onAction="#saveAs"/>
+                <MenuItem fx:id="compare" text="%menu.file.compare" onAction="#compareWithFile"/>
                 <SeparatorMenuItem/>
                 <MenuItem fx:id="close" text="%menu.file.close" accelerator="Shortcut+W" onAction="#close"/>
                 <SeparatorMenuItem/>

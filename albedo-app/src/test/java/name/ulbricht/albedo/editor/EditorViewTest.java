@@ -7,11 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.IntStream;
 
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
+import javafx.scene.paint.Color;
 
 import name.ulbricht.albedo.core.testing.TestHighlighter;
 import name.ulbricht.albedo.spi.Severity;
@@ -189,6 +191,26 @@ final class EditorViewTest {
             return List.of(editor.head(9), editor.head(100));
         });
         assertEquals(List.of("first\nsec", "first\nsecond\nthird"), heads);
+    }
+
+    @Test
+    void differentLinesGetABackgroundAndDifferentCharactersAHighlight() throws Exception {
+        final var result = onFx(() -> {
+            final var editor = new EditorView();
+            editor.load("same\nchanged line\nsame");
+            editor.showDifferences(Map.of(1, Color.LIGHTBLUE), List.of(new Difference(1, 0, 7)));
+            final var shown = List.of(background(editor, 0), background(editor, 1), editor.spansOf(1));
+            editor.showDifferences(Map.of(), List.of());
+            return List.of(shown, List.of(background(editor, 1), editor.spansOf(1)));
+        });
+        assertEquals(List.of(Optional.empty(), Optional.of(Color.LIGHTBLUE), List.of(new Span(0, 7, "diff-char"))),
+                result.get(0));
+        assertEquals(List.of(Optional.empty(), List.of()), result.get(1), "no longer compared");
+    }
+
+    private static Optional<Color> background(final EditorView editor, final int index) {
+        return Optional.ofNullable(editor.area().getModel().getParagraph(index).getParagraphAttributes())
+                .map(attributes -> attributes.get(StyleAttributeMap.BACKGROUND));
     }
 
     private static List<String> segments(final EditorView editor, final int index) {

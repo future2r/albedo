@@ -22,6 +22,27 @@ final class TextEditTest {
     }
 
     @Test
+    void linesAreReplacedInsertedAndDeleted() {
+        final var lines = List.of("a", "b", "c");
+        assertEquals(Optional.of(new TextEdit(1, 1, "X\nY", Optional.empty())),
+                TextEdit.replace(lines, 1, 2, List.of("X", "Y")));
+        assertEquals(Optional.of(new TextEdit(0, 0, "X\na", Optional.empty())),
+                TextEdit.replace(lines, 0, 0, List.of("X")), "insert at the start");
+        assertEquals(Optional.of(new TextEdit(2, 2, "c\nX", Optional.empty())),
+                TextEdit.replace(lines, 3, 3, List.of("X")), "insert at the end");
+        assertEquals(Optional.of(new TextEdit(0, 1, "b", Optional.empty())),
+                TextEdit.replace(lines, 0, 1, List.of()), "delete at the start");
+        assertEquals(Optional.of(new TextEdit(1, 2, "b", Optional.empty())),
+                TextEdit.replace(lines, 2, 3, List.of()), "delete at the end");
+        assertEquals(Optional.of(new TextEdit(0, 2, "", Optional.empty())),
+                TextEdit.replace(lines, 0, 3, List.of()), "delete everything");
+        assertEquals(Optional.empty(), TextEdit.replace(lines, 1, 2, List.of("b")));
+        assertEquals(Optional.empty(), TextEdit.replace(lines, 1, 1, List.of()));
+        assertTrue(TextEdit.replace(List.of("a"), 0, 1, List.of("x".repeat(TextEdit.LARGE + 1))).orElseThrow()
+                .model().isPresent());
+    }
+
+    @Test
     void aLargeChangeComesWithANewModel() {
         final var large = "x".repeat(TextEdit.LARGE + 1);
         final var edit = TextEdit.of(List.of("small"), large).orElseThrow();

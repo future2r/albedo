@@ -89,7 +89,9 @@ public final class EditorConfigLookup {
             if (cached != null && cached.time().equals(time)) {
                 return cached.file();
             }
-            final var parsed = EditorConfigFile.parse(Files.readString(config, StandardCharsets.UTF_8));
+            final var parsed = EditorConfigFile.parse(
+                    // bytes that are not UTF-8 become replacement characters: the file and its root flag still count
+                    new String(Files.readAllBytes(config), StandardCharsets.UTF_8));
             this.cache.put(config, new Parsed(time, parsed));
             return parsed;
         } catch (IOException _) {
