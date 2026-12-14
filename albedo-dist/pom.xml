@@ -244,12 +244,19 @@
                                     <goal>run</goal>
                                 </goals>
                                 <configuration>
+                                    <!--
+                                        The zip task does not keep the permissions of the files: the launcher, the
+                                        tools of the runtime and its helper programs get the executable mode
+                                        explicitly, so that they run after unpacking on Linux and macOS.
+                                    -->
                                     <target>
                                         <copy todir="${project.build.directory}/dist/${app.launcher.dir}/plugins">
                                             <fileset dir="${project.build.directory}/plugins"/>
                                         </copy>
-                                        <zip destfile="${project.build.directory}/albedo-${project.version}-${javafx.platform}.zip"
-                                             basedir="${project.build.directory}/dist"/>
+                                        <zip destfile="${project.build.directory}/albedo-${project.version}-${javafx.platform}.zip">
+                                            <zipfileset dir="${project.build.directory}/dist" excludes="${app.executables}"/>
+                                            <zipfileset dir="${project.build.directory}/dist" includes="${app.executables}" filemode="755"/>
+                                        </zip>
                                     </target>
                                 </configuration>
                             </execution>

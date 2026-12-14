@@ -1,0 +1,77 @@
+name: Release
+
+# A tag vX.Y.Z builds the application for each platform and publishes the ZIPs as a GitHub release.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      matrix:
+        # jlink and jpackage build only for the platform they run on: one runner per platform.
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # Installs the JDK and registers it in ~/.m2/toolchains.xml; the last one becomes JAVA_HOME.
+      - name: Set up JDK
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '27'
+          cache: maven
+
+      # jpackage accepts only numeric versions.
+      - name: Version from the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The tag $GITHUB_REF_NAME is not of the form vX.Y.Z."
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Set the version
+        run: ./mvnw --batch-mode versions:set -DnewVersion="$VERSION" -DgenerateBackupPoms=false
+
+      # The runner has no display: the tests use the headless platform of JavaFX.
+      - name: Package with Maven
+        run: ./mvnw --batch-mode -Ppackage package -Dapp.version="$VERSION" -Dtest.jvm.options=-Dglass.platform=Headless
+
+      - name: Upload the ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          name: albedo-${{ matrix.os }}
+          path: albedo-dist/target/albedo-*.zip
+          if-no-files-found: error
+
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download the ZIPs
+        uses: actions/download-artifact@v8
+        with:
+          path: zips
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" zips/*.zip --repo "$GITHUB_REPOSITORY" --title "Albedo ${GITHUB_REF_NAME#v}" --generate-notes

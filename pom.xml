@@ -94,6 +94,8 @@
         <app.content.args/>
         <!-- the folder of the launcher in the application folder, set in the platform profiles; plugins go next to it -->
         <app.launcher.dir>${app.name}</app.launcher.dir>
+        <!-- the files of the application folder that the ZIP marks as executable (Ant patterns, comma-separated) -->
+        <app.executables>*/bin/${app.name},*/lib/runtime/bin/**,*/lib/runtime/lib/jspawnhelper,*/lib/runtime/lib/jexec,*.app/Contents/MacOS/${app.name},*.app/Contents/runtime/Contents/Home/bin/**,*.app/Contents/runtime/Contents/Home/lib/jspawnhelper</app.executables>
         <!-- exec:exec runs only in albedo-dist, which has the application on its module path and the plugins in a folder -->
         <exec.skip>true</exec.skip>
     </properties>
