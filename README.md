@@ -47,7 +47,9 @@ be undone, unless it changes more than a million characters. Ctrl+G or a click o
 in the status bar goes to a line. The rules of the language add more: the bracket at the caret and its partner are
 shown, Ctrl+/ comments the selected lines out and in again, Enter keeps the indentation and goes one level deeper
 after an opening bracket or a start tag, Tab and Shift+Tab move the selected lines, and a closing bracket typed on
-an empty line moves it back.
+an empty line moves it back. The Edit menu works on whole lines too: Ctrl+D duplicates the selected lines below
+them, Alt+Up and Alt+Down move them past the line next to them, and Ctrl+Shift+K deletes them; each is one edit that
+can be undone, and the selection stays on the lines.
 
 Albedo follows the `.editorconfig` files of a file: those in its folder and above, up to one with `root = true`, the
 nearer and the later sections winning. `indent_style` and `indent_size` decide what Tab, Enter and Shift+Tab insert
@@ -88,7 +90,8 @@ or follow the system, also when it changes. The user interface speaks English an
 
 A language may also check a text, lay it out, escape characters and bring commands. Its validator runs in the
 background when typing pauses; problems get a wavy line, red for errors and yellow for warnings, and the status bar
-counts them and lists them in its menu. The Code menu formats the document (Ctrl+Shift+F) with the options the user chose for its
+counts them and lists them in its menu. The mouse resting on a wavy line shows its message, and F8 and Shift+F8 select
+the next and the previous problem, from the last one back to the first. The Code menu formats the document (Ctrl+Shift+F) with the options the user chose for its
 language (Format Options…) and lists the commands of the language; both replace only the lines that change, as one
 edit that can be undone; a change of more than a million characters starts the undo history anew. When a charset
 cannot hold some characters, the language can write them as escapes instead of substitutes.

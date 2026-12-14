@@ -55,6 +55,19 @@
                 <MenuItem text="%menu.edit.goToLine" accelerator="Shortcut+G" onAction="#goToLine"/>
                 <SeparatorMenuItem/>
                 <MenuItem fx:id="toggleComment" text="%menu.edit.toggleComment" onAction="#toggleComment"/>
+                <SeparatorMenuItem/>
+                <!-- their keys work only while the editor has the focus, see MainController -->
+                <MenuItem fx:id="duplicateLines" text="%menu.edit.duplicateLines" accelerator="Shortcut+D"
+                          onAction="#duplicateLines"/>
+                <MenuItem fx:id="moveLinesUp" text="%menu.edit.moveLinesUp" accelerator="Alt+Up"
+                          onAction="#moveLinesUp"/>
+                <MenuItem fx:id="moveLinesDown" text="%menu.edit.moveLinesDown" accelerator="Alt+Down"
+                          onAction="#moveLinesDown"/>
+                <MenuItem fx:id="deleteLines" text="%menu.edit.deleteLines" accelerator="Shortcut+Shift+K"
+                          onAction="#deleteLines"/>
+                <SeparatorMenuItem/>
+                <MenuItem text="%menu.edit.nextProblem" accelerator="F8" onAction="#nextProblem"/>
+                <MenuItem text="%menu.edit.previousProblem" accelerator="Shift+F8" onAction="#previousProblem"/>
             </Menu>
             <Menu fx:id="code" text="%menu.code" onShowing="#codeMenuShowing">
                 <MenuItem fx:id="format" text="%menu.code.format" accelerator="Shortcut+Shift+F" onAction="#format"/>

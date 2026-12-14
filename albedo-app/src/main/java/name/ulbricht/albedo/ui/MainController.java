@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.ui;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 
@@ -18,6 +19,7 @@ import javafx.scene.control.ToggleGroup;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCharacterCombination;
 import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Window;
@@ -57,6 +59,14 @@ final class MainController {
     private Menu edit;
     @FXML
     private MenuItem toggleComment;
+    @FXML
+    private MenuItem duplicateLines;
+    @FXML
+    private MenuItem moveLinesUp;
+    @FXML
+    private MenuItem moveLinesDown;
+    @FXML
+    private MenuItem deleteLines;
     @FXML
     private Menu code;
     @FXML
@@ -106,6 +116,15 @@ final class MainController {
         // the shortcut is the character "/", which needs Shift on many keyboards
         this.toggleComment.setAccelerator(new KeyCharacterCombination("/", KeyCombination.SHORTCUT_DOWN,
                 KeyCombination.SHIFT_ANY));
+        // the keys of the line commands change the document only from its editor, not while the user types in the
+        // find bar or moves in the tree: there they reach the window, which would run the commands of the menu
+        final var lineCommands = List.of(this.duplicateLines, this.moveLinesUp, this.moveLinesDown, this.deleteLines);
+        this.root.addEventHandler(KeyEvent.KEY_PRESSED, event -> {
+            if (lineCommands.stream().anyMatch(item -> item.getAccelerator().match(event))
+                    && !inSelectedEditor(event.getTarget())) {
+                event.consume();
+            }
+        });
         this.format.disableProperty().bind(this.model.formatDisabledProperty());
         this.formatOptions.disableProperty().bind(this.model.formatOptionsDisabledProperty());
         this.plugins.setDisable(this.model.languages().pluginFolder().isEmpty());
@@ -286,6 +305,51 @@ final class MainController {
     @FXML
     private void toggleComment() {
         this.model.withSelected(tab -> tab.editor().toggleComment());
+    }
+
+    /// Tells whether a node is the editor of the selected document or inside it.
+    private boolean inSelectedEditor(final Object target) {
+        final var tab = this.model.tabs().selectedProperty().get();
+        if (tab == null || !(target instanceof final Node node)) {
+            return false;
+        }
+        final var editor = tab.editor().area();
+        for (Node current = node; current != null; current = current.getParent()) {
+            if (current == editor) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @FXML
+    private void duplicateLines() {
+        this.model.withSelected(tab -> tab.editor().duplicateLines());
+    }
+
+    @FXML
+    private void moveLinesUp() {
+        this.model.withSelected(tab -> tab.editor().moveLines(true));
+    }
+
+    @FXML
+    private void moveLinesDown() {
+        this.model.withSelected(tab -> tab.editor().moveLines(false));
+    }
+
+    @FXML
+    private void deleteLines() {
+        this.model.withSelected(tab -> tab.editor().deleteLines());
+    }
+
+    @FXML
+    private void nextProblem() {
+        this.model.withSelected(tab -> tab.editor().nextMark(false));
+    }
+
+    @FXML
+    private void previousProblem() {
+        this.model.withSelected(tab -> tab.editor().nextMark(true));
     }
 
     @FXML

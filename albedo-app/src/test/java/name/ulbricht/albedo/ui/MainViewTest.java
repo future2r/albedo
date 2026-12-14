@@ -15,12 +15,18 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.function.Consumer;
 
+import javafx.event.Event;
+import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.TreeItem;
+import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCombination;
+import javafx.scene.input.KeyEvent;
 import javafx.scene.layout.BorderPane;
 
 import name.ulbricht.albedo.Messages;
@@ -191,6 +197,26 @@ final class MainViewTest {
         assertEquals(Theme.DARK, onFx(() -> model.themes().themeProperty().get()));
         final var kept = store.formatSettings("alpha", List.of(TestLanguage.UPPER, TestLanguage.WIDTH));
         assertEquals(List.of(true, 80), List.of(kept.get(TestLanguage.UPPER), kept.get(TestLanguage.WIDTH)));
+    }
+
+    @Test
+    void theKeysOfTheLineCommandsChangeTheDocumentOnlyFromItsEditor() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("text.alpha"), "a\nb");
+        await(onFx(() -> this.window.tabs().open(List.of(file))));
+        final var texts = onFx(() -> {
+            // the menu bar registers its shortcuts with its scene
+            new Scene(this.window.root());
+            this.window.root().applyCss();
+            final var editor = this.window.tabs().selectedProperty().get().editor();
+            final var mac = System.getProperty("os.name").startsWith("Mac");
+            final Consumer<Node> deleteLine = node -> Event.fireEvent(node,
+                    new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.K, true, !mac, false, mac));
+            deleteLine.accept(this.window.tree().view());
+            final var fromTree = editor.text();
+            deleteLine.accept(editor.area());
+            return List.of(fromTree, editor.text());
+        });
+        assertEquals(List.of("a\nb", "b"), texts);
     }
 
     private Menu codeMenu() {

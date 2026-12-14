@@ -4,10 +4,18 @@ import static name.ulbricht.albedo.FxTesting.onFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
+import java.util.ArrayList;
 import java.util.List;
+
+import javafx.event.Event;
+import javafx.scene.Scene;
+import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyEvent;
+import javafx.scene.layout.StackPane;
 
 import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.testing.TestLanguage;
+import name.ulbricht.albedo.spi.Severity;
 
 import org.junit.jupiter.api.Test;
 
@@ -88,6 +96,153 @@ final class EditingTest {
         });
         assertEquals(List.of(List.of(List.of(new Span(0, 3, "search-match"), new Span(8, 11, "search-match")),
                 List.of(), List.of(new Span(0, 3, "search-match"))), List.of(List.of())), spans);
+    }
+
+    @Test
+    void linesAreDuplicatedMovedAndDeletedWithTheCaret() throws Exception {
+        final var steps = onFx(() -> {
+            final var editor = editor("a\nb\nc");
+            editor.area().select(TextPos.ofLeading(0, 1));
+            final var result = new ArrayList<String>();
+            final Runnable note = () -> result.add(editor.text() + "@" + caret(editor));
+            editor.moveLines(false);
+            note.run();
+            editor.duplicateLines();
+            note.run();
+            editor.deleteLines();
+            note.run();
+            editor.area().select(TextPos.ofLeading(0, 0));
+            editor.moveLines(true);
+            note.run();
+            editor.area().select(TextPos.ofLeading(2, 1));
+            editor.deleteLines();
+            note.run();
+            return result;
+        });
+        assertEquals(List.of("b\na\nc@1:1", "b\na\na\nc@2:1", "b\na\nc@2:1", "b\na\nc@0:0", "b\na@1:1"), steps);
+    }
+
+    @Test
+    void theSelectionMovesWithItsLines() throws Exception {
+        final var result = onFx(() -> {
+            final var editor = editor("a\nb\nc\nd");
+            // the selection ends at the start of a line, which is not moved
+            editor.area().select(TextPos.ofLeading(1, 1), TextPos.ofLeading(3, 0));
+            editor.moveLines(true);
+            final var selection = editor.area().getSelection();
+            return editor.text() + "@" + selection.getAnchor().index() + ":" + selection.getAnchor().offset() + "-"
+                    + selection.getCaret().index() + ":" + selection.getCaret().offset();
+        });
+        assertEquals("b\nc\na\nd@0:1-2:0", result);
+    }
+
+    @Test
+    void movingLinesIsOneEditThatCanBeUndone() throws Exception {
+        final var texts = onFx(() -> {
+            final var editor = new EditorView();
+            // the area undoes through its skin, which it gets with the style sheets of a scene
+            new Scene(new StackPane(editor.area())).getRoot().applyCss();
+            editor.load("a\nb\nc");
+            editor.area().select(TextPos.ofLeading(2, 0));
+            editor.moveLines(true);
+            final var moved = editor.text();
+            editor.area().undo();
+            return List.of(moved, editor.text());
+        });
+        assertEquals(List.of("a\nc\nb", "a\nb\nc"), texts);
+    }
+
+    @Test
+    void theShortcutOfDuplicatingIsLeftToTheMenu() throws Exception {
+        final var text = onFx(() -> {
+            final var editor = new EditorView();
+            new Scene(new StackPane(editor.area())).getRoot().applyCss();
+            editor.load("a\nb");
+            editor.area().select(TextPos.ofLeading(0, 0));
+            // the shortcut key is Command on macOS and Control elsewhere
+            final var mac = System.getProperty("os.name").startsWith("Mac");
+            Event.fireEvent(editor.area(),
+                    new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.D, false, !mac, false, mac));
+            return editor.text();
+        });
+        assertEquals("a\nb", text, "the area deletes a line with it by default");
+    }
+
+    @Test
+    void theProblemsAreVisitedOneAfterTheOther() throws Exception {
+        final var selections = onFx(() -> {
+            final var editor = editor("bad\nfine\nhello world");
+            editor.marks(List.of(new Mark(0, 0, 3, Severity.ERROR, "a"), new Mark(2, 0, 5, Severity.WARNING, "b"),
+                    new Mark(2, 11, 11, Severity.ERROR, "c")));
+            editor.area().select(TextPos.ofLeading(0, 0));
+            final var result = new ArrayList<String>();
+            for (var step = 0; step < 4; step++) {
+                editor.nextMark(false);
+                result.add(selection(editor));
+            }
+            editor.nextMark(true);
+            result.add(selection(editor));
+            return result;
+        });
+        assertEquals(List.of("0:0-0:3", "2:0-2:5", "2:11-2:11", "0:0-0:3", "2:11-2:11"), selections);
+    }
+
+    @Test
+    void theMessagesOfTheProblemsAtACharacterAreJoined() throws Exception {
+        final var messages = onFx(() -> {
+            final var editor = editor("bad\nfine");
+            editor.marks(List.of(new Mark(0, 0, 3, Severity.ERROR, "first"), new Mark(0, 2, 2, Severity.WARNING,
+                    "second")));
+            return List.of(editor.problemsAt(0, 2), editor.problemsAt(0, 0), editor.problemsAt(1, 0),
+                    editor.problemsAt(5, 0));
+        });
+        assertEquals(List.of("first\nsecond", "first", "", ""), messages);
+    }
+
+    @Test
+    void anEditorThatIsNotEditableKeepsItsLines() throws Exception {
+        final var text = onFx(() -> {
+            final var editor = editor("a\nb");
+            editor.area().setEditable(false);
+            editor.area().select(TextPos.ofLeading(0, 0));
+            editor.duplicateLines();
+            editor.moveLines(false);
+            editor.deleteLines();
+            return editor.text();
+        });
+        assertEquals("a\nb", text);
+    }
+
+    @Test
+    void theMessagesFollowTheMarkAndGoWithIt() throws Exception {
+        final var shown = onFx(() -> {
+            final var editor = editor("one\ntwo");
+            final var first = new Mark(0, 0, 3, Severity.WARNING, "same");
+            final var second = new Mark(1, 0, 3, Severity.WARNING, "same");
+            editor.marks(List.of(first, second));
+            final var result = new ArrayList<List<Mark>>();
+            editor.showProblemsAt(0, 1);
+            result.add(editor.problemsShown());
+            editor.showProblemsAt(1, 1);
+            result.add(editor.problemsShown());
+            editor.marks(List.of(first));
+            result.add(editor.problemsShown());
+            return result;
+        });
+        assertEquals(List.of(List.of(new Mark(0, 0, 3, Severity.WARNING, "same")),
+                List.of(new Mark(1, 0, 3, Severity.WARNING, "same")), List.of()), shown,
+                "the same message at another mark is shown there, and new marks hide it");
+    }
+
+    private static String caret(final EditorView editor) {
+        final var caret = editor.area().getCaretPosition();
+        return caret.index() + ":" + caret.offset();
+    }
+
+    private static String selection(final EditorView editor) {
+        final var selection = editor.area().getSelection();
+        return selection.getMin().index() + ":" + selection.getMin().offset() + "-" + selection.getMax().index() + ":"
+                + selection.getMax().offset();
     }
 
     private static EditorView editor(final String text) {

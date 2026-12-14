@@ -13,20 +13,26 @@ import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
+import javafx.scene.control.Tooltip;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
+import javafx.scene.text.Text;
+import javafx.util.Duration;
 import javafx.util.Subscription;
 
 import name.ulbricht.albedo.core.edit.Brackets;
 import name.ulbricht.albedo.core.edit.Comments;
 import name.ulbricht.albedo.core.edit.Indentation;
+import name.ulbricht.albedo.core.edit.Lines;
 import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.Highlighter;
 
+import jfx.incubator.scene.control.input.KeyBinding;
 import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.LineEnding;
 import jfx.incubator.scene.control.richtext.RichTextArea;
@@ -49,6 +55,10 @@ public final class EditorView {
     private static final int MAX_SPANS = 1000;
     // no state: versions start at 0
     private static final long NONE = -1;
+    // how long the mouse rests on a mark before its message appears, in milliseconds
+    private static final double PROBLEM_DELAY = 300;
+    // how wide the message of a mark gets before it wraps, in pixels
+    private static final double PROBLEM_WIDTH = 600;
 
     private final CodeArea area = new CodeArea();
     private final int defaultTabSize = this.area.getTabSize();
@@ -86,6 +96,10 @@ public final class EditorView {
     // the backgrounds of the lines that differ from a compared text, and the characters that differ, by line
     private Map<Integer, Color> differentLines = Map.of();
     private List<Difference> differences = List.of();
+    // the messages of the marks under the mouse; installed only while there are any
+    private final Tooltip problemTip = new Tooltip();
+    private boolean problemTipShown;
+    private List<Mark> problemMarks = List.of();
 
     /// Creates an empty editor.
     public EditorView() {
@@ -108,8 +122,22 @@ public final class EditorView {
         // undo and redo from the keyboard, the menu and the API all come here
         this.area.getInputMap().registerFunction(RichTextArea.Tag.UNDO, () -> step(true));
         this.area.getInputMap().registerFunction(RichTextArea.Tag.REDO, () -> step(false));
+        // the area deletes a line with Ctrl+D, and on macOS Option+Up and Option+Down move the caret to the start
+        // and the end of a line; the Edit menu uses these keys to duplicate and move lines, so on macOS the caret
+        // moves of those keys are given up for it
+        final var keys = this.area.getInputMap();
+        keys.disableKeyBinding(KeyBinding.shortcut(KeyCode.D));
+        keys.disableKeyBinding(KeyBinding.alt(KeyCode.UP));
+        keys.disableKeyBinding(KeyBinding.alt(KeyCode.DOWN));
         this.area.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
         this.area.addEventFilter(KeyEvent.KEY_TYPED, this::keyTyped);
+        this.area.addEventHandler(MouseEvent.MOUSE_MOVED, this::hover);
+        this.area.addEventHandler(MouseEvent.MOUSE_EXITED, _ -> showProblems(List.of()));
+        // marks that change or go away take their messages along
+        this.marks.subscribe(_ -> showProblems(List.of()));
+        this.problemTip.setShowDelay(Duration.millis(PROBLEM_DELAY));
+        this.problemTip.setWrapText(true);
+        this.problemTip.setMaxWidth(PROBLEM_WIDTH);
         this.area.caretPositionProperty().subscribe(_ -> matchBrackets());
         // an edit may change the brackets without moving the caret; the caret is placed after the edit
         addEditListener(() -> Platform.runLater(this::matchBrackets));
@@ -477,6 +505,149 @@ public final class EditorView {
             replaceLines(range[0], range[1],
                     Indentation.shift(lines(range[0], range[1]), this.rules.indent().unit(), back));
         }
+    }
+
+    /// Duplicates the selected lines below them; the selection moves to the copy. Like the other line commands it
+    /// does nothing in an editor that is not editable.
+    public void duplicateLines() {
+        final var range = selectedLines();
+        if (range != null && this.area.isEditable()) {
+            changeLines(Lines.duplicate(lines(), range[0], range[1]));
+        }
+    }
+
+    /// Moves the selected lines one line up or down; nothing happens at the start or the end of the text.
+    ///
+    /// @param up `true` to move them up
+    public void moveLines(final boolean up) {
+        final var range = selectedLines();
+        if (range != null && this.area.isEditable()) {
+            Lines.move(lines(), range[0], range[1], up).ifPresent(this::changeLines);
+        }
+    }
+
+    /// Deletes the selected lines with their line separator; the caret keeps its column in the line that takes
+    /// their place.
+    public void deleteLines() {
+        final var range = selectedLines();
+        if (range == null || !this.area.isEditable()) {
+            return;
+        }
+        final var column = this.area.getSelection().getCaret().offset();
+        replace(Lines.delete(lines(), range[0], range[1]));
+        final var line = Math.min(range[0], this.area.getParagraphCount() - 1);
+        this.area.select(TextPos.ofLeading(line, Math.min(column, this.area.getPlainText(line).length())));
+    }
+
+    /// Applies a change of whole lines and moves the selection with the lines.
+    private void changeLines(final Lines.Change change) {
+        final var selection = this.area.getSelection();
+        replace(change);
+        final var shift = change.shift();
+        this.area.select(TextPos.ofLeading(selection.getAnchor().index() + shift, selection.getAnchor().offset()),
+                TextPos.ofLeading(selection.getCaret().index() + shift, selection.getCaret().offset()));
+    }
+
+    /// Replaces whole lines as one edit.
+    private void replace(final Lines.Change change) {
+        final var end = TextPos.ofLeading(change.last(), this.area.getPlainText(change.last()).length());
+        this.area.replaceText(TextPos.ofLeading(change.first(), 0), end, String.join("\n", change.lines()));
+    }
+
+    /// Selects the next marked problem after the selection, or the one before it; after the last one the first
+    /// follows, and before the first one the last.
+    ///
+    /// @param back `true` for the problem before
+    public void nextMark(final boolean back) {
+        final var selection = this.area.getSelection();
+        if (selection == null) {
+            return;
+        }
+        final var start = selection.getMin();
+        Mark.next(this.marks.get(), start.index(), start.offset(), selection.isCollapsed(), back).ifPresent(mark -> {
+            final var length = this.area.getPlainText(mark.line()).length();
+            select(mark.line(), Math.min(mark.start(), length), Math.min(mark.end(), length));
+            this.area.requestFocus();
+        });
+    }
+
+    /// Returns the messages of the problems marked at a character, one per line.
+    ///
+    /// @param line the index of the line
+    /// @param column the index of the character
+    /// @return the messages, empty if no problem is marked there
+    String problemsAt(final int line, final int column) {
+        return String.join("\n", marksAt(line, column).stream().map(Mark::message).toList());
+    }
+
+    /// Returns the marks at a character.
+    private List<Mark> marksAt(final int line, final int column) {
+        if (line < 0 || line >= this.area.getParagraphCount()) {
+            return List.of();
+        }
+        return Mark.at(marksOf(line), column, this.area.getPlainText(line).length());
+    }
+
+    /// Shows the messages of the problems under the mouse.
+    private void hover(final MouseEvent event) {
+        // the area takes the position on the screen
+        final var position = this.area.getTextPosition(event.getScreenX(), event.getScreenY());
+        if (position == null || beyondLine(position, event)) {
+            showProblems(List.of());
+        } else {
+            showProblemsAt(position.index(), position.charIndex());
+        }
+    }
+
+    /// Shows the messages of the problems marked at a character, as when the mouse rests on it.
+    ///
+    /// @param line the index of the line
+    /// @param column the index of the character
+    void showProblemsAt(final int line, final int column) {
+        showProblems(marksAt(line, column));
+    }
+
+    /// Tells whether the mouse is right of the end of its line: the area gives the end of the line there, as on the
+    /// right half of the last character, but as far left as the last character is wide it still gives the end.
+    private boolean beyondLine(final TextPos position, final MouseEvent event) {
+        final var text = this.area.getPlainText(position.index());
+        final var length = text.length();
+        if (length == 0 || position.offset() < length) {
+            return length == 0;
+        }
+        final var last = text.charAt(length - 1);
+        final var character = new Text(last == '\t' ? "0".repeat(this.area.getTabSize()) : String.valueOf(last));
+        character.setFont(this.area.getFont());
+        final var left = this.area.getTextPosition(event.getScreenX() - character.getLayoutBounds().getWidth(),
+                event.getScreenY());
+        return left == null || left.index() != position.index() || left.offset() >= length;
+    }
+
+    /// Shows the messages of the problems under the mouse, or hides them.
+    ///
+    /// @param shown the marks under the mouse, or none to hide the messages
+    private void showProblems(final List<Mark> shown) {
+        if (shown.equals(this.problemMarks)) {
+            return;
+        }
+        this.problemMarks = List.copyOf(shown);
+        if (this.problemTipShown) {
+            // installed anew, the tip appears where the mouse rests now
+            Tooltip.uninstall(this.area, this.problemTip);
+            this.problemTipShown = false;
+        }
+        if (!shown.isEmpty()) {
+            this.problemTip.setText(String.join("\n", shown.stream().map(Mark::message).toList()));
+            Tooltip.install(this.area, this.problemTip);
+            this.problemTipShown = true;
+        }
+    }
+
+    /// Returns the marks whose messages are shown.
+    ///
+    /// @return the marks, none while the messages are hidden
+    List<Mark> problemsShown() {
+        return this.problemMarks;
     }
 
     /// Breaks the line at the caret; the new line gets the indentation the language wants.
