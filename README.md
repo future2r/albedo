@@ -86,7 +86,8 @@ searches again; the switches and globs are kept in the settings.
 
 View > Structure (Ctrl+Shift+L), the third button of the bar on the left, shows the structure of the selected
 document on the side, also without an opened folder: the members and elements of JSON, the elements of XML with
-the value of their attribute `id`, `name` or `key`, the keys of Properties with the start of their values, and the
+the value of their attribute `id`, `name` or `key`, the elements of HTML with their `id` and classes, the keys of
+Properties with the start of their values, and the
 warnings and errors of a log with their time. It
 is found again in the background whenever typing pauses; an error does not empty it, the structure up to the error
 stays and a line below says that parts are missing, as it does when an object or element has more than 1000 parts
@@ -98,7 +99,7 @@ Quick Open finds files, and lists them with their path in the notation of the la
 
 Typing an opening bracket or a quote inserts its partner after the caret, where code goes on: not in a string or a
 comment, and not right before a word. Typing the partner then steps over it, Backspace between it and its opening
-deletes both, and a bracket or quote typed on a selection encloses it. A language can complete more: XML completes
+deletes both, and a bracket or quote typed on a selection encloses it. A language can complete more: XML and HTML complete
 `</` to the end tag of the open element, and an end tag on a line of its own gets the indentation of its start tag.
 Settings > Editor switches all of this off.
 
@@ -256,10 +257,33 @@ errors, each with its stack trace, and copy the entry at the caret, or every ent
 without a known extension whose first line starts an entry with a level is possibly a log, and likely one if
 another entry with a level follows.
 
+HTML files (`.html`, `.htm`) are read as a browser reads them, by an own tokenizer and a lenient tree builder, without
+`java.xml`. Tags, names, attributes, quoted and unquoted values, character references, comments and the document type
+are coloured; the content of a script or a style stays plain up to its end tag, in a title or a text area only
+references are coloured. The tree knows void elements such as `<br>`, elements that may leave out their end tag such
+as `<p>`, `<li>` or `<td>` and what ends them, and SVG and MathML, where `/>` closes an element. Errors are a tag, a
+comment or the document type without its end, an end tag that closes no open element and an end tag of a void
+element; warnings are an element that needs an end tag but has none, `/>` on an HTML element, an attribute that a tag
+has twice, a named reference that HTML does not know (checked against the 2125 names of the standard), an `id` used
+twice, and a document with an `html` element but without `<!DOCTYPE html>`. Quick fixes rename or remove an end tag,
+insert the missing end tags before an end tag or at the end, write `<div/>` as `<div></div>`, remove the second
+attribute, write `&` as `&amp;` and insert the document type. The structure shows the elements as the browser nests
+them, headings with their text and other elements with their `id` and classes, such as `div#main.wide`; Go to Symbol
+writes the path as CSS does, such as `html > body > div#main`. Formatting gives every block, such as a `div`, a list
+or a table, that holds only other blocks lines of its own for its start tag, its content one level deeper and its end
+tag; a paragraph or any element with text or inline elements in it, `pre`, `textarea`, `script`, `style`, SVG and
+MathML stay as written, and a text with a mistake in its structure is not formatted. Characters a charset cannot hold
+become character references such as `&#x20AC;` in text and attribute values, not in scripts and styles. The charset
+comes from `<meta charset>` or `http-equiv="Content-Type"` in the first 1024 bytes; a file that is not valid UTF-8
+and declares none is read as windows-1252, as browsers do. Saving in another charset names it in that `meta`
+element, or adds `<meta charset>` at the start of the head. Typing closes the quotes of attribute values, Enter goes
+one level deeper after a start tag that is not void, and `</` is completed to the end tag of the open element. A file
+that starts with `<!DOCTYPE html>`, also after comments, is HTML; one that starts with `<html>` is likely HTML.
+
 ## Design
 
 Albedo knows only plain text by itself. Every file format is a language module that implements
-`name.ulbricht.albedo.spi.Language`; Properties, JSON, XML, INI and Log are the first ones. Everything that concerns one format
+`name.ulbricht.albedo.spi.Language`; Properties, JSON, XML, INI, Log and HTML are the first ones. Everything that concerns one format
 lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig`, the
 user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own. A validator that
 overrides `Validator.validate(String, ValidationContext)` learns the name of its file and may list and read the other
@@ -277,7 +301,7 @@ and the tree; plain questions and messages are alerts.
 ## Plugins
 
 Albedo loads its languages at start from the folder `plugins` next to its launcher (`Albedo.exe` on Windows), or from
-the folder the system property `albedo.plugins` names; Properties, JSON, XML, INI and Log come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
+the folder the system property `albedo.plugins` names; Properties, JSON, XML, INI, Log and HTML come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
 together, which provides `name.ulbricht.albedo.spi.Language` as a service; it needs no rebuild of Albedo, only a
 restart. Each plugin gets a module layer of its own, so a broken one harms no other. A plugin may use the SPI and
 the modules the application loads itself, among them `java.xml`; it cannot use another plugin or bring a module of

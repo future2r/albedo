@@ -54,6 +54,11 @@
             <artifactId>albedo-lang-log</artifactId>
             <scope>provided</scope>
         </dependency>
+        <dependency>
+            <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-lang-html</artifactId>
+            <scope>provided</scope>
+        </dependency>
     </dependencies>
 
     <build>
