@@ -3,7 +3,9 @@ package name.ulbricht.albedo.editor;
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -31,11 +33,23 @@ import jfx.incubator.scene.control.richtext.model.StyleAttributeMap;
 final class EditorViewTest {
 
     @Test
+    void theStylesheetColoursEveryTypeOfToken() throws Exception {
+        try (var in = EditorView.class.getResourceAsStream("/name/ulbricht/albedo/albedo.css")) {
+            final var css = new String(in.readAllBytes(), StandardCharsets.UTF_8).replace("\r\n", "\n");
+            for (final var type : TokenType.values()) {
+                final var rule = ".editor Text." + HighlightDecorator.styleClass(type);
+                assertTrue(css.contains(rule + " {") || css.contains(rule + ",\n"), rule);
+            }
+        }
+    }
+
+    @Test
     void tokensBecomeSegmentsWithTheStyleClassOfTheirType() throws Exception {
         assertEquals("token-keyword", HighlightDecorator.styleClass(TokenType.KEYWORD));
         assertEquals("token-punctuation", HighlightDecorator.styleClass(TokenType.PUNCTUATION));
         assertEquals("token-warning", HighlightDecorator.styleClass(TokenType.WARNING));
         assertEquals("token-heading", HighlightDecorator.styleClass(TokenType.HEADING));
+        assertEquals("token-header-6", HighlightDecorator.styleClass(TokenType.HEADER_6));
         final var segments = onFx(() -> {
             final var editor = new EditorView();
             editor.load("KEY 12 text\n\nplain");

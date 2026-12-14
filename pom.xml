@@ -39,6 +39,7 @@
         <module>albedo-lang-ini</module>
         <module>albedo-lang-log</module>
         <module>albedo-lang-markdown</module>
+        <module>albedo-lang-csv</module>
         <module>albedo-dist</module>
     </modules>
 
@@ -176,6 +177,11 @@
             <dependency>
                 <groupId>name.ulbricht</groupId>
                 <artifactId>albedo-lang-markdown</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>name.ulbricht</groupId>
+                <artifactId>albedo-lang-csv</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

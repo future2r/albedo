@@ -1104,8 +1104,11 @@ public final class EditorTabs {
 
     /// Returns the indentation the user, the EditorConfig files or the settings prescribe for a document, before the
     /// one of its language. EditorConfig files that name spaces but no number keep the unit of the settings or of
-    /// the language.
+    /// the language. A language whose unit is fixed has none prescribed.
     private Optional<String> prescribedIndent(final EditorTab tab) {
+        if (tab.languageRules().indent().fixed()) {
+            return Optional.empty();
+        }
         final var document = tab.document();
         return document.indentChoice()
                 .or(() -> editorConfigIndent(tab))
@@ -1124,7 +1127,9 @@ public final class EditorTabs {
         final var width = document.editorConfig().tabWidth();
         tab.editor().tabSize(width.isPresent() ? width : this.settings.tabWidth());
         final Indent.Source source;
-        if (document.indentChoice().isPresent()) {
+        if (rules.indent().fixed()) {
+            source = Indent.Source.LANGUAGE;
+        } else if (document.indentChoice().isPresent()) {
             source = Indent.Source.USER;
         } else if (editorConfigIndent(tab).isPresent()) {
             source = Indent.Source.EDITOR_CONFIG;

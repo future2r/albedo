@@ -277,12 +277,40 @@ empty item moves a nested item one level out and ends the list at the top. Typin
 first line is a heading that starts with `#`, or that starts with front matter, could be Markdown; with more
 markup after it, it is likely.
 
+CSV files (`.csv`) and TSV files (`.tsv`, `.tab`) are two languages of one module; the first row is the heading. A
+CSV file separates its fields by a comma, a semicolon or a vertical bar, whichever its first line has most of outside
+of quotes, so the files of spreadsheets that write semicolons work as well; TSV by a tab. In both a field may be in
+double quotes, which hold delimiters, line breaks and doubled quotes, and blanks around a quoted field are padding.
+Every column has a colour of its own, six colours in turn, and the names in the heading are bold; delimiters are
+punctuation, a doubled quote is an escape, and a quote out of place is an error. A quote without its partner, text
+after a closing quote and a quote in a field without quotes are errors; a row with another number of fields than the
+heading, a blank line between the rows of a table with more than one column and a column name that an earlier column
+has are warnings. Quick fixes add the closing quote at the end of its line, move the text into the quotes, quote the
+field, add the missing fields, remove empty fields too many and remove the blank line. Formatting writes every field
+in quotes only if it needs them, or every one if chosen, and can remove the spaces around values; in the heading of a
+CSV file a value with a comma, a semicolon or a vertical bar keeps its quotes, so the first line keeps its delimiter.
+A text with an open quote is not formatted. The structure view lists the columns of the heading, so Go to Symbol finds
+a column by its name. Commands sort the rows by the column of the caret (as numbers if all values are numbers, in a
+table not separated by commas also with a decimal comma such as `1.234,5`, otherwise as texts without regard to case;
+the heading stays on top and rows with the same value keep their order), delete that column, copy its values or the
+whole table as a table of Markdown to the clipboard; for CSV, Align Columns pads the fields with spaces so the
+delimiters of a column stand below each other, counting a tab up to the next multiple of eight and East Asian
+characters and emoji as two columns, and Remove Alignment takes the spaces away again; spaces in a field without
+quotes belong to its value. A file without a known extension whose first lines have the same number of one delimiter
+could be a table, unless they all start with a vertical bar like a table of Markdown. Typing a quote after the
+delimiter, outside of quotes, closes it. In TSV, Tab always inserts a tab, whatever indentation the settings or an
+EditorConfig file prescribe.
+
 ## Design
 
 Albedo knows only plain text by itself. Every file format is a language module that implements
-`name.ulbricht.albedo.spi.Language`; Properties, JSON, XML, INI, Log and Markdown are the first ones. Everything that concerns one format
-lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig`, the
-user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own. A validator that
+`name.ulbricht.albedo.spi.Language`; Properties, JSON, XML, INI, Log, Markdown, CSV and TSV are the first ones.
+Everything that concerns one format lives in its module only, and the build checks that. A highlighter gives every
+token a `TokenType`, which the themes colour the same way in every language; the types `COLUMN_1` to `COLUMN_6` and
+`HEADER_1` to `HEADER_6` colour the columns of a table and the names in its heading. A formatter receives the
+indentation that `.editorconfig`, the user or the settings prescribe in `FormatSettings.indent()` and prefers it to an
+option of its own; a language whose unit is part of the content, such as the tab of TSV, makes it `IndentRule.fixed`,
+and then nothing replaces it. A validator that
 overrides `Validator.validate(String, ValidationContext)` learns the name of its file and may list and read the other
 files in the same folder, but nothing outside it. A `Diagnostic` may carry `Fix`es, each a title and replacements in
 exactly the text that was checked; the application applies one only while the text is unchanged. An outliner finds the symbols of a document as a tree that
@@ -299,7 +327,7 @@ and the tree; plain questions and messages are alerts.
 ## Plugins
 
 Albedo loads its languages at start from the folder `plugins` next to its launcher (`Albedo.exe` on Windows), or from
-the folder the system property `albedo.plugins` names; Properties, JSON, XML, INI, Log and Markdown come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
+the folder the system property `albedo.plugins` names; Properties, JSON, XML, INI, Log, Markdown and CSV come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
 together, which provides `name.ulbricht.albedo.spi.Language` as a service; it needs no rebuild of Albedo, only a
 restart. Each plugin gets a module layer of its own, so a broken one harms no other. A plugin may use the SPI and
 the modules the application loads itself, among them `java.xml`; it cannot use another plugin or bring a module of
