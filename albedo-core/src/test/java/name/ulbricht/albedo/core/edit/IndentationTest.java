@@ -2,6 +2,7 @@ package name.ulbricht.albedo.core.edit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -44,5 +45,26 @@ final class IndentationTest {
     void aRuleThatOpensOnABlankLineIndentsWithoutBrackets() {
         final var always = EditingRules.NONE.withIndent(new IndentRule("  ", _ -> true));
         assertEquals(new Insertion("\n  ", 3), Indentation.newLine("", "}", always));
+    }
+
+    @Test
+    void aLanguageMayFindTheIndentationOfANewLineItself() {
+        final var seen = new ArrayList<String>();
+        final var own = EditingRules.NONE.withBrackets("  ", new BracketPair('{', '}'))
+                .withIndent(new IndentRule("  ", _ -> true).withNext((head, unit) -> {
+                    seen.add(head + "|" + unit);
+                    return head.endsWith("deep") ? "      " : head.endsWith("bad") ? "x" : "";
+                }));
+        assertEquals(new Insertion("\n      ", 7), Indentation.newLine("  deep", "", () -> "a\n  deep", own));
+        assertEquals(List.of("a\n  deep|  "), seen, "the text up to the caret and the unit");
+        assertEquals(new Insertion("\n", 1), Indentation.newLine("  x", "", () -> "  x", own), "also back");
+        assertEquals(new Insertion("\n    ", 5), Indentation.newLine("  bad", "", () -> "bad", own),
+                "not only white space: opens decides");
+        assertEquals(new Insertion("\n      \n  ", 7), Indentation.newLine("  {", "}", () -> "deep", own),
+                "the closing bracket goes below");
+        assertEquals(new Insertion("\n    ", 5), Indentation.newLine("  x", "", RULES.withIndent(
+                new IndentRule("  ", _ -> true).withNext((_, _) -> {
+                    throw new IllegalStateException();
+                }))), "a failing language leaves it to opens");
     }
 }

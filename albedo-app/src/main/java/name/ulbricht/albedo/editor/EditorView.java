@@ -959,12 +959,22 @@ public final class EditorView {
         final var max = selection.getMax();
         final var before = this.area.getPlainText(min.index()).substring(0, min.offset());
         final var after = this.area.getPlainText(max.index()).substring(max.offset());
-        final var insertion = Indentation.newLine(before, after, this.rules);
+        final var line = min.index();
+        final var insertion = Indentation.newLine(before, after, () -> textBefore(line, before), this.rules);
         this.area.replaceText(min, max, insertion.text());
         final var head = insertion.text().substring(0, insertion.caret());
         final var breaks = (int) head.chars().filter(character -> character == '\n').count();
         final var column = breaks == 0 ? min.offset() + head.length() : head.length() - head.lastIndexOf('\n') - 1;
         this.area.select(TextPos.ofLeading(min.index() + breaks, column));
+    }
+
+    // the text from the start to a place in a line, lines separated by \n
+    private String textBefore(final int line, final String before) {
+        final var text = new StringBuilder();
+        for (var index = 0; index < line; index++) {
+            text.append(this.area.getPlainText(index)).append('\n');
+        }
+        return text.append(before).toString();
     }
 
     private void keyPressed(final KeyEvent event) {

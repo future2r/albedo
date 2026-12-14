@@ -86,8 +86,8 @@ searches again; the switches and globs are kept in the settings.
 
 View > Structure (Ctrl+Shift+L), the third button of the bar on the left, shows the structure of the selected
 document on the side, also without an opened folder: the members and elements of JSON, the elements of XML with
-the value of their attribute `id`, `name` or `key`, the keys of Properties with the start of their values, and the
-warnings and errors of a log with their time. It
+the value of their attribute `id`, `name` or `key`, the keys of Properties with the start of their values, the keys
+and items of YAML, and the warnings and errors of a log with their time. It
 is found again in the background whenever typing pauses; an error does not empty it, the structure up to the error
 stays and a line below says that parts are missing, as it does when an object or element has more than 1000 parts
 or the document more than 20 000. The part at the caret is selected as the caret moves, a click or Enter goes to a
@@ -256,12 +256,40 @@ errors, each with its stack trace, and copy the entry at the caret, or every ent
 without a known extension whose first line starts an entry with a level is possibly a log, and likely one if
 another entry with a level follows.
 
+YAML files (`.yaml`, `.yml`) are read by an own lexer and parser that know what such files hold in practice: block
+mappings and sequences by their indentation, flow collections in brackets, scalars without quotes, in single and in
+double quotes and on several lines, block scalars with `|` and `>`, anchors, aliases and tags, explicit keys with `?`,
+directives and several documents in one file. Keys, strings, numbers, `true`, `false` and `null` as YAML 1.2 resolves
+them, escapes, indicators, brackets, anchors and aliases, tags, directives, the markers `---` and `...` and comments
+are coloured; the content of a block scalar and the further lines of a scalar without quotes are strings. Errors are
+tabs in the indentation, a line whose indentation matches no level, a line without `:` in a mapping, a mapping or a
+sequence on the line of a key (`a: b: c`), a key that a mapping has twice (also written otherwise, such as `true` and
+`True` or `0x10` and `16`), a string without its closing quote, an unknown escape, a value that starts with a reserved
+character such as `@`, a bracket that is not closed or closes nothing, an alias of an unknown anchor, text after the
+header of a block scalar and a directive without `---`; an anchor defined twice and an unknown directive are warnings.
+Quick fixes replace the tabs, indent a line like the one above, add the `:` or a space after it, put a value in quotes,
+remove either entry of a duplicate key, add the closing quote or bracket, escape the backslash and insert the `---`.
+Ctrl+/ writes `#`, typing closes brackets and, where a value starts, quotes, and a new line goes one level deeper than
+the key after a key without a value, also after `- name:`, one level deeper after a `-`, a block header or an opening
+bracket, keeps the indentation of the content of a block scalar, and goes below `name` after `- name: x`. The structure
+shows the keys with a preview of their values and the items of sequences by their index, each document on its own if
+there are several. Formatting indents every level by the same number of spaces (two by default, or as `.editorconfig`
+prescribes, in spaces, since YAML forbids tabs), optionally with sequences at the column of their key, puts one space
+after `:` and `-` and lets comments take the indentation of the line after them; quoted scalars, flow collections and
+the content of block scalars keep their layout, and the result is checked to mean the same. Commands sort the keys of
+every block mapping or of the one at the caret, moving each entry with its value and the comments above it and keeping
+an alias below its anchor, and copy the path at the caret, such as `.jobs.build.steps[2].run` or
+`.jobs.build."runs-on"`. A text that starts with `%YAML` is YAML, one that starts with `---` likely; JSON, which is
+YAML too, stays JSON.
+
 ## Design
 
 Albedo knows only plain text by itself. Every file format is a language module that implements
-`name.ulbricht.albedo.spi.Language`; Properties, JSON, XML, INI and Log are the first ones. Everything that concerns one format
+`name.ulbricht.albedo.spi.Language`; Properties, JSON, XML, INI, Log and YAML are the first ones. Everything that concerns one format
 lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig`, the
-user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own. A validator that
+user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own. The editor indents
+a new line by the `IndentRule` of the language, one level deeper after a line that opens a block, unless the language
+finds the indentation itself from the text up to the caret (`IndentRule.withNext`). A validator that
 overrides `Validator.validate(String, ValidationContext)` learns the name of its file and may list and read the other
 files in the same folder, but nothing outside it. A `Diagnostic` may carry `Fix`es, each a title and replacements in
 exactly the text that was checked; the application applies one only while the text is unchanged. An outliner finds the symbols of a document as a tree that
@@ -277,7 +305,7 @@ and the tree; plain questions and messages are alerts.
 ## Plugins
 
 Albedo loads its languages at start from the folder `plugins` next to its launcher (`Albedo.exe` on Windows), or from
-the folder the system property `albedo.plugins` names; Properties, JSON, XML, INI and Log come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
+the folder the system property `albedo.plugins` names; Properties, JSON, XML, INI, Log and YAML come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
 together, which provides `name.ulbricht.albedo.spi.Language` as a service; it needs no rebuild of Albedo, only a
 restart. Each plugin gets a module layer of its own, so a broken one harms no other. A plugin may use the SPI and
 the modules the application loads itself, among them `java.xml`; it cannot use another plugin or bring a module of

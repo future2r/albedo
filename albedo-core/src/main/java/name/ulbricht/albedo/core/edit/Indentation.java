@@ -3,6 +3,7 @@ package name.ulbricht.albedo.core.edit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.spi.EditingRules;
@@ -21,13 +22,36 @@ public final class Indentation {
     /// @param rules the rules of the language
     /// @return the text to insert and where the caret goes in it
     public static Insertion newLine(final String before, final String after, final EditingRules rules) {
+        return newLine(before, after, () -> before, rules);
+    }
+
+    /// Returns what Enter inserts, as [#newLine(String, String, EditingRules)] does, but lets a language that finds
+    /// the indentation of a new line itself see the text up to the caret.
+    ///
+    /// @param before the line up to the caret
+    /// @param after the line after the caret
+    /// @param head the text up to the caret, asked for only if the language finds the indentation itself
+    /// @param rules the rules of the language
+    /// @return the text to insert and where the caret goes in it
+    public static Insertion newLine(final String before, final String after, final Supplier<String> head,
+            final EditingRules rules) {
         final var indent = before.substring(0, indentation(before));
-        final var opens = rules.indent().opens();
-        if (!PluginCalls.call(opens, "opens", () -> opens.test(before), false)) {
-            final var text = "\n" + indent;
+        final var rule = rules.indent();
+        // a language that fails or answers with more than white space leaves it to opens
+        final var found = rule.next().flatMap(next -> PluginCalls.call(next, "next",
+                () -> Optional.ofNullable(next.apply(head.get(), rule.unit())), Optional.<String>empty()))
+                .filter(next -> next.chars().allMatch(character -> character == ' ' || character == '\t'));
+        if (found.isEmpty()) {
+            final var opens = rule.opens();
+            if (!PluginCalls.call(opens, "opens", () -> opens.test(before), false)) {
+                final var text = "\n" + indent;
+                return new Insertion(text, text.length());
+            }
+        } else if (found.get().length() <= indent.length()) {
+            final var text = "\n" + found.get();
             return new Insertion(text, text.length());
         }
-        final var inner = indent + rules.indent().unit();
+        final var inner = found.orElse(indent + rule.unit());
         final var end = before.stripTrailing();
         final var next = after.stripLeading();
         final var closes = !end.isEmpty() && !next.isEmpty() && rules.brackets().stream()
