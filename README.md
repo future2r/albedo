@@ -198,8 +198,18 @@ the JDK. A plugin is not loaded if it is not a module, if a module it needs is m
 a language has an identifier other than lower case letters, digits and hyphens or an extension that is not in lower
 case, or if another plugin has a module of the same name or a language of the same identifier; then both are left
 out. A language that fails while the user works (detecting a language, colouring a line) counts as giving no result
-there, and the error goes to the standard error stream. The status bar says how many plugins were not loaded, and
-Help > About lists them with the reason, next to every language and the plugin it comes from. Help > Open Plugin Folder shows the folder.
+there, and the error goes to the standard error stream.
+
+Help > Plugins… lists every plugin in a table with its version, its languages and its state: loaded, not loaded or
+switched off. A search field finds plugins by file name, module, language or extension, and a filter shows one state
+only. The details of the selected plugin give its path and modules, the reason why it was not loaded, and for each
+language its identifier, extensions, file names and charset with what it brings: highlighting, checks, formatting,
+escapes, commands, comments and brackets; Copy Details puts them into the clipboard, Open Plugin Folder shows the
+folder. The check box of a plugin switches it off without deleting it: from the next start on it is not loaded, none
+of its code runs, and it no longer counts when modules or languages come twice; the dialog says that a restart is
+needed. Albedo remembers the file names of the plugins that are switched off. The status bar says how many plugins
+were not loaded, and a click on it opens the dialog with these plugins. Help > About shows the versions and how many
+languages come from how many plugins.
 
 ## Requirements
 

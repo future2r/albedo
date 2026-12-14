@@ -27,10 +27,13 @@ public final class AlbedoApp extends Application {
     public AlbedoApp() {
     }
 
-    /// Loads the language plugins, on the thread of the launcher, before the window opens.
+    /// Loads the language plugins, on the thread of the launcher, before the window opens; the plugins the user
+    /// switched off are left out.
     @Override
     public void init() {
-        this.languages = pluginFolder().map(LanguageRegistry::load).orElseGet(LanguageRegistry::load);
+        final var disabled = SettingsStore.user().disabledPlugins();
+        this.languages = pluginFolder().map(folder -> LanguageRegistry.load(folder, disabled))
+                .orElseGet(LanguageRegistry::load);
     }
 
     /// Returns the folder Albedo loads its language plugins from: the system property `albedo.plugins` if it is set,

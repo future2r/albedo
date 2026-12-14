@@ -30,6 +30,8 @@ import javafx.scene.Scene;
 import javafx.scene.image.PixelFormat;
 
 import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.language.Plugin;
+import name.ulbricht.albedo.core.language.PluginProblem;
 import name.ulbricht.albedo.core.settings.EditorSettings;
 import name.ulbricht.albedo.core.settings.IndentChoice;
 import name.ulbricht.albedo.core.settings.SettingsStore;
@@ -53,7 +55,8 @@ import jfx.incubator.scene.control.richtext.TextPos;
 /// `mvnw test -pl albedo-app -am -Dtest=ScreenshotTest -Dsurefire.failIfNoSpecifiedTests=false
 /// -Dscreenshot=<file>` writes the main window in the light theme;
 /// `-Dshots=<directory>` writes the main window, the main window with two documents, the main window with an
-/// opened folder, the main window with a document compared with its file and the about dialog in the light and the
+/// opened folder, the main window with a document compared with its file, the plugins and the about dialog in the
+/// light and the
 /// dark theme.
 /// Without the properties the tests are skipped.
 final class ScreenshotTest {
@@ -62,6 +65,8 @@ final class ScreenshotTest {
     private static final double HEIGHT = 640;
     private static final double SETTINGS_WIDTH = 580;
     private static final double SETTINGS_HEIGHT = 385;
+    private static final double PLUGINS_WIDTH = 1050;
+    private static final double PLUGINS_HEIGHT = 540;
     private static final TaskService TASKS = new TaskService();
     private static final DiskWatcher WATCHER = watcher();
 
@@ -87,6 +92,8 @@ final class ScreenshotTest {
             render(() -> search(theme), WIDTH, HEIGHT, directory.resolve("search-" + suffix + ".png"));
             render(() -> compare(theme), WIDTH, HEIGHT, directory.resolve("compare-" + suffix + ".png"));
             render(() -> recent(theme), WIDTH, HEIGHT, directory.resolve("recent-" + suffix + ".png"));
+            render(() -> plugins(theme), PLUGINS_WIDTH, PLUGINS_HEIGHT,
+                    directory.resolve("plugins-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
                     directory.resolve("about-" + suffix + ".png"));
             // the size the dialog takes once styled; a scene without one measures the tabs before they are styled
@@ -266,7 +273,30 @@ final class ScreenshotTest {
     }
 
     private static Shot about(final Theme theme) {
-        return new Shot(UiTesting.about(languages()), new ThemeManager(theme));
+        return new Shot(UiTesting.about(plugins()), new ThemeManager(theme));
+    }
+
+    /// The plugins dialog with a plugin that was not loaded and one that is switched off.
+    private static Shot plugins(final Theme theme) {
+        return new Shot(UiTesting.plugins(plugins(), Set.of("old-plugin.jar")), new ThemeManager(theme));
+    }
+
+    private static LanguageRegistry plugins() {
+        final var folder = Path.of("plugins");
+        final var problem = new PluginProblem(folder.resolve("broken.jar"), PluginProblem.Kind.UNRESOLVED,
+                "module missing.module not found");
+        return new LanguageRegistry(List.of(
+                new Plugin(Optional.of(folder.resolve("albedo-lang-first-1.0.0-SNAPSHOT.jar")),
+                        List.of(new Plugin.ModuleVersion("albedo.lang.first", Optional.of("1.0.0-SNAPSHOT"))),
+                        List.of(languages().languages().getFirst()), new Plugin.Loaded()),
+                new Plugin(Optional.of(folder.resolve("albedo-lang-properties-1.0.0-SNAPSHOT.jar")),
+                        List.of(new Plugin.ModuleVersion("albedo.lang.second", Optional.of("1.0.0-SNAPSHOT"))),
+                        List.of(languages().languages().getLast()), new Plugin.Loaded()),
+                new Plugin(Optional.of(folder.resolve("broken.jar")), List.of(), List.of(),
+                        new Plugin.Failed(problem)),
+                new Plugin(Optional.of(folder.resolve("old-plugin.jar")),
+                        List.of(new Plugin.ModuleVersion("old.plugin", Optional.of("0.9"))), List.of(),
+                        new Plugin.Disabled())), Optional.of(folder));
     }
 
     /// The settings dialog with spaces chosen for the indentation, on the page of the editor or of a language.

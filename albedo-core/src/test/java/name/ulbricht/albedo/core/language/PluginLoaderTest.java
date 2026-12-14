@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.core.language;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,6 +11,8 @@ import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.spi.ToolProvider;
 
 import name.ulbricht.albedo.core.testing.TestLanguage;
@@ -86,6 +89,42 @@ final class PluginLoaderTest {
                 problems.stream().map(problem -> describe(problem) + ":" + problem.detail()).toList());
     }
 
+    @Test
+    void aPluginThatIsSwitchedOffRunsNoCodeAndLeavesItsDuplicatesToTheOthers() throws IOException {
+        plugin("good", "plugin.good", "twice");
+        // its language fails as soon as it is asked for its identifier
+        plugin("off", "plugin.off", "THROW");
+        plugin("same", "plugin.good", "other");
+
+        final var result = PluginLoader.load(this.folder, List.of(), Set.of("off", "same"));
+
+        assertEquals(List.of(), result.problems());
+        assertEquals(List.of("twice"), result.languages().stream().map(Language::id).toList());
+        assertEquals(List.of("good:Loaded", "off:Disabled", "same:Disabled"),
+                result.plugins().stream().map(PluginLoaderTest::describe).toList());
+        final var off = result.plugins().get(1);
+        assertEquals(List.of(new Plugin.ModuleVersion("plugin.off", Optional.empty())), off.modules());
+        assertEquals(List.of(), off.languages());
+        assertTrue(off.switchable());
+        assertEquals(Optional.of("off"), off.fileName());
+    }
+
+    @Test
+    void everyEntryOfTheFolderIsAPluginWithItsState() throws IOException {
+        plugin("one", "plugin.one", "first");
+        Files.writeString(this.folder.resolve("broken.jar"), "not a JAR");
+
+        final var registry = LanguageRegistry.load(this.folder, Set.of());
+
+        assertEquals(List.of("broken.jar:Failed", "one:Loaded"),
+                registry.plugins().stream().map(PluginLoaderTest::describe).toList());
+        final var broken = registry.plugins().getFirst();
+        assertEquals(List.of(), broken.modules());
+        assertEquals(registry.problems().getFirst(), ((Plugin.Failed) broken.state()).problem());
+        assertEquals(List.of("first"), registry.plugins().getLast().languages().stream().map(Language::id).toList());
+    }
+
+
     // "THROW" makes a language whose identifier fails, "NULL" one without an identifier
     private static String id(final String language) {
         return switch (String.valueOf(language)) {
@@ -93,6 +132,20 @@ final class PluginLoaderTest {
             case "NULL" -> "return null;";
             default -> "return \"" + language + "\";";
         };
+    }
+
+    @Test
+    void aPluginFolderThatCannotBeListedIsOneProblemThatCannotBeSwitched() throws IOException {
+        final var file = Files.writeString(this.folder.resolve("plugins.txt"), "no folder");
+
+        final var plugins = PluginLoader.load(file, List.of(), Set.of("plugins.txt")).plugins();
+
+        assertEquals(List.of("plugins.txt:Failed"), plugins.stream().map(PluginLoaderTest::describe).toList());
+        assertFalse(plugins.getFirst().switchable(), "the folder is no plugin to switch off");
+    }
+
+    private static String describe(final Plugin plugin) {
+        return plugin.fileName().orElse("") + ":" + plugin.state().getClass().getSimpleName();
     }
 
     private static String describe(final PluginProblem problem) {

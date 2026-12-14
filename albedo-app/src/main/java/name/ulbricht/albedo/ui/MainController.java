@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import javafx.application.Platform;
@@ -66,6 +67,7 @@ final class MainController {
 
     private final MainViewModel model;
     private final StatusBarView status;
+    private final BiConsumer<Window, PluginsDialog.Request> pluginsDialog;
     // the search in the files of the folder, on the side instead of the tree
     private SearchView searchView;
     // how many lines the wheel turned with the shortcut key held, not yet enough for a step of the zoom
@@ -118,8 +120,6 @@ final class MainController {
     @FXML
     private Menu theme;
     @FXML
-    private MenuItem plugins;
-    @FXML
     private MenuItem findInFiles;
     @FXML
     private MenuItem nextResult;
@@ -160,9 +160,12 @@ final class MainController {
     ///
     /// @param model the view model of the window
     /// @param status the status bar
-    MainController(final MainViewModel model, final StatusBarView status) {
+    /// @param pluginsDialog shows the dialog "Plugins" over a window
+    MainController(final MainViewModel model, final StatusBarView status,
+            final BiConsumer<Window, PluginsDialog.Request> pluginsDialog) {
         this.model = model;
         this.status = status;
+        this.pluginsDialog = pluginsDialog;
     }
 
     @FXML
@@ -196,7 +199,6 @@ final class MainController {
         });
         this.format.disableProperty().bind(this.model.formatDisabledProperty());
         this.formatOptions.disableProperty().bind(this.model.formatOptionsDisabledProperty());
-        this.plugins.setDisable(this.model.languages().pluginFolder().isEmpty());
         themeMenu();
         viewMenu();
 
@@ -214,8 +216,9 @@ final class MainController {
         recent();
 
         this.root.setBottom(this.status.root());
-        // a plugin that was not loaded should not go unnoticed; the about dialog says why
-        this.model.pluginNotice().ifPresent(notice -> this.status.notice(notice, this::about));
+        // a plugin that was not loaded should not go unnoticed; the plugins say why
+        this.model.pluginNotice().ifPresent(notice -> this.status.notice(notice,
+                () -> showPlugins(PluginsViewModel.Filter.NOT_LOADED)));
     }
 
     /// Returns the root of the window.
@@ -692,10 +695,19 @@ final class MainController {
                 this.model.formatLanguages(), page, this.model::applySettings);
     }
 
-    /// Shows the plugin folder in the file manager.
+    /// Shows the plugins.
     @FXML
     private void showPlugins() {
-        this.model.showPlugins().exceptionallyAsync(error -> {
+        showPlugins(PluginsViewModel.Filter.ALL);
+    }
+
+    private void showPlugins(final PluginsViewModel.Filter filter) {
+        this.pluginsDialog.accept(window(), this.model.plugins(filter, this::showPluginFolder));
+    }
+
+    /// Shows the plugin folder in the file manager.
+    private void showPluginFolder() {
+        this.model.showPluginFolder().exceptionallyAsync(error -> {
             final var cause = error.getCause() == null ? error : error.getCause();
             final var folder = this.model.languages().pluginFolder().map(Path::getFileName).orElse(null);
             ErrorDialog.show(window(), this.model.themes(), Messages.format("error.show", folder),
@@ -706,7 +718,7 @@ final class MainController {
 
     @FXML
     private void about() {
-        AboutDialog.show(window(), this.model.themes(), this.model.languages());
+        AboutDialog.show(window(), this.model.themes(), this.model.languages(), this::showPlugins);
     }
 
     private void onArea(final Consumer<CodeArea> action) {

@@ -402,13 +402,24 @@ final class MainViewModel {
     /// Opens the plugin folder in the file manager, created first if it does not exist yet.
     ///
     /// @return completes when it is shown; fails with what went wrong, together with the folder
-    CompletableFuture<Void> showPlugins() {
+    CompletableFuture<Void> showPluginFolder() {
         final var folder = this.languages.pluginFolder().orElseThrow();
         return this.tasks.submit(() -> {
             Files.createDirectories(folder);
             FileManager.system().open(folder);
             return null;
         });
+    }
+
+    /// Returns what the dialog "Plugins" shows: the plugins, which of them are switched off, and where the changes
+    /// go, namely into the settings.
+    ///
+    /// @param filter which plugins are shown first
+    /// @param openFolder opens the plugin folder; used only if there is one
+    /// @return the request for the dialog
+    PluginsDialog.Request plugins(final PluginsViewModel.Filter filter, final Runnable openFolder) {
+        return new PluginsDialog.Request(this.languages.plugins(), this.settings.disabledPlugins(), filter,
+                this.languages.pluginFolder().map(_ -> openFolder), this.settings::disabledPlugins);
     }
 
     /// Passes changes on the disk to the tree and to the open documents; to be called on the JavaFX thread.

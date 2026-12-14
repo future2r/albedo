@@ -1,24 +1,21 @@
 package name.ulbricht.albedo.ui;
 
 import java.lang.module.ModuleDescriptor;
-import java.nio.file.Path;
-import java.util.List;
 import java.util.Optional;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
-import name.ulbricht.albedo.core.language.PluginProblem;
-import name.ulbricht.albedo.spi.Language;
+import name.ulbricht.albedo.core.language.Plugin;
 
-/// The view model of the dialog "About Albedo": the version, the versions of Java and JavaFX, the languages with
-/// their extensions, module name, version and plugin, and the plugins that were not loaded.
+/// The view model of the dialog "About Albedo": the version, the versions of Java and JavaFX, and how many languages
+/// and plugins there are; the plugins themselves are listed by the dialog "Plugins".
 final class AboutViewModel {
 
     private final LanguageRegistry languages;
 
     /// Creates the view model.
     ///
-    /// @param languages the languages to list
+    /// @param languages the languages and plugins to count
     AboutViewModel(final LanguageRegistry languages) {
         this.languages = languages;
     }
@@ -40,67 +37,28 @@ final class AboutViewModel {
         return Messages.format("about.runtime", Runtime.version(), System.getProperty("javafx.runtime.version", "?"));
     }
 
-    /// Returns the languages.
+    /// Returns how many languages there are, from how many plugins, and how many plugins were not loaded. Without a
+    /// plugin folder the languages are built into the application, and the text says so instead of counting plugins.
     ///
-    /// @return a description and where it comes from for each language, in the order of the registry
-    List<Entry> languages() {
-        return this.languages.languages().stream().map(language -> new Entry(describe(language), source(language)))
-                .toList();
-    }
-
-    /// Returns the plugins that were not loaded.
-    ///
-    /// @return a description of each problem
-    List<String> problems() {
-        return this.languages.problems().stream().map(AboutViewModel::describe).toList();
-    }
-
-    /// Describes a plugin that was not loaded: its file and the reason.
-    ///
-    /// @param problem the problem
     /// @return the text
-    static String describe(final PluginProblem problem) {
-        final var key = switch (problem.kind()) {
-            case UNREADABLE -> "plugin.unreadable";
-            case UNRESOLVED -> "plugin.unresolved";
-            case DUPLICATE_MODULE -> "plugin.duplicateModule";
-            case DUPLICATE_LANGUAGE -> "plugin.duplicateLanguage";
-            case NO_LANGUAGE -> "plugin.noLanguage";
-            case FAILED -> "plugin.failed";
-        };
-        return Messages.format("about.problem", problem.path().getFileName(), Messages.format(key, problem.detail()));
-    }
-
-    // where a language comes from: the file of its plugin, or the application itself
-    private static String source(final Language language) {
-        final var module = language.getClass().getModule();
-        final var layer = module.getLayer();
-        if (layer == null || layer == ModuleLayer.boot()) {
-            return Messages.get("about.builtIn");
+    String summary() {
+        final var languages = this.languages.languages().size();
+        if (this.languages.pluginFolder().isEmpty()) {
+            return Messages.format("about.summary.builtIn", languages);
         }
-        return layer.configuration().findModule(module.getName())
-                .flatMap(resolved -> resolved.reference().location())
-                .map(location -> Messages.format("about.plugin", Path.of(location).getFileName()))
-                .orElse(Messages.get("about.builtIn"));
+        // only the entries of the plugin folder count as plugins
+        final var plugins = this.languages.plugins().stream()
+                .filter(plugin -> plugin.path().isPresent() && plugin.state() instanceof Plugin.Loaded)
+                .count();
+        final var summary = Messages.format("about.summary", languages, plugins);
+        final var problems = this.languages.problems().size();
+        return problems == 0 ? summary : Messages.format("about.summary.problems", summary, problems);
     }
 
-    private static String describe(final Language language) {
-        final var extensions = language.extensions().stream().sorted().map(extension -> "." + extension).toList();
-        final var names = String.join(", ", extensions);
-        final var module = language.getClass().getModule();
-        if (!module.isNamed()) {
-            return Messages.format("about.language.unnamed", language.displayName(), names);
-        }
-        final var version = Optional.ofNullable(module.getDescriptor())
-                .flatMap(ModuleDescriptor::rawVersion)
-                .orElse("");
-        return Messages.format("about.language", language.displayName(), names, module.getName(), version).strip();
-    }
-
-    /// A language as the dialog lists it.
+    /// Returns whether a plugin was not loaded because of a problem.
     ///
-    /// @param description its name, extensions, module and version
-    /// @param source the plugin it comes from, or that it is built in
-    record Entry(String description, String source) {
+    /// @return whether there are problems
+    boolean problems() {
+        return !this.languages.problems().isEmpty();
     }
 }

@@ -2,6 +2,7 @@ package name.ulbricht.albedo.core.language;
 
 import java.io.IOException;
 import java.lang.module.FindException;
+import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleFinder;
 import java.lang.module.ModuleReference;
 import java.lang.module.ResolutionException;
@@ -36,49 +37,86 @@ final class PluginLoader {
     // without the dot and in lower case
     private static final Pattern EXTENSION = Pattern.compile("[^\\s./\\\\]+");
 
-    /// The languages that were loaded and the plugins that were not.
+    /// The plugins of the folder, in the order of their paths.
     ///
-    /// @param languages the languages of the plugins that were loaded
-    /// @param problems the plugins that were not loaded
-    record Result(List<Language> languages, List<PluginProblem> problems) {
+    /// @param plugins the plugins, loaded, switched off or refused
+    record Result(List<Plugin> plugins) {
+
+        /// Returns the languages of the plugins that were loaded.
+        ///
+        /// @return the languages, in the order of the plugins
+        List<Language> languages() {
+            return this.plugins.stream().flatMap(plugin -> plugin.languages().stream()).toList();
+        }
+
+        /// Returns the plugins that were not loaded.
+        ///
+        /// @return the problems, in the order of the plugins
+        List<PluginProblem> problems() {
+            return LanguageRegistry.problems(this.plugins);
+        }
     }
 
     private PluginLoader() {
     }
 
-    /// Loads the plugins of a folder. A folder that does not exist has no plugins.
+    /// Loads the plugins of a folder, none of them switched off. A folder that does not exist has no plugins.
     ///
     /// @param folder the plugin folder
     /// @param builtIn the languages of the application, whose identifiers a plugin may not use again
-    /// @return the languages and the problems
+    /// @return the plugins
     static Result load(final Path folder, final Collection<? extends Language> builtIn) {
-        final var problems = new ArrayList<PluginProblem>();
+        return load(folder, builtIn, Set.of());
+    }
+
+    /// Loads the plugins of a folder. A folder that does not exist has no plugins. A plugin that is switched off is
+    /// neither resolved nor instantiated, so none of its code runs; only its module descriptors are read, and it
+    /// takes no part in the checks for modules and languages that come twice.
+    ///
+    /// @param folder the plugin folder
+    /// @param builtIn the languages of the application, whose identifiers a plugin may not use again
+    /// @param disabled the file names of the plugins that are switched off
+    /// @return the plugins
+    static Result load(final Path folder, final Collection<? extends Language> builtIn,
+            final Set<String> disabled) {
         final List<Path> entries;
         try (var list = Files.list(folder)) {
             entries = list.filter(PluginLoader::isPlugin).sorted().toList();
         } catch (final IOException e) {
-            if (Files.exists(folder)) {
-                problems.add(new PluginProblem(folder, Kind.UNREADABLE, String.valueOf(e.getMessage())));
+            if (!Files.exists(folder)) {
+                return new Result(List.of());
             }
-            return new Result(List.of(), problems);
+            final var problem = new PluginProblem(folder, Kind.UNREADABLE, String.valueOf(e.getMessage()));
+            // the folder is no plugin of its own, so it cannot be switched off
+            return new Result(List.of(new Plugin(Optional.of(folder), List.of(), List.of(),
+                    new Plugin.Failed(problem), false)));
         }
 
-        // the modules of each plugin
+        // the modules of each plugin; those of a plugin that is switched off are only listed
+        final var problems = new ArrayList<PluginProblem>();
+        final var descriptors = new HashMap<Path, List<ModuleDescriptor>>();
         final var modules = new LinkedHashMap<Path, Set<String>>();
         for (final var entry : entries) {
+            final var off = disabled.contains(entry.getFileName().toString());
             try {
-                modules.put(entry, ModuleFinder.of(entry).findAll().stream()
+                final var found = ModuleFinder.of(entry).findAll().stream()
                         .map(ModuleReference::descriptor)
-                        .map(descriptor -> descriptor.name())
-                        .collect(Collectors.toSet()));
+                        .sorted(Comparator.comparing(ModuleDescriptor::name))
+                        .toList();
+                descriptors.put(entry, found);
+                if (!off) {
+                    modules.put(entry, found.stream().map(ModuleDescriptor::name).collect(Collectors.toSet()));
+                }
             } catch (final FindException e) {
-                problems.add(new PluginProblem(entry, Kind.UNREADABLE, String.valueOf(e.getMessage())));
+                if (!off) {
+                    problems.add(new PluginProblem(entry, Kind.UNREADABLE, String.valueOf(e.getMessage())));
+                }
             }
         }
         rejectDuplicateModules(modules, problems);
 
         // the languages of each plugin, in a layer of its own
-        final var languages = new LinkedHashMap<Path, List<Language>>();
+        final var languages = new HashMap<Path, List<Language>>();
         for (final var plugin : modules.entrySet()) {
             languages(plugin.getKey(), plugin.getValue(), problems).ifPresent(found -> {
                 if (found.isEmpty()) {
@@ -89,8 +127,24 @@ final class PluginLoader {
             });
         }
         rejectDuplicateLanguages(languages, builtIn, problems);
-        problems.sort(Comparator.comparing(PluginProblem::path));
-        return new Result(languages.values().stream().flatMap(List::stream).toList(), problems);
+
+        // each plugin has at most one problem: the first check it fails leaves it out of the others
+        final var failed = new HashMap<Path, PluginProblem>();
+        problems.forEach(problem -> failed.putIfAbsent(problem.path(), problem));
+        final var plugins = entries.stream().map(entry -> {
+            final var versions = descriptors.getOrDefault(entry, List.of()).stream()
+                    .map(descriptor -> new Plugin.ModuleVersion(descriptor.name(), descriptor.rawVersion()))
+                    .toList();
+            if (disabled.contains(entry.getFileName().toString())) {
+                return new Plugin(Optional.of(entry), versions, List.of(), new Plugin.Disabled());
+            }
+            if (failed.containsKey(entry)) {
+                return new Plugin(Optional.of(entry), versions, List.of(), new Plugin.Failed(failed.get(entry)));
+            }
+            return new Plugin(Optional.of(entry), versions, languages.getOrDefault(entry, List.of()),
+                    new Plugin.Loaded());
+        }).toList();
+        return new Result(plugins);
     }
 
     // a JAR or a folder; other files, such as a readme, are no plugins

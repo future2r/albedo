@@ -1,11 +1,12 @@
 <?import javafx.scene.control.ButtonType?>
 <?import javafx.scene.control.DialogPane?>
+<?import javafx.scene.control.Hyperlink?>
 <?import javafx.scene.control.Label?>
 <?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.VBox?>
 
-<!-- About Albedo: versions, the languages and the plugins that were not loaded; the controller fills the lists -->
+<!-- About Albedo: versions, how many languages and plugins there are, and a link to the plugins -->
 <DialogPane xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
             fx:controller="name.ulbricht.albedo.ui.AboutController"
             accessibleText="%about.title">
@@ -22,11 +23,8 @@
                     <Label fx:id="runtime"/>
                 </VBox>
             </HBox>
-            <Label text="%about.languages" styleClass="about-caption"/>
-            <Label fx:id="noLanguages" text="%about.languages.none"/>
-            <VBox fx:id="languages" styleClass="about-list"/>
-            <Label fx:id="problemsCaption" text="%about.problems" styleClass="about-caption"/>
-            <VBox fx:id="problems" styleClass="about-list"/>
+            <Label fx:id="summary" styleClass="about-summary"/>
+            <Hyperlink text="%about.plugins" styleClass="about-link" onAction="#showPlugins"/>
         </VBox>
     </content>
 </DialogPane>

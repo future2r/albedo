@@ -12,6 +12,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
 import name.ulbricht.albedo.core.testing.TestLanguage;
@@ -145,6 +148,22 @@ final class SettingsStoreTest {
         final var chosen = new SearchSettings(true, false, true, "*.json, docs/**", "", true);
         this.store.searchSettings(chosen);
         assertEquals(chosen, new SettingsStore(this.node).searchSettings());
+    }
+
+    @Test
+    void theDisabledPluginsAreKept() {
+        assertEquals(Set.of(), this.store.disabledPlugins());
+        this.store.disabledPlugins(Set.of("albedo-lang-json-1.0.jar", "my plugin"));
+        assertEquals(Set.of("albedo-lang-json-1.0.jar", "my plugin"), new SettingsStore(this.node).disabledPlugins());
+        this.store.disabledPlugins(Set.of());
+        assertEquals(Set.of(), this.store.disabledPlugins());
+        // far more than one value of the preferences could hold
+        final var many = IntStream.range(0, 400).mapToObj(i -> "albedo-lang-number-" + i + "-1.0.0.jar")
+                .collect(Collectors.toSet());
+        this.store.disabledPlugins(many);
+        assertEquals(many, this.store.disabledPlugins());
+        this.store.disabledPlugins(Set.of("a/b"));
+        assertEquals(Set.of("a/b"), this.store.disabledPlugins(), "fewer names leave no old ones behind");
     }
 
     @Test

@@ -3,6 +3,7 @@ package name.ulbricht.albedo.ui;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.geometry.Rectangle2D;
@@ -10,6 +11,7 @@ import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.stage.Screen;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 
 import name.ulbricht.albedo.Views;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
@@ -37,9 +39,9 @@ public final class MainView {
     private final MainViewModel model;
     private final MainController controller;
 
-    private MainView(final MainViewModel model) {
+    private MainView(final MainViewModel model, final BiConsumer<Window, PluginsDialog.Request> pluginsDialog) {
         this.model = model;
-        this.controller = new MainController(model, StatusBarView.load(model.tabs(), model.tasks()));
+        this.controller = new MainController(model, StatusBarView.load(model.tabs(), model.tasks()), pluginsDialog);
         Views.load(MainView.class, this.controller);
     }
 
@@ -53,7 +55,21 @@ public final class MainView {
     /// @return the view
     public static MainView load(final SettingsStore settings, final LanguageRegistry languages,
             final TaskService tasks, final DiskWatcher watcher) {
-        return new MainView(new MainViewModel(settings, languages, tasks, watcher));
+        final var model = new MainViewModel(settings, languages, tasks, watcher);
+        return new MainView(model, (owner, request) -> PluginsDialog.show(owner, model.themes(), request));
+    }
+
+    /// Loads the content of the main window with another dialog "Plugins", for tests.
+    ///
+    /// @param settings the settings to read and write
+    /// @param languages the languages Albedo knows
+    /// @param tasks runs slow work in the background
+    /// @param watcher watches the folders of the tree and of the open files
+    /// @param pluginsDialog shows the dialog "Plugins" over a window
+    /// @return the view
+    static MainView load(final SettingsStore settings, final LanguageRegistry languages, final TaskService tasks,
+            final DiskWatcher watcher, final BiConsumer<Window, PluginsDialog.Request> pluginsDialog) {
+        return new MainView(new MainViewModel(settings, languages, tasks, watcher), pluginsDialog);
     }
 
     /// Returns the root of the window's scene.

@@ -169,10 +169,6 @@
     -fx-padding: 4 8;
 }
 
-.about-list {
-    -fx-spacing: 4;
-}
-
 .about-top {
     -fx-spacing: 16;
     -fx-padding: 0 0 12 0;
@@ -183,18 +179,83 @@
     -fx-font-weight: bold;
 }
 
-.about-caption {
+.about-problem {
+    -fx-text-fill: -a-mark-error;
+}
+
+.about-link {
+    -fx-padding: 0;
+}
+
+.plugins {
+    -fx-spacing: 8;
+}
+
+.plugins-filter,
+.plugins-body,
+.plugins-bottom {
+    -fx-spacing: 8;
+    -fx-alignment: center-left;
+}
+
+.plugins-filter .text-field {
+    -fx-prompt-text-fill: -a-muted;
+}
+
+.plugins-table .table-row-cell:selected {
+    -fx-background-color: -a-selection;
+}
+
+.plugins-table .table-row-cell:selected .table-cell {
+    -fx-text-fill: -a-text;
+}
+
+.plugins-table .plugins-failed .table-cell {
+    -fx-text-fill: -a-mark-error;
+}
+
+.plugins-switch {
+    -fx-alignment: center;
+}
+
+.plugins-details-scroll {
+    -fx-background-color: transparent;
+}
+
+.plugins-details-scroll > .viewport {
+    -fx-background-color: transparent;
+}
+
+.plugins-details {
+    -fx-spacing: 4;
+    -fx-padding: 0 4;
+}
+
+.plugins-name {
+    -fx-font-size: 1.2em;
     -fx-font-weight: bold;
 }
 
-.about-source {
+.plugins-muted,
+.plugins-capability-missing {
     -fx-text-fill: -a-muted;
-    -fx-padding: 0 0 4 16;
 }
 
-.about-problem {
+.plugins-problem {
     -fx-text-fill: -a-mark-error;
-    -fx-max-width: 480;
+}
+
+.plugins-language-box {
+    -fx-spacing: 2;
+    -fx-padding: 8 0 0 0;
+}
+
+.plugins-language {
+    -fx-font-weight: bold;
+}
+
+.plugins-restart {
+    -fx-text-fill: -a-muted;
 }
 
 .status-notice {

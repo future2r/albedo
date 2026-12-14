@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.prefs.BackingStoreException;
 import java.util.prefs.Preferences;
 
@@ -58,6 +60,8 @@ public final class SettingsStore {
     private static final String INCLUDE = "include";
     private static final String EXCLUDE = "exclude";
     private static final String SHOWN = "shown";
+    private static final String PLUGINS = "plugins";
+    private static final String DISABLED = "disabled";
 
     private final Preferences node;
 
@@ -342,6 +346,35 @@ public final class SettingsStore {
         node.put(INCLUDE, settings.include());
         node.put(EXCLUDE, settings.exclude());
         node.putBoolean(SHOWN, settings.shown());
+    }
+
+    /// Reads which plugins the user switched off.
+    ///
+    /// @return the file names of the plugins in the plugin folder, stored one per key in the child node
+    ///     `plugins/disabled`
+    public Set<String> disabledPlugins() {
+        final var node = this.node.node(PLUGINS).node(DISABLED);
+        final var names = new TreeSet<String>();
+        for (var i = 0; node.get(String.valueOf(i), null) != null; i++) {
+            names.add(node.get(String.valueOf(i), null));
+        }
+        return names;
+    }
+
+    /// Writes which plugins the user switched off; each name is a value of its own, so there may be any number.
+    ///
+    /// @param fileNames the file names of the plugins in the plugin folder
+    public void disabledPlugins(final Set<String> fileNames) {
+        final var node = this.node.node(PLUGINS).node(DISABLED);
+        try {
+            node.clear();
+        } catch (BackingStoreException _) {
+            // the keys are overwritten below; an old key behind the last name could remain
+        }
+        var i = 0;
+        for (final var name : new TreeSet<>(fileNames)) {
+            node.put(String.valueOf(i++), name);
+        }
     }
 
     private static Double decimal(final String value) {

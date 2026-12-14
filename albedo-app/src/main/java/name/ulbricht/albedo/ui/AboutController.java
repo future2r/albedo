@@ -1,16 +1,15 @@
 package name.ulbricht.albedo.ui;
 
 import javafx.fxml.FXML;
-import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.image.ImageView;
-import javafx.scene.layout.VBox;
 
-/// The controller of `AboutDialog.fxml`: fills in the versions and lists the languages and the problems of the
-/// [AboutViewModel].
+/// The controller of `AboutDialog.fxml`: fills in the versions and the summary of the [AboutViewModel] and forwards
+/// the link to the plugins.
 final class AboutController {
 
     private final AboutViewModel model;
+    private final Runnable plugins;
 
     @FXML
     private ImageView icon;
@@ -19,16 +18,15 @@ final class AboutController {
     @FXML
     private Label runtime;
     @FXML
-    private Label noLanguages;
-    @FXML
-    private VBox languages;
-    @FXML
-    private Label problemsCaption;
-    @FXML
-    private VBox problems;
+    private Label summary;
 
-    AboutController(final AboutViewModel model) {
+    /// Creates the controller.
+    ///
+    /// @param model the view model
+    /// @param plugins shows the plugins
+    AboutController(final AboutViewModel model, final Runnable plugins) {
         this.model = model;
+        this.plugins = plugins;
     }
 
     @FXML
@@ -36,26 +34,14 @@ final class AboutController {
         this.icon.setImage(AppIcons.image(128));
         this.version.setText(this.model.version());
         this.runtime.setText(this.model.runtime());
-        final var entries = this.model.languages();
-        show(this.noLanguages, entries.isEmpty());
-        for (final var entry : entries) {
-            final var source = new Label(entry.source());
-            source.getStyleClass().add("about-source");
-            this.languages.getChildren().addAll(new Label(entry.description()), source);
-        }
-        final var texts = this.model.problems();
-        show(this.problemsCaption, !texts.isEmpty());
-        show(this.problems, !texts.isEmpty());
-        for (final var text : texts) {
-            final var label = new Label(text);
-            label.getStyleClass().add("about-problem");
-            label.setWrapText(true);
-            this.problems.getChildren().add(label);
+        this.summary.setText(this.model.summary());
+        if (this.model.problems()) {
+            this.summary.getStyleClass().add("about-problem");
         }
     }
 
-    private static void show(final Node node, final boolean shown) {
-        node.setVisible(shown);
-        node.setManaged(shown);
+    @FXML
+    private void showPlugins() {
+        this.plugins.run();
     }
 }

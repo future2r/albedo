@@ -2,18 +2,19 @@ package name.ulbricht.albedo.ui;
 
 import static name.ulbricht.albedo.FxTesting.onFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 
-import javafx.scene.Node;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.language.Plugin;
 import name.ulbricht.albedo.core.language.PluginProblem;
 import name.ulbricht.albedo.core.language.PluginProblem.Kind;
 import name.ulbricht.albedo.core.testing.TestLanguage;
@@ -23,38 +24,39 @@ import org.junit.jupiter.api.Test;
 final class AboutTest {
 
     @Test
-    void everyKindOfProblemHasAText() {
-        for (final var kind : Kind.values()) {
-            final var text = AboutViewModel.describe(new PluginProblem(Path.of("plugins", "x.jar"), kind, "detail"));
-            assertTrue(text.startsWith("x.jar: "), text);
-        }
-        assertEquals("x.jar: " + Messages.format("plugin.duplicateLanguage", "alpha"),
-                AboutViewModel.describe(new PluginProblem(Path.of("x.jar"), Kind.DUPLICATE_LANGUAGE, "alpha")));
+    void theSummaryCountsLanguagesAndPluginsAndThoseThatWereNotLoaded() {
+        final var folder = Path.of("plugins");
+        final var registry = new LanguageRegistry(List.of(
+                new Plugin(Optional.of(folder.resolve("one.jar")), List.of(),
+                        List.of(TestLanguage.of("alpha"), TestLanguage.of("beta")), new Plugin.Loaded()),
+                new Plugin(Optional.of(folder.resolve("off.jar")), List.of(), List.of(), new Plugin.Disabled()),
+                new Plugin(Optional.of(folder.resolve("broken.jar")), List.of(), List.of(),
+                        new Plugin.Failed(new PluginProblem(folder.resolve("broken.jar"), Kind.NO_LANGUAGE, "")))),
+                Optional.of(folder));
+        final var model = new AboutViewModel(registry);
+        assertEquals(Messages.format("about.summary.problems", Messages.format("about.summary", 2, 1L), 1),
+                model.summary());
+        assertTrue(model.problems());
+
+        final var plain = new AboutViewModel(new LanguageRegistry(List.of(TestLanguage.of("alpha"))));
+        assertEquals(Messages.format("about.summary.builtIn", 1), plain.summary(),
+                "without a plugin folder the languages are built in, not a plugin");
     }
 
     @Test
-    void theLanguagesAndThePluginsThatWereNotLoadedAreListed() throws Exception {
-        final var registry = new LanguageRegistry(List.of(TestLanguage.of("alpha")), Optional.of(Path.of("plugins")),
-                List.of(new PluginProblem(Path.of("plugins", "broken.jar"), Kind.NO_LANGUAGE, "")));
-        // the labels that are shown, in their order
-        final var texts = onFx(() -> AboutDialog.pane(registry).getContent().lookupAll(".label").stream()
-                .filter(Node::isVisible)
+    void theDialogShowsTheSummaryAndLinksToThePlugins() throws Exception {
+        final var opened = new AtomicBoolean();
+        final var pane = onFx(() -> AboutDialog.pane(new LanguageRegistry(List.of()), () -> opened.set(true)));
+        final var texts = onFx(() -> pane.getContent().lookupAll(".label").stream()
+                .filter(node -> !(node instanceof Hyperlink))
                 .map(node -> ((Label) node).getText())
                 .toList());
-        assertTrue(texts.contains(Messages.get("about.builtIn")), texts.toString());
-        assertTrue(texts.contains(Messages.get("about.problems")), texts.toString());
-        assertFalse(texts.contains(Messages.get("about.languages.none")), texts.toString());
-        assertEquals("broken.jar: " + Messages.get("plugin.noLanguage"), texts.getLast());
-    }
-
-    @Test
-    void withoutLanguagesAndProblemsTheDialogSaysSo() throws Exception {
-        final var texts = onFx(() -> AboutDialog.pane(new LanguageRegistry(List.of())).getContent()
-                .lookupAll(".label").stream()
-                .filter(Node::isVisible)
-                .map(node -> ((Label) node).getText())
-                .toList());
-        assertEquals(Messages.get("about.languages.none"), texts.getLast());
-        assertFalse(texts.contains(Messages.get("about.problems")), texts.toString());
+        assertEquals(Messages.format("about.summary.builtIn", 0), texts.getLast());
+        final var link = (Hyperlink) onFx(() -> pane.getContent().lookup(".about-link"));
+        onFx(() -> {
+            link.fire();
+            return null;
+        });
+        assertTrue(opened.get(), "the link shows the plugins");
     }
 }

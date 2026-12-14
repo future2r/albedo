@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.function.Consumer;
@@ -39,6 +40,7 @@ import javafx.scene.layout.BorderPane;
 import name.ulbricht.albedo.Messages;
 
 import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.language.Plugin;
 import name.ulbricht.albedo.core.language.PluginProblem;
 import name.ulbricht.albedo.core.language.PluginProblem.Kind;
 import name.ulbricht.albedo.core.settings.EditorSettings;
@@ -92,13 +94,34 @@ final class MainViewTest {
 
     @Test
     void pluginsThatWereNotLoadedAreNoticedInTheStatusBar() throws Exception {
-        final var problems = List.of(new PluginProblem(this.directory.resolve("broken.jar"), Kind.UNREADABLE, "x"));
-        final var registry = new LanguageRegistry(List.of(), Optional.of(this.directory), problems);
-        final var notice = onFx(() -> MainView.load(new SettingsStore(InMemoryPreferences.root()), registry,
-                this.tasks, this.watcher).root().lookup(".status-notice"));
+        final var broken = this.directory.resolve("broken.jar");
+        final var registry = new LanguageRegistry(List.of(new Plugin(Optional.of(broken), List.of(), List.of(),
+                new Plugin.Failed(new PluginProblem(broken, Kind.UNREADABLE, "x")))), Optional.of(this.directory));
+        final var store = new SettingsStore(InMemoryPreferences.root());
+        final var requests = new ArrayList<PluginsDialog.Request>();
+        final var window = onFx(() -> MainView.load(store, registry, this.tasks, this.watcher,
+                (_, request) -> requests.add(request)));
+        final var notice = onFx(() -> window.root().lookup(".status-notice"));
         assertEquals(Messages.format("status.plugins", 1), ((Label) notice).getText());
         assertTrue(onFx(notice::isVisible), "the notice is shown");
         assertFalse(onFx(() -> this.window.root().lookup(".status-notice").isVisible()), "no notice without problems");
+
+        onFx(() -> {
+            new Scene(window.root());
+            notice.getOnMouseClicked().handle(null);
+            menu(window, "menu.help").getItems().stream()
+                    .filter(item -> Messages.get("menu.help.plugins").equals(item.getText()))
+                    .findFirst().orElseThrow().fire();
+            return null;
+        });
+        assertEquals(List.of(PluginsViewModel.Filter.NOT_LOADED, PluginsViewModel.Filter.ALL),
+                requests.stream().map(PluginsDialog.Request::filter).toList(),
+                "the notice shows the plugins that were not loaded, the menu all of them");
+        final var request = requests.getFirst();
+        assertEquals(registry.plugins(), request.plugins());
+        assertTrue(request.openFolder().isPresent(), "there is a plugin folder to open");
+        request.save().accept(Set.of("broken.jar"));
+        assertEquals(Set.of("broken.jar"), store.disabledPlugins(), "the switched-off plugins go into the settings");
     }
 
     @Test
