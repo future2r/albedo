@@ -44,6 +44,11 @@
             <artifactId>albedo-lang-xml</artifactId>
             <scope>provided</scope>
         </dependency>
+        <dependency>
+            <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-lang-ini</artifactId>
+            <scope>provided</scope>
+        </dependency>
     </dependencies>
 
     <build>

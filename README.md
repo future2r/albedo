@@ -217,10 +217,36 @@ charset names it in the XML declaration, so the file is read back in the same ch
 with an XML declaration is XML; one that starts with a tag, a comment or a document type is likely XML, unless it is
 HTML. Typing closes the quotes of attribute values, and `</` is completed to the end tag of the open element.
 
+INI files (`.ini`, `.cfg`) and EditorConfig files (`.editorconfig`) are two languages of one module, since they share
+their syntax: sections in brackets, entries `key = value` and comments that start with `;` or `#`; a comment after a
+value is part of the value. INI files also take `key: value`, and as Python's `configparser` reads them, such as
+`setup.cfg` and `tox.ini`, a value goes on in the lines indented deeper than its entry, with comments between them; a
+blank line ends it. EditorConfig files take only `=` and no such lines. Section names, keys, separators, values,
+numbers, `true` and `false` and comments are coloured. A line that is neither a section, an entry, a comment nor goes
+on with a value is an error, and so is a section without its `]`, with text after it or without a name; a key that a
+section has twice is a warning, in INI files also a section that appears twice. Quick fixes comment such a line out,
+add the `]`, remove the text after it and remove either entry of a duplicate key with the lines of its value. An
+EditorConfig file is also checked against the specification: only `root` counts before the first section and only
+there, known properties such as `indent_style`, `indent_size` or `charset` must have one of their values, a key one or
+two letters away from a known property is probably misspelt, and a `[` or `{` of a glob that is not closed matches
+itself; quick fixes remove the entry, put in one of the values or the known property, and in EditorConfig replace a `:`
+by `=`. Ctrl+/ writes `;` in INI files and `#` in EditorConfig files, and typing `[` closes the bracket. The structure
+shows the sections with their keys, and the keys before the first section on their own; a section without a name is
+shown as `[]`. Formatting removes the white space around every line and writes each entry as `key = value`
+(`key: value` with a colon), optionally aligned within a block; lines in which a value goes on keep their indentation,
+and an INI entry with both `=` and `:`, such as `C:\Tools=1`, stays as written, since Windows separates at the `=` and
+Python at the first of them. Section names, keys and values never change. A command sorts the keys without regard to
+case in each block of entries and comments; an entry moves with the lines of its value and the comments right above
+it, the comments that start a section or the text stay at its start, and the sort is stable. A text that starts with a
+section with a plain name followed by an entry is likely INI, a section alone only possible, since a JSON array on one
+line looks alike; one that starts with `root = true`, or with a glob section whose first entry is a known property, is
+likely EditorConfig. INI files that are not valid UTF-8 are read in the charset of the system; EditorConfig files are
+UTF-8.
+
 ## Design
 
 Albedo knows only plain text by itself. Every file format is a language module that implements
-`name.ulbricht.albedo.spi.Language`; Properties, JSON and XML are the first ones. Everything that concerns one format
+`name.ulbricht.albedo.spi.Language`; Properties, JSON, XML and INI are the first ones. Everything that concerns one format
 lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig`, the
 user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own. A validator that
 overrides `Validator.validate(String, ValidationContext)` learns the name of its file and may list and read the other
@@ -238,7 +264,7 @@ and the tree; plain questions and messages are alerts.
 ## Plugins
 
 Albedo loads its languages at start from the folder `plugins` next to its launcher (`Albedo.exe` on Windows), or from
-the folder the system property `albedo.plugins` names; Properties, JSON and XML come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
+the folder the system property `albedo.plugins` names; Properties, JSON, XML and INI come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
 together, which provides `name.ulbricht.albedo.spi.Language` as a service; it needs no rebuild of Albedo, only a
 restart. Each plugin gets a module layer of its own, so a broken one harms no other. A plugin may use the SPI and
 the modules the application loads itself, among them `java.xml`; it cannot use another plugin or bring a module of

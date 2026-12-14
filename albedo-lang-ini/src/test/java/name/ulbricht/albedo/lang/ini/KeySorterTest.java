@@ -1,0 +1,70 @@
+package name.ulbricht.albedo.lang.ini;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import org.junit.jupiter.api.Test;
+
+final class KeySorterTest {
+
+    @Test
+    void eachBlockIsSortedOnItsOwnAndCommentsMoveWithTheirKey() {
+        assertEquals("""
+                top=1
+                [s]
+                ; about a
+                a=1
+                b=2
+
+                c=3
+                d=4
+                # tail
+                [t]
+                y=2
+                z=1
+                """, KeySorter.sort("""
+                top=1
+                [s]
+                b=2
+                ; about a
+                a=1
+
+                d=4
+                c=3
+                # tail
+                [t]
+                z=1
+                y=2
+                """, Dialect.INI));
+    }
+
+    @Test
+    void commentsThatStartASectionOrTheTextStay() {
+        assertEquals("[db]\n; database settings\n; about host\nhost=x\nport=5432",
+                KeySorter.sort("[db]\n; database settings\nport=5432\n; about host\nhost=x", Dialect.INI));
+        assertEquals("# head\na=1\nb=2", KeySorter.sort("# head\nb=2\na=1", Dialect.EDITORCONFIG));
+    }
+
+    @Test
+    void anEntryMovesWithTheLinesItsValueGoesOnIn() {
+        assertEquals("[testenv]\ncommands =\n    pytest\n    ; note\n    flake8\ndeps = x",
+                KeySorter.sort("[testenv]\ndeps = x\ncommands =\n    pytest\n    ; note\n    flake8", Dialect.INI));
+    }
+
+    @Test
+    void theSortIgnoresCaseAndIsStable() {
+        assertEquals("a=2\nB=1\nb=3", KeySorter.sort("B=1\na=2\nb=3", Dialect.INI));
+    }
+
+    @Test
+    void invalidLinesStayAndEndABlock() {
+        assertEquals("b=1\nbad\na=2", KeySorter.sort("b=1\nbad\na=2", Dialect.INI));
+        assertEquals("b=1\nkey: x\na=2", KeySorter.sort("b=1\nkey: x\na=2", Dialect.EDITORCONFIG),
+                "a colon does not separate in EditorConfig");
+    }
+
+    @Test
+    void aTextWithoutKeysStays() {
+        assertEquals("", KeySorter.sort("", Dialect.INI));
+        assertEquals("; a\n\n[s]\n", KeySorter.sort("; a\n\n[s]\n", Dialect.INI));
+    }
+}
