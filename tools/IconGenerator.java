@@ -5,8 +5,8 @@ import java.awt.Graphics2D;
 import java.awt.MultipleGradientPaint;
 import java.awt.RadialGradientPaint;
 import java.awt.RenderingHints;
-import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
@@ -20,8 +20,8 @@ import java.nio.file.Path;
 
 import javax.imageio.ImageIO;
 
-/// Generates the application icon of Albedo: a night-blue rounded square with a lit sphere (albedo is the light a
-/// surface reflects) whose shadow side carries a text cursor.
+/// Generates the application icon of Albedo: a night-blue rounded square with a pair of curly braces (the editor)
+/// around a sphere lit from the upper left (albedo is the light a surface reflects).
 ///
 /// Run from the project root with JDK 27: `java tools/IconGenerator.java`. It overwrites the window icons
 /// (`app-<size>.png` in the resources of `albedo-app`) and the jpackage icons in `albedo-dist/src/packaging` (Windows
@@ -44,8 +44,7 @@ public final class IconGenerator {
     private static final Color LIGHT_CENTER = new Color(0xFFFBF0);
     private static final Color LIGHT_MIDDLE = new Color(0xFBE3A6);
     private static final Color LIGHT_EDGE = new Color(0xF2B84B);
-    private static final Color SHADOW = new Color(0x3B4C80);
-    private static final Color CURSOR = new Color(0x6FD3FF);
+    private static final Color BRACES = new Color(0x6FD3FF);
 
     private IconGenerator() {
     }
@@ -64,8 +63,8 @@ public final class IconGenerator {
         writeIcns(MACOS_ICON);
     }
 
-    /// Draws the motif: the rounded square with a diagonal gradient, the sphere lit from the upper left with its
-    /// shadow side on the right, and a text cursor in the shadow.
+    /// Draws the motif: the rounded square with a diagonal gradient, two bold curly braces that nearly reach its
+    /// edges, and between them the sphere lit from the upper left. Coordinates are given for a square of 100 units.
     ///
     /// @param g the graphics to draw on, with a transparent background
     /// @param size the width and height of the icon in pixels
@@ -74,30 +73,41 @@ public final class IconGenerator {
         final var corner = size * 0.35;
         g.fill(new RoundRectangle2D.Double(0, 0, size, size, corner, corner));
 
-        final var radius = size * 0.34;
-        final var center = size * 0.5;
-        final var sphere = new Ellipse2D.Double(center - radius, center - radius, 2 * radius, 2 * radius);
+        final var unit = size / 100.0;
+        g.setStroke(new BasicStroke((float) (10 * unit), BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.setColor(BRACES);
+        g.draw(brace(unit, true));
+        g.draw(brace(unit, false));
+
+        final var radius = 20 * unit;
+        final var center = 50 * unit;
         g.setPaint(new RadialGradientPaint(new Point2D.Double(center, center), (float) radius,
-                new Point2D.Double(center - radius * 0.45, center - radius * 0.45),
-                new float[] {0f, 0.55f, 1f}, new Color[] {LIGHT_CENTER, LIGHT_MIDDLE, LIGHT_EDGE},
+                new Point2D.Double(center - radius * 0.35, center - radius * 0.35),
+                new float[] {0f, 0.45f, 1f}, new Color[] {LIGHT_CENTER, LIGHT_MIDDLE, LIGHT_EDGE},
                 MultipleGradientPaint.CycleMethod.NO_CYCLE));
-        g.fill(sphere);
-
-        // the shadow side: the sphere minus the lit circle, shifted to the upper left
-        final var lit = radius * 1.02;
-        final var litX = center - radius * 0.42;
-        final var litY = center - radius * 0.30;
-        final var shadow = new Area(sphere);
-        shadow.subtract(new Area(new Ellipse2D.Double(litX - lit, litY - lit, 2 * lit, 2 * lit)));
-        g.setColor(SHADOW);
-        g.fill(shadow);
-
-        final var stroke = Math.max(1.5f, size * 0.06f);
-        g.setStroke(new BasicStroke(stroke, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
-        g.setColor(CURSOR);
-        final var x = Math.round(size * 0.735f);
-        g.drawLine(x, Math.round(size * 0.44f), x, Math.round(size * 0.66f));
+        g.fill(new Ellipse2D.Double(center - radius, center - radius, 2 * radius, 2 * radius));
     }
+
+    /// Returns one curly brace as an open path from its top end over the tip in the middle to its bottom end.
+    ///
+    /// @param unit the size of one unit of the 100-unit square in pixels
+    /// @param left `true` for the opening brace on the left, `false` for the closing brace mirrored on the right
+    /// @return the path of the brace
+    private static Path2D brace(final double unit, final boolean left) {
+        final var outer = left ? 36 : 64;
+        final var stem = left ? 22 : 78;
+        final var tip = left ? 12 : 88;
+        final var path = new Path2D.Double();
+        path.moveTo(outer * unit, 12 * unit);
+        path.quadTo(stem * unit, 12 * unit, stem * unit, 26 * unit);
+        path.lineTo(stem * unit, 40 * unit);
+        path.quadTo(stem * unit, 50 * unit, tip * unit, 50 * unit);
+        path.quadTo(stem * unit, 50 * unit, stem * unit, 60 * unit);
+        path.lineTo(stem * unit, 74 * unit);
+        path.quadTo(stem * unit, 88 * unit, outer * unit, 88 * unit);
+        return path;
+    }
+
     private static byte[] render(final int size) throws IOException {
         final var image = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
         final var g = image.createGraphics();
