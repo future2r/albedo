@@ -213,8 +213,8 @@ final class ScreenshotTest {
         pages.forEach(language -> formats.put(language.id(), language.current()));
         final var editor = new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.spaces(4),
                 Optional.empty(), OptionalDouble.empty());
-        return new Shot(DialogTesting.settings(new SettingsDialog.Values(editor, theme, formats), pages, page),
-                new ThemeManager(theme));
+        return new Shot(DialogTesting.settings(new SettingsDialog.Values(editor, theme, true, false, formats), pages,
+                page), new ThemeManager(theme));
     }
 
     private static void delete(final Path folder) throws IOException {

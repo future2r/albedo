@@ -21,6 +21,8 @@ public final class XmlLanguage implements Language {
 
     // a line that ends with a start tag, not with an empty-element tag
     private static final Pattern OPENS = Pattern.compile("<[A-Za-z_:][-\\w.:]*(?:\\s[^<>]*)?(?<!/)>\\s*$");
+    // the end of a line up to the caret where a quote starts a value: after the = of an attribute
+    private static final Pattern VALUE = Pattern.compile("=\\s*$");
 
     /// Created by [java.util.ServiceLoader].
     public XmlLanguage() {
@@ -73,11 +75,13 @@ public final class XmlLanguage implements Language {
     }
 
     /// Block comments `<!-- -->`; the line after a start tag goes one level deeper, by two spaces as the formatter
-    /// indents.
+    /// indents; quotes are closed after the `=` of an attribute, and `</` is completed to the end tag of the open
+    /// element.
     @Override
     public EditingRules editingRules() {
         return EditingRules.NONE.withBlockComment("<!--", "-->")
-                .withIndent(new IndentRule("  ", line -> OPENS.matcher(line).find()));
+                .withIndent(new IndentRule("  ", line -> OPENS.matcher(line).find()))
+                .withQuotes("\"'", before -> VALUE.matcher(before).find()).withCompletion("</", new EndTags());
     }
 
     @Override

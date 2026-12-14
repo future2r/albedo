@@ -41,10 +41,11 @@ public final class JsonLanguage implements Language {
         return Detection.rate(head, false);
     }
 
-    /// Brackets `{}` and `[]`, indented by two spaces as the formatter does.
+    /// Brackets `{}` and `[]`, indented by two spaces as the formatter does, and strings in `"`.
     @Override
     public EditingRules editingRules() {
-        return EditingRules.NONE.withBrackets("  ", new BracketPair('{', '}'), new BracketPair('[', ']'));
+        return EditingRules.NONE.withBrackets("  ", new BracketPair('{', '}'), new BracketPair('[', ']'))
+                .withQuotes("\"");
     }
 
     @Override

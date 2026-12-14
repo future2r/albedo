@@ -13,7 +13,9 @@ import java.util.TreeSet;
 import javafx.beans.Observable;
 import javafx.beans.binding.Bindings;
 import javafx.beans.binding.BooleanBinding;
+import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ObservableValue;
 import javafx.collections.FXCollections;
@@ -28,8 +30,8 @@ import name.ulbricht.albedo.dialog.SettingsDialog.Values;
 import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.theme.Theme;
 
-/// The view model of the settings dialog: the values of the editor, the theme and the options of the formatter of
-/// every language, and whether they differ from the values applied last.
+/// The view model of the settings dialog: the values of the editor, the appearance and the options of the formatter
+/// of every language, and whether they differ from the values applied last.
 ///
 /// A value that equals the default of the editor counts as no choice, so it follows the default.
 final class SettingsViewModel {
@@ -49,7 +51,10 @@ final class SettingsViewModel {
     private final ObjectProperty<IndentKind> indent;
     private final ObjectProperty<Integer> indentSize;
     private final ObjectProperty<Optional<LineSeparator>> separator;
+    private final BooleanProperty autoClose;
     private final ObjectProperty<Theme> theme;
+    private final BooleanProperty wrap;
+    private final BooleanProperty whitespace;
     private final ObservableList<String> fonts = FXCollections.observableArrayList();
     private final List<LanguagePage> languages;
     private final Map<String, FormatOptionsViewModel> formats = new LinkedHashMap<>();
@@ -76,11 +81,14 @@ final class SettingsViewModel {
         this.indentSize = new SimpleObjectProperty<>(this, "indentSize",
                 editor.indent() instanceof IndentChoice.Spaces(final var count) ? count : SPACES);
         this.separator = new SimpleObjectProperty<>(this, "separator", editor.newFileSeparator());
+        this.autoClose = new SimpleBooleanProperty(this, "autoClose", editor.autoClose());
         this.theme = new SimpleObjectProperty<>(this, "theme", current.theme());
+        this.wrap = new SimpleBooleanProperty(this, "wrap", current.wrap());
+        this.whitespace = new SimpleBooleanProperty(this, "whitespace", current.whitespace());
         this.fonts.add(this.fontFamily.get());
         this.languages = List.copyOf(languages);
         final var observed = new ArrayList<Observable>(List.of(this.fontFamily, this.fontSize, this.tabWidth,
-                this.indent, this.indentSize, this.separator, this.theme));
+                this.indent, this.indentSize, this.separator, this.autoClose, this.theme, this.wrap, this.whitespace));
         for (final var language : this.languages) {
             final var model = new FormatOptionsViewModel(language.options(), language.current());
             this.formats.put(language.id(), model);
@@ -166,6 +174,27 @@ final class SettingsViewModel {
         return this.theme;
     }
 
+    /// Whether brackets and quotes are closed as they are typed.
+    ///
+    /// @return the property
+    BooleanProperty autoCloseProperty() {
+        return this.autoClose;
+    }
+
+    /// Whether long lines wrap.
+    ///
+    /// @return the property
+    BooleanProperty wrapProperty() {
+        return this.wrap;
+    }
+
+    /// Whether spaces and tabs are drawn.
+    ///
+    /// @return the property
+    BooleanProperty whitespaceProperty() {
+        return this.whitespace;
+    }
+
     /// Returns the families of fonts to choose from: the one chosen, and the ones with characters of one width
     /// once they are known.
     ///
@@ -226,12 +255,13 @@ final class SettingsViewModel {
         final var width = Optional.ofNullable(this.tabWidth.get())
                 .filter(value -> value != this.defaultTabWidth && EditorSettings.validTabWidth(value))
                 .map(OptionalInt::of).orElse(OptionalInt.empty());
-        final var editor = new EditorSettings(this.separator.get(), width, indentChoice(), family, size);
+        final var editor = new EditorSettings(this.separator.get(), width, indentChoice(), family, size,
+                this.autoClose.get());
         final var chosen = new LinkedHashMap<String, FormatSettings>();
         for (final var language : this.languages) {
             chosen.put(language.id(), this.formats.get(language.id()).apply(language.current()));
         }
-        return new Values(editor, this.theme.get(), chosen);
+        return new Values(editor, this.theme.get(), this.wrap.get(), this.whitespace.get(), chosen);
     }
 
     /// Takes the values as they are now as the ones applied.

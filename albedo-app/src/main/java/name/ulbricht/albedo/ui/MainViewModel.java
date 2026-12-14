@@ -310,7 +310,9 @@ final class MainViewModel {
     SettingsDialog.Values settingsValues() {
         final var formats = new HashMap<String, FormatSettings>();
         formatLanguages().forEach(page -> formats.put(page.id(), page.current()));
-        return new SettingsDialog.Values(this.tabs.editorSettings(), this.themes.themeProperty().get(), formats);
+        final var view = this.view.get();
+        return new SettingsDialog.Values(this.tabs.editorSettings(), this.themes.themeProperty().get(), view.wrap(),
+                view.whitespace(), formats);
     }
 
     /// Uses and keeps the values the user applied in the settings dialog.
@@ -320,6 +322,7 @@ final class MainViewModel {
         this.settings.editorSettings(values.editor());
         this.tabs.editorSettings(values.editor());
         this.themes.themeProperty().set(values.theme());
+        this.view.set(this.view.get().withWrap(values.wrap()).withWhitespace(values.whitespace()));
         values.formats().forEach((id, chosen) -> this.languages.byId(id).ifPresent(language ->
                 this.settings.formatSettings(id, formatOptions(language), chosen)));
     }

@@ -42,6 +42,7 @@ public final class SettingsStore {
     private static final String INDENT_SIZE = "indentSize";
     private static final String FONT_FAMILY = "fontFamily";
     private static final String FONT_SIZE = "fontSize";
+    private static final String AUTO_CLOSE = "autoClose";
     private static final String INDENT_TABS = "tabs";
     private static final String INDENT_SPACES = "spaces";
     private static final String VIEW = "view";
@@ -234,7 +235,7 @@ public final class SettingsStore {
         final var fontSize = Optional.ofNullable(decimal(node.get(FONT_SIZE, null)))
                 .filter(EditorSettings::validFontSize);
         return new EditorSettings(separator, width.map(OptionalInt::of).orElse(OptionalInt.empty()), indent, family,
-                fontSize.map(OptionalDouble::of).orElse(OptionalDouble.empty()));
+                fontSize.map(OptionalDouble::of).orElse(OptionalDouble.empty()), node.getBoolean(AUTO_CLOSE, true));
     }
 
     /// Writes what the user chose for every editor; a value that is empty is removed.
@@ -267,6 +268,11 @@ public final class SettingsStore {
             node.putDouble(FONT_SIZE, settings.fontSize().getAsDouble());
         } else {
             node.remove(FONT_SIZE);
+        }
+        if (settings.autoClose()) {
+            node.remove(AUTO_CLOSE);
+        } else {
+            node.putBoolean(AUTO_CLOSE, false);
         }
     }
 

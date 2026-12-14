@@ -91,6 +91,10 @@ final class XmlLanguageTest {
     void blockCommentsAndALineAfterAStartTagGoesDeeper() {
         final var rules = this.language.editingRules();
         assertEquals("<!--", rules.blockComment().orElseThrow().open());
+        assertEquals("\"'", rules.quotes().characters());
+        assertTrue(rules.quotes().where().test("<a x= "), "a value");
+        assertFalse(rules.quotes().where().test("<p>He said "), "text");
+        assertEquals(List.of("</"), rules.completions().stream().map(completion -> completion.trigger()).toList());
         for (final var line : List.of("<a>", "  <b x=\"1\">  ", "<a><b>")) {
             assertTrue(rules.indent().opens().test(line), line);
         }

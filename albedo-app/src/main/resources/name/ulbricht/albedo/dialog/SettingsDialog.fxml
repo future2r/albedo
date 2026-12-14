@@ -1,4 +1,5 @@
 <?import javafx.scene.control.ButtonType?>
+<?import javafx.scene.control.CheckBox?>
 <?import javafx.scene.control.ChoiceBox?>
 <?import javafx.scene.control.ComboBox?>
 <?import javafx.scene.control.DialogPane?>
@@ -45,6 +46,8 @@
                         </HBox>
                         <Label text="%settings.separator" GridPane.rowIndex="4" GridPane.columnIndex="0"/>
                         <ChoiceBox fx:id="separator" GridPane.rowIndex="4" GridPane.columnIndex="1"/>
+                        <CheckBox fx:id="autoClose" text="%settings.autoClose" GridPane.rowIndex="5"
+                                  GridPane.columnIndex="1"/>
                     </GridPane>
                     <Label text="%settings.note" styleClass="format-note" wrapText="true"/>
                 </VBox>
@@ -54,6 +57,9 @@
                     <GridPane styleClass="settings-grid">
                         <Label text="%settings.theme" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
                         <ChoiceBox fx:id="theme" GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+                        <CheckBox fx:id="wrap" text="%settings.wrap" GridPane.rowIndex="1" GridPane.columnIndex="1"/>
+                        <CheckBox fx:id="whitespace" text="%settings.whitespace" GridPane.rowIndex="2"
+                                  GridPane.columnIndex="1"/>
                     </GridPane>
                 </VBox>
             </Tab>

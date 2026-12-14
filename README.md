@@ -51,11 +51,17 @@ an empty line moves it back. The Edit menu works on whole lines too: Ctrl+D dupl
 them, Alt+Up and Alt+Down move them past the line next to them, and Ctrl+Shift+K deletes them; each is one edit that
 can be undone, and the selection stays on the lines.
 
+Typing an opening bracket or a quote inserts its partner after the caret, where code goes on: not in a string or a
+comment, and not right before a word. Typing the partner then steps over it, Backspace between it and its opening
+deletes both, and a bracket or quote typed on a selection encloses it. A language can complete more: XML completes
+`</` to the end tag of the open element, and an end tag on a line of its own gets the indentation of its start tag.
+Settings > Editor switches all of this off.
+
 The View menu switches how every editor shows its text: Word Wrap (Alt+Z) lets long lines continue in the next row,
 Show Whitespace draws a dot for every space and a line for every tab, and Ctrl++ and Ctrl+- (also on the number pad
 and with Ctrl and the mouse wheel) zoom from 50 to 300 % of the font of the settings, Ctrl+0 back to 100 %. The
-switches are kept for the next start; a document compared with its file does not wrap, so that its lines stay next to
-those of the file.
+switches are kept for the next start and are also on the page Appearance of the settings; a document compared
+with its file does not wrap, so that its lines stay next to those of the file.
 
 Albedo follows the `.editorconfig` files of a file: those in its folder and above, up to one with `root = true`, the
 nearer and the later sections winning. `indent_style` and `indent_size` decide what Tab, Enter and Shift+Tab insert
@@ -70,7 +76,8 @@ lists the properties that apply and opens their files.
 
 File > Settings… (Ctrl+,) holds what the user chooses for every editor. The page Editor sets the font and its size,
 the width of a tab, the indentation (as the language does, tabs, or a number of spaces) and the line separator of new
-files (like the system, LF, CRLF or CR); Appearance sets the theme; Languages lists every language whose formatter has
+files (like the system, LF, CRLF or CR) and whether brackets and quotes are closed; Appearance sets the theme, the
+wrapping of long lines and the drawing of white space; Languages lists every language whose formatter has
 options and sets them. Apply and OK take effect at once in every open document, Cancel keeps what was applied, and
 the values are kept for the next start. The indentation of a document comes from the choice in the status bar,
 otherwise from `.editorconfig`, otherwise from the settings, otherwise from its language; the width of a tab and the
@@ -116,7 +123,7 @@ closing bracket are errors in JSON; in JSON with comments the comma is only a wa
 is a warning. Formatting writes one member or element per line with the chosen indentation, or everything compact on
 one line; comments and blank lines between members stay. A text with an error is not formatted: the caret goes to the
 error. Characters a charset cannot hold are written as Unicode escapes inside strings. A file without a known
-extension that starts with an object or an array is recognized as JSON.
+extension that starts with an object or an array is recognized as JSON. Typing closes brackets and quotes.
 
 XML files (`.xml`, `.xsd`, `.xsl`, `.xslt`, `.svg`, `.pom`) take their charset from the XML declaration when they have
 no byte order mark. Tags, names, attributes, values, references, comments, CDATA sections, processing instructions
@@ -127,7 +134,7 @@ comment and instruction on a line of its own, indented by its depth; an element 
 a charset cannot hold become character references such as `&#x20AC;` in text and attribute values. Saving in another
 charset names it in the XML declaration, so the file is read back in the same charset. A file that starts
 with an XML declaration is XML; one that starts with a tag, a comment or a document type is likely XML, unless it is
-HTML.
+HTML. Typing closes the quotes of attribute values, and `</` is completed to the end tag of the open element.
 
 ## Design
 

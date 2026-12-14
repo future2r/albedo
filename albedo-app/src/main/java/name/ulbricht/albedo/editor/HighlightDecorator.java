@@ -32,6 +32,9 @@ import jfx.incubator.scene.control.richtext.model.StyleAttributeMap;
 /// and the lines up to it are highlighted in pieces of [#STEP] lines, one piece per pulse, before it is shown again.
 final class HighlightDecorator implements SyntaxDecorator {
 
+    /// How many lines beyond the highlighted ones [#inCode] highlights to answer.
+    static final int REACH = 500;
+
     /// How many lines are highlighted at most in one go, while the user waits.
     static final int STEP = IncrementalHighlighter.EAGER_LIMIT;
 
@@ -169,6 +172,35 @@ final class HighlightDecorator implements SyntaxDecorator {
                 return true;
             }
         };
+    }
+
+    /// Tells whether a place between two characters is in code, not inside a string or a comment. Unlike [#code()],
+    /// it highlights the lines up to the place first, if they are at most [#REACH] lines beyond the highlighted ones;
+    /// a place further down counts as not code.
+    ///
+    /// @param line the index of the line
+    /// @param column the column of the place
+    /// @param length the length of the line
+    /// @return `true` if the character before or after the place is code
+    boolean inCode(final int line, final int column, final int length) {
+        if (this.highlighting.isEmpty()) {
+            return true;
+        }
+        final var highlighter = this.highlighting.get();
+        if (line >= highlighter.known() + REACH) {
+            return false;
+        }
+        final var tokens = highlighter.tokens(line);
+        if (column == 0) {
+            return code(tokens, 0);
+        }
+        return code(tokens, column - 1) || column < length && code(tokens, column);
+    }
+
+    /// Tells whether the character in a column is not part of a string or a comment.
+    private static boolean code(final List<Token> tokens, final int column) {
+        return tokens.stream().filter(token -> column >= token.start() && column < token.end()).findFirst()
+                .map(token -> token.type() != TokenType.STRING && token.type() != TokenType.COMMENT).orElse(true);
     }
 
     @Override

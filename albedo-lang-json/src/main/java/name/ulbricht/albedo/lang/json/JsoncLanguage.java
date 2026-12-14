@@ -42,12 +42,13 @@ public final class JsoncLanguage implements Language {
         return Detection.rate(head, true);
     }
 
-    /// Brackets `{}` and `[]`, indented by two spaces as the formatter does, and the comments of JavaScript.
+    /// Brackets `{}` and `[]`, indented by two spaces as the formatter does, strings in `"` and the comments of
+    /// JavaScript.
     @Override
     public EditingRules editingRules() {
         return EditingRules.NONE.withBrackets("  ", new BracketPair('{', '}'), new BracketPair('[', ']'))
                 .withLineComment("//")
-                .withBlockComment("/*", "*/");
+                .withBlockComment("/*", "*/").withQuotes("\"");
     }
 
     @Override

@@ -5,6 +5,7 @@ import java.util.Optional;
 import java.util.function.Function;
 
 import javafx.fxml.FXML;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ChoiceBox;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -52,7 +53,13 @@ final class SettingsController {
     @FXML
     private ChoiceBox<Optional<LineSeparator>> separator;
     @FXML
+    private CheckBox autoClose;
+    @FXML
     private ChoiceBox<Theme> theme;
+    @FXML
+    private CheckBox wrap;
+    @FXML
+    private CheckBox whitespace;
     @FXML
     private ListView<LanguagePage> languages;
     @FXML
@@ -95,10 +102,13 @@ final class SettingsController {
         Arrays.stream(LineSeparator.values()).map(Optional::of).forEach(this.separator.getItems()::add);
         this.separator.setConverter(converter(SettingsViewModel::label));
         this.separator.valueProperty().bindBidirectional(this.model.separatorProperty());
+        this.autoClose.selectedProperty().bindBidirectional(this.model.autoCloseProperty());
 
         this.theme.getItems().setAll(Theme.values());
         this.theme.setConverter(converter(SettingsViewModel::label));
         this.theme.valueProperty().bindBidirectional(this.model.themeProperty());
+        this.wrap.selectedProperty().bindBidirectional(this.model.wrapProperty());
+        this.whitespace.selectedProperty().bindBidirectional(this.model.whitespaceProperty());
 
         languages();
     }

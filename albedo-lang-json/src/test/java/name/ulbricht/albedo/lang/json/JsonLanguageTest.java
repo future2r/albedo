@@ -61,6 +61,8 @@ final class JsonLanguageTest {
         assertEquals("  ", rules.indent().unit());
         assertTrue(rules.lineComment().isEmpty(), "JSON has no comments");
         assertEquals(Optional.of("//"), new JsoncLanguage().editingRules().lineComment());
+        assertEquals(List.of("\"", "\""), List.of(rules.quotes().characters(),
+                new JsoncLanguage().editingRules().quotes().characters()));
     }
 
     @Test

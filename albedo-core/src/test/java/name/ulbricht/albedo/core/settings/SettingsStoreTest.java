@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.core.settings;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -87,10 +88,13 @@ final class SettingsStoreTest {
         final var chosen = new EditorSettings(Optional.of(LineSeparator.CRLF), OptionalInt.of(4),
                 IndentChoice.spaces(3), Optional.of("Consolas"), OptionalDouble.of(14.5));
         this.store.editorSettings(chosen);
+        assertTrue(this.store.editorSettings().autoClose());
         assertEquals(chosen, new SettingsStore(this.node).editorSettings());
 
         final var tabs = new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.TABS,
                 Optional.empty(), OptionalDouble.empty());
+        this.store.editorSettings(tabs.withAutoClose(false));
+        assertFalse(this.store.editorSettings().autoClose());
         this.store.editorSettings(tabs);
         assertEquals(tabs, this.store.editorSettings(), "values that are empty again are removed");
         this.store.editorSettings(EditorSettings.DEFAULTS);

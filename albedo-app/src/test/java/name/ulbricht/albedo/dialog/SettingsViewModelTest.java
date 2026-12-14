@@ -75,7 +75,7 @@ final class SettingsViewModelTest {
     @Test
     void chosenValuesAreShownAndKept() {
         final var chosen = new Values(new EditorSettings(Optional.of(LineSeparator.CRLF), OptionalInt.of(4),
-                IndentChoice.spaces(2), Optional.of("Consolas"), OptionalDouble.of(14)), Theme.DARK,
+                IndentChoice.spaces(2), Optional.of("Consolas"), OptionalDouble.of(14), false), Theme.DARK, true, true,
                 Map.of("alpha", ALPHA.current(), "beta", BETA.current()));
         final var model = model(chosen);
         assertEquals("Consolas", model.fontFamilyProperty().get());
@@ -83,6 +83,8 @@ final class SettingsViewModelTest {
         assertEquals(4, model.tabWidthProperty().get());
         assertEquals(IndentKind.SPACES, model.indentProperty().get());
         assertEquals(2, model.indentSizeProperty().get());
+        assertEquals(List.of(false, true, true), List.of(model.autoCloseProperty().get(), model.wrapProperty().get(),
+                model.whitespaceProperty().get()));
         assertEquals(Optional.of(LineSeparator.CRLF), model.separatorProperty().get());
         assertEquals(chosen, model.values());
         assertFalse(model.dirtyProperty().get());
@@ -102,6 +104,21 @@ final class SettingsViewModelTest {
         model.fontSizeProperty().set(SIZE);
         assertTrue(model.dirtyProperty().get());
         assertEquals(OptionalDouble.empty(), model.values().editor().fontSize(), "the default again");
+    }
+
+    @Test
+    void theSwitchesCountUntilTheyAreApplied() {
+        final var model = model(defaults());
+        for (final var property : List.of(model.autoCloseProperty(), model.wrapProperty(),
+                model.whitespaceProperty())) {
+            property.set(!property.get());
+            assertTrue(model.dirtyProperty().get(), property.getName());
+            model.apply();
+            assertFalse(model.dirtyProperty().get(), property.getName());
+        }
+        final var applied = model.values();
+        assertEquals(List.of(false, true, true), List.of(applied.editor().autoClose(), applied.wrap(),
+                applied.whitespace()));
     }
 
     @Test
@@ -209,7 +226,7 @@ final class SettingsViewModelTest {
     }
 
     private static Values defaults() {
-        return new Values(EditorSettings.DEFAULTS, Theme.SYSTEM, Map.of("alpha", ALPHA.current(),
+        return new Values(EditorSettings.DEFAULTS, Theme.SYSTEM, false, false, Map.of("alpha", ALPHA.current(),
                 "beta", BETA.current()));
     }
 }

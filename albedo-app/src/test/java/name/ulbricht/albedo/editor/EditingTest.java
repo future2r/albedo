@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 import javafx.event.Event;
 import javafx.scene.Scene;
@@ -15,6 +16,7 @@ import javafx.scene.layout.StackPane;
 
 import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.testing.TestLanguage;
+import name.ulbricht.albedo.spi.Completer;
 import name.ulbricht.albedo.spi.Severity;
 
 import org.junit.jupiter.api.Test;
@@ -278,6 +280,93 @@ final class EditingTest {
             return result;
         });
         assertEquals(List.of(true, false, true, true), wrapped);
+    }
+
+    @Test
+    void bracketsAndQuotesAreClosedAndTheirPartnersTypedOver() throws Exception {
+        final var seen = onFx(() -> {
+            final var editor = editor("");
+            final var result = new ArrayList<String>();
+            type(editor, "f(\"a");
+            result.add(editor.text() + " " + caret(editor));
+            type(editor, "\")");
+            result.add(editor.text() + " " + caret(editor));
+            type(editor, ")");
+            result.add(editor.text() + " " + caret(editor));
+            return result;
+        });
+        assertEquals(List.of("f(\"a\") 0:4", "f(\"a\") 0:6", "f(\"a\")) 0:7"), seen,
+                "a partner typed over once is not typed over again");
+    }
+
+    @Test
+    void backspaceDeletesAnEmptyPairAndASelectionIsEnclosed() throws Exception {
+        final var seen = onFx(() -> {
+            final var editor = editor("x");
+            final var result = new ArrayList<String>();
+            editor.area().select(TextPos.ofLeading(0, 1));
+            type(editor, "(");
+            press(editor, KeyCode.BACK_SPACE);
+            result.add(editor.text() + " " + caret(editor));
+            editor.area().select(TextPos.ZERO, TextPos.ofLeading(0, 1));
+            type(editor, "{");
+            result.add(editor.text() + " " + selection(editor));
+            return result;
+        });
+        assertEquals(List.of("x 0:1", "{x} 0:1-0:2"), seen);
+    }
+
+    @Test
+    void aCompletionReplacesTheLineStartAsOneEdit() throws Exception {
+        final var seen = onFx(() -> {
+            final var editor = editor("<a>\n    x");
+            // the area undoes through its skin, which it gets with the style sheets of a scene
+            new Scene(new StackPane(editor.area())).getRoot().applyCss();
+            editor.editingRules(editor.editingRules().withCompletion("</",
+                    (_, _, _) -> Optional.of(new Completer.Result("a>", Optional.of("")))));
+            editor.area().select(TextPos.ofLeading(1, 5));
+            press(editor, KeyCode.ENTER);
+            type(editor, "</");
+            final var result = new ArrayList<String>(List.of(editor.text(), caret(editor)));
+            editor.area().undo();
+            result.add(editor.text());
+            return result;
+        });
+        assertEquals(List.of("<a>\n    x\n</a>", "2:4", "<a>\n    x\n    <"), seen,
+                "the line gets the indentation of the completion, and undo takes back both at once");
+    }
+
+    @Test
+    void nothingIsClosedWhileItIsSwitchedOff() throws Exception {
+        final var text = onFx(() -> {
+            final var editor = editor("");
+            editor.autoClose(false);
+            type(editor, "(\"");
+            press(editor, KeyCode.BACK_SPACE);
+            return editor.text();
+        });
+        assertEquals("(\"", text, "Backspace is left to the area, which the test does not show");
+    }
+
+    /// Types characters as the keyboard does, each one inserted by the area unless the editor takes it.
+    private static void type(final EditorView editor, final String text) {
+        final var area = editor.area();
+        for (final var character : text.split("")) {
+            final var unchanged = editor.text();
+            final var before = area.getCaretPosition();
+            Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_TYPED, character, "", KeyCode.UNDEFINED, false, false,
+                    false, false));
+            // the area has no skin in the test and inserts nothing itself
+            if (unchanged.equals(editor.text()) && before.equals(area.getCaretPosition())) {
+                final var caret = area.getCaretPosition();
+                area.replaceText(caret, caret, character);
+                area.select(TextPos.ofLeading(caret.index(), caret.offset() + 1));
+            }
+        }
+    }
+
+    private static void press(final EditorView editor, final KeyCode code) {
+        Event.fireEvent(editor.area(), new KeyEvent(KeyEvent.KEY_PRESSED, "", "", code, false, false, false, false));
     }
 
     private static String caret(final EditorView editor) {

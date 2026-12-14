@@ -200,13 +200,15 @@ final class MainViewTest {
 
         final var upper = FormatSettings.defaults().with(TestLanguage.UPPER, true);
         onFx(() -> {
-            model.applySettings(new SettingsDialog.Values(EditorSettings.DEFAULTS, Theme.DARK,
+            model.applySettings(new SettingsDialog.Values(EditorSettings.DEFAULTS, Theme.DARK, true, false,
                     Map.of("alpha", upper)));
             return null;
         });
         assertEquals(EditorSettings.DEFAULTS, store.editorSettings());
         assertEquals(EditorSettings.DEFAULTS, onFx(() -> model.tabs().editorSettings()));
         assertEquals(Theme.DARK, onFx(() -> model.themes().themeProperty().get()));
+        assertEquals(List.of(true, false), onFx(() -> List.of(model.viewProperty().get().wrap(),
+                model.settingsValues().whitespace())), "the switches of the View menu follow the dialog");
         final var kept = store.formatSettings("alpha", List.of(TestLanguage.UPPER, TestLanguage.WIDTH));
         assertEquals(List.of(true, 80), List.of(kept.get(TestLanguage.UPPER), kept.get(TestLanguage.WIDTH)));
     }

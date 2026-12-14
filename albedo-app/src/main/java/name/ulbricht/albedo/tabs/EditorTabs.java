@@ -182,8 +182,9 @@ public final class EditorTabs {
         return this.settings;
     }
 
-    /// Uses what the user chose for every editor: open documents take the indentation, the width of a tab and the
-    /// font at once, and a new document that still has the line separator of the settings before takes the new one.
+    /// Uses what the user chose for every editor: open documents take the indentation, the width of a tab, the
+    /// font and whether brackets are closed at once, and a new document that still has the line separator of the
+    /// settings before takes the new one.
     ///
     /// @param changed the settings
     public void editorSettings(final EditorSettings changed) {
@@ -200,6 +201,7 @@ public final class EditorTabs {
             }
             applyIndent(tab);
             applyFont(tab);
+            tab.editor().autoClose(changed.autoClose());
             tab.update();
         }
     }
@@ -863,6 +865,7 @@ public final class EditorTabs {
         applyIndent(tab);
         applyFont(tab);
         applyView(tab);
+        tab.editor().autoClose(this.settings.autoClose());
         tab.update();
         this.pane.getTabs().add(tab.tab());
         select(tab);

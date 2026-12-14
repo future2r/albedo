@@ -87,13 +87,18 @@ public final class SettingsDialog {
     ///
     /// @param editor what the user chose for every editor
     /// @param theme the theme
+    /// @param wrap whether long lines wrap
+    /// @param whitespace whether spaces and tabs are drawn
     /// @param formats the values of the options of the formatter of each language, by its identifier
-    public record Values(EditorSettings editor, Theme theme, Map<String, FormatSettings> formats) {
+    public record Values(EditorSettings editor, Theme theme, boolean wrap, boolean whitespace,
+            Map<String, FormatSettings> formats) {
 
         /// Checks and copies the values.
         ///
         /// @param editor what the user chose for every editor
         /// @param theme the theme
+        /// @param wrap whether long lines wrap
+        /// @param whitespace whether spaces and tabs are drawn
         /// @param formats the values of the options of the formatters
         public Values {
             Objects.requireNonNull(editor, "editor");

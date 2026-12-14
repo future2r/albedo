@@ -105,11 +105,11 @@ public record TestLanguage(String id, String displayName, Set<String> extensions
         });
     }
 
-    /// Line comments with `//`, brackets `{}` and `()`, indented by two spaces.
+    /// Line comments with `//`, brackets `{}` and `()`, indented by two spaces, and strings in `"`.
     @Override
     public EditingRules editingRules() {
         return EditingRules.NONE.withBrackets("  ", new BracketPair('{', '}'), new BracketPair('(', ')'))
-                .withLineComment("//");
+                .withLineComment("//").withQuotes("\"");
     }
 
     /// Names the charset in a first line `CHARSET <name>`, if the text has one.
