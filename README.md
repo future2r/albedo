@@ -8,7 +8,7 @@ Repository: <https://github.com/future2r/albedo>
 
 ## Status
 
-All 16 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
+All 17 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
 Ctrl+Shift+S, Ctrl+W); a window without documents shows the first shortcuts. Each open file is a tab that marks
 unsaved changes and asks before they are lost; undoing back to the saved text removes the mark. Save As onto a file
 that is open in another tab closes that tab, after asking if it has unsaved changes. The charset of a file comes from its byte
@@ -66,7 +66,7 @@ gives each one a background, also found in the background, again after every edi
 be undone, unless it changes more than a million characters. Ctrl+G or a click on the position
 in the status bar shows Quick Open with `:` and the line of the caret selected, which goes to a line (`:12`) or a
 line and column (`:12:5`) of the selected document. The rules of the language add more: the bracket at the caret and its partner are
-shown, Ctrl+/ comments the selected lines out and in again, Enter keeps the indentation and goes one level deeper
+shown, Ctrl+/ comments the selected lines out and in again, Enter continues a list item or a quote where the language says so, keeps the indentation and goes one level deeper
 after an opening bracket or a start tag, Tab and Shift+Tab move the selected lines, and a closing bracket typed on
 an empty line moves it back. The Edit menu works on whole lines too: Ctrl+D duplicates the selected lines below
 them, Alt+Up and Alt+Down move them past the line next to them, and Ctrl+Shift+K deletes them; each is one edit that
@@ -86,8 +86,9 @@ searches again; the switches and globs are kept in the settings.
 
 View > Structure (Ctrl+Shift+L), the third button of the bar on the left, shows the structure of the selected
 document on the side, also without an opened folder: the members and elements of JSON, the elements of XML with
-the value of their attribute `id`, `name` or `key`, the keys of Properties with the start of their values, the keys
-and items of YAML, and the warnings and errors of a log with their time. It
+the value of their attribute `id`, `name` or `key`, the elements of HTML with their `id` and classes, the keys of
+Properties with the start of their values, the keys and items of YAML, and the warnings and errors of a log with
+their time. It
 is found again in the background whenever typing pauses; an error does not empty it, the structure up to the error
 stays and a line below says that parts are missing, as it does when an object or element has more than 1000 parts
 or the document more than 20 000. The part at the caret is selected as the caret moves, a click or Enter goes to a
@@ -98,7 +99,7 @@ Quick Open finds files, and lists them with their path in the notation of the la
 
 Typing an opening bracket or a quote inserts its partner after the caret, where code goes on: not in a string or a
 comment, and not right before a word. Typing the partner then steps over it, Backspace between it and its opening
-deletes both, and a bracket or quote typed on a selection encloses it. A language can complete more: XML completes
+deletes both, and a bracket or quote typed on a selection encloses it. A language can complete more: XML and HTML complete
 `</` to the end tag of the open element, and an end tag on a line of its own gets the indentation of its start tag.
 Settings > Editor switches all of this off.
 
@@ -282,19 +283,96 @@ an alias below its anchor, and copy the path at the caret, such as `.jobs.build.
 `.jobs.build."runs-on"`. A text that starts with `%YAML` is YAML, one that starts with `---` likely; JSON, which is
 YAML too, stays JSON.
 
+Markdown files (`.md`, `.markdown`, `.mdown`, `.mkd`, `.mkdn`) follow CommonMark with the tables, task lists,
+strikethrough and bare links of GitHub. Headings, emphasis, strong emphasis, code spans and blocks, links and their
+targets, images, quotes, list markers, task boxes, tables, link reference definitions, HTML, comments and front matter
+are coloured; the colours of headings, emphasis, code and links are generic token types of their own. A heading
+underlined on the next line keeps the colour of a paragraph, and emphasis does not run over a line break. The
+structure view shows the headings as a tree. Warnings, with quick fixes, mark a link to a label without definition
+(a definition is added at the end), a label defined twice (either definition goes), a code block that is never
+closed (it is closed at the end), a heading more than one level below the one before (it moves up), a row of a table
+with another number of cells than the header (cells are added or removed), a link to an anchor that no heading
+has (it links to the closest one) and a link to a file of the same folder that does not exist. Formatting removes
+white space at the end of lines but keeps a hard line break, joins blank lines, puts blank lines around headings,
+fences and breaks outside of lists, writes headings with a single space after their `#` and numbers ordered lists
+on; options write every bullet as `-` (a list that another bullet separates stays separate), write underlined
+headings with `#` and align the columns of tables. Code, HTML and front matter stay as they are. Commands insert or
+update a table of contents between `<!-- toc -->` and `<!-- /toc -->`, align the table at the caret, copy the
+link to the heading at or above the caret and tick the tasks of the selected lines. Enter after a list item starts
+the next one, with the next number or an empty task box, and after a quote line continues the quote; Enter on an
+empty item moves a nested item one level out and ends the list at the top. Typing closes brackets. A file whose
+first line is a heading that starts with `#`, or that starts with front matter, could be Markdown; with more
+markup after it, it is likely.
+
+CSV files (`.csv`) and TSV files (`.tsv`, `.tab`) are two languages of one module; the first row is the heading. A
+CSV file separates its fields by a comma, a semicolon or a vertical bar, whichever its first line has most of outside
+of quotes, so the files of spreadsheets that write semicolons work as well; TSV by a tab. In both a field may be in
+double quotes, which hold delimiters, line breaks and doubled quotes, and blanks around a quoted field are padding.
+Every column has a colour of its own, six colours in turn, and the names in the heading are bold; delimiters are
+punctuation, a doubled quote is an escape, and a quote out of place is an error. A quote without its partner, text
+after a closing quote and a quote in a field without quotes are errors; a row with another number of fields than the
+heading, a blank line between the rows of a table with more than one column and a column name that an earlier column
+has are warnings. Quick fixes add the closing quote at the end of its line, move the text into the quotes, quote the
+field, add the missing fields, remove empty fields too many and remove the blank line. Formatting writes every field
+in quotes only if it needs them, or every one if chosen, and can remove the spaces around values; in the heading of a
+CSV file a value with a comma, a semicolon or a vertical bar keeps its quotes, so the first line keeps its delimiter.
+A text with an open quote is not formatted. The structure view lists the columns of the heading, so Go to Symbol finds
+a column by its name. Commands sort the rows by the column of the caret (as numbers if all values are numbers, in a
+table not separated by commas also with a decimal comma such as `1.234,5`, otherwise as texts without regard to case;
+the heading stays on top and rows with the same value keep their order), delete that column, copy its values or the
+whole table as a table of Markdown to the clipboard; for CSV, Align Columns pads the fields with spaces so the
+delimiters of a column stand below each other, counting a tab up to the next multiple of eight and East Asian
+characters and emoji as two columns, and Remove Alignment takes the spaces away again; spaces in a field without
+quotes belong to its value. A file without a known extension whose first lines have the same number of one delimiter
+could be a table, unless they all start with a vertical bar like a table of Markdown. Typing a quote after the
+delimiter, outside of quotes, closes it. In TSV, Tab always inserts a tab, whatever indentation the settings or an
+EditorConfig file prescribe.
+
+HTML files (`.html`, `.htm`) are read as a browser reads them, by an own tokenizer and a lenient tree builder, without
+`java.xml`. Tags, names, attributes, quoted and unquoted values, character references, comments and the document type
+are coloured; the content of a script or a style stays plain up to its end tag, in a title or a text area only
+references are coloured. The tree knows void elements such as `<br>`, elements that may leave out their end tag such
+as `<p>`, `<li>` or `<td>` and what ends them, and SVG and MathML, where `/>` closes an element. Errors are a tag, a
+comment or the document type without its end, an end tag that closes no open element and an end tag of a void
+element; warnings are an element that needs an end tag but has none, `/>` on an HTML element, an attribute that a tag
+has twice, a named reference that HTML does not know (checked against the 2125 names of the standard), an `id` used
+twice, and a document with an `html` element but without `<!DOCTYPE html>`. Quick fixes rename or remove an end tag,
+insert the missing end tags before an end tag or at the end, write `<div/>` as `<div></div>`, remove the second
+attribute, write `&` as `&amp;` and insert the document type. The structure shows the elements as the browser nests
+them, headings with their text and other elements with their `id` and classes, such as `div#main.wide`; Go to Symbol
+writes the path as CSS does, such as `html > body > div#main`. Formatting gives every block, such as a `div`, a list
+or a table, that holds only other blocks lines of its own for its start tag, its content one level deeper and its end
+tag; a paragraph or any element with text or inline elements in it, `pre`, `textarea`, `script`, `style`, SVG and
+MathML stay as written, except that an end tag on a line of its own moves to the indentation of its start tag; a
+text with a mistake in its structure is not formatted, but `/>` on an HTML element does not stop it. Characters a
+charset cannot hold become character references such as `&#x20AC;` in text and attribute values, not in scripts and
+styles. The charset
+comes from `<meta charset>` or `http-equiv="Content-Type"` in the first 1024 bytes; a file that is not valid UTF-8
+and declares none is read as windows-1252, as browsers do. Saving in another charset names it in that `meta`
+element, or adds `<meta charset>` at the start of the head if none ends within the first 1024 bytes. Typing closes
+the quotes of attribute values, Enter goes one level deeper after a start tag that is not void, and `</` is completed
+to the end tag of the open element. A file
+that starts with `<!DOCTYPE html>`, also after comments, is HTML; one that starts with `<html>` is likely HTML.
+
 ## Design
 
 Albedo knows only plain text by itself. Every file format is a language module that implements
-`name.ulbricht.albedo.spi.Language`; Properties, JSON, XML, INI, Log and YAML are the first ones. Everything that concerns one format
-lives in its module only, and the build checks that. A formatter receives the indentation that `.editorconfig`, the
-user or the settings prescribe in `FormatSettings.indent()` and prefers it to an option of its own. The editor indents
-a new line by the `IndentRule` of the language, one level deeper after a line that opens a block, unless the language
-finds the indentation itself from the text up to the caret (`IndentRule.withNext`). A validator that
+`name.ulbricht.albedo.spi.Language`; Properties, JSON, XML, INI, Log, Markdown, CSV, TSV, HTML and YAML are the first
+ones.
+Everything that concerns one format lives in its module only, and the build checks that. A highlighter gives every
+token a `TokenType`, which the themes colour the same way in every language; the types `COLUMN_1` to `COLUMN_6` and
+`HEADER_1` to `HEADER_6` colour the columns of a table and the names in its heading. A formatter receives the
+indentation that `.editorconfig`, the user or the settings prescribe in `FormatSettings.indent()` and prefers it to an
+option of its own; a language whose unit is part of the content, such as the tab of TSV, makes it `IndentRule.fixed`,
+and then nothing replaces it. The editor indents a new line by the `IndentRule` of the language, one level deeper
+after a line that opens a block, unless the language finds the indentation itself from the text up to the caret
+(`IndentRule.withNext`). A validator that
 overrides `Validator.validate(String, ValidationContext)` learns the name of its file and may list and read the other
 files in the same folder, but nothing outside it. A `Diagnostic` may carry `Fix`es, each a title and replacements in
 exactly the text that was checked; the application applies one only while the text is unchanged. An outliner finds the symbols of a document as a tree that
 knows only names, kinds and ranges; core turns them into lines and paths for the structure view and Go to Symbol, and
-the language writes a path in its own notation.
+the language writes a path in its own notation. The rules of editing may hold a `Continuer`, which Enter asks first: it
+begins the next line with a marker, such as the bullet of a list item, or replaces the line up to the caret.
 
 The user interface is made of views in FXML. Each view has a class that loads `<View>.fxml` from next to it, a
 controller that binds the controls and runs their actions, and, where it has state or logic, a view model with
@@ -305,7 +383,7 @@ and the tree; plain questions and messages are alerts.
 ## Plugins
 
 Albedo loads its languages at start from the folder `plugins` next to its launcher (`Albedo.exe` on Windows), or from
-the folder the system property `albedo.plugins` names; Properties, JSON, XML, INI, Log and YAML come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
+the folder the system property `albedo.plugins` names; Properties, JSON, XML, INI, Log, Markdown, CSV, HTML and YAML come as plugins too. A plugin is a modular JAR, an exploded module or a folder of modules that belong
 together, which provides `name.ulbricht.albedo.spi.Language` as a service; it needs no rebuild of Albedo, only a
 restart. Each plugin gets a module layer of its own, so a broken one harms no other. A plugin may use the SPI and
 the modules the application loads itself, among them `java.xml`; it cannot use another plugin or bring a module of

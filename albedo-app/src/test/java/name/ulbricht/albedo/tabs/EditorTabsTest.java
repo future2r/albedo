@@ -50,8 +50,11 @@ import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.editor.Mark;
 import name.ulbricht.albedo.spi.CommandResult;
+import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.FormatSettings;
+import name.ulbricht.albedo.spi.IndentRule;
+import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.theme.Theme;
@@ -69,6 +72,29 @@ final class EditorTabsTest {
 
     private static final TestLanguage ALPHA = TestLanguage.of("alpha");
     private static final TestLanguage BETA = TestLanguage.of("beta");
+    // a language whose Tab always inserts a tab
+    private static final Language GAMMA = new Language() {
+
+        @Override
+        public String id() {
+            return "gamma";
+        }
+
+        @Override
+        public String displayName() {
+            return "Gamma";
+        }
+
+        @Override
+        public Set<String> extensions() {
+            return Set.of("gamma");
+        }
+
+        @Override
+        public EditingRules editingRules() {
+            return EditingRules.NONE.withIndent(IndentRule.fixed("\t"));
+        }
+    };
 
     private final TaskService tasks = new TaskService();
     private DiskWatcher watcher;
@@ -85,7 +111,7 @@ final class EditorTabsTest {
         // the tests pass changes on the disk themselves
         this.watcher = new DiskWatcher(_ -> { });
         final var reader = new DocumentReader(StandardCharsets.ISO_8859_1, LineSeparator.LF);
-        final var resolver = new LanguageResolver(new LanguageRegistry(List.of(ALPHA, BETA)));
+        final var resolver = new LanguageResolver(new LanguageRegistry(List.of(ALPHA, BETA, GAMMA)));
         final var dialogs = new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories());
         this.tabs = onFx(() -> new EditorTabs(this.tasks, reader, resolver, dialogs, new ThemeManager(Theme.LIGHT),
                 this.watcher));
@@ -813,6 +839,28 @@ final class EditorTabsTest {
             return null;
         });
         assertEquals(Indent.Source.EDITOR_CONFIG, onFx(() -> text.indentProperty().get().source()));
+    }
+
+    @Test
+    void aFixedUnitOfTheLanguageStaysWhateverIsPrescribed() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), """
+                root = true
+                [*]
+                indent_style = space
+                indent_size = 4
+                """);
+        final var gamma = open(Files.writeString(this.directory.resolve("a.gamma"), "a\tb"));
+        assertEquals("\t", onFx(() -> gamma.editor().editingRules().indent().unit()));
+        assertEquals(Indent.Source.LANGUAGE, onFx(() -> gamma.indentProperty().get().source()));
+        assertFalse(onFx(() -> this.tabs.indentPrescribed(gamma)));
+        onFx(() -> {
+            this.tabs.editorSettings(new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.spaces(2),
+                    Optional.empty(), OptionalDouble.empty()));
+            this.tabs.chooseIndent(gamma, Optional.of("  "));
+            return null;
+        });
+        assertEquals("\t", onFx(() -> gamma.editor().editingRules().indent().unit()),
+                "neither the settings nor the user replace it");
     }
 
     @Test
