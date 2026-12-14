@@ -1,22 +1,26 @@
 package name.ulbricht.albedo.ui;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
+import javafx.collections.ListChangeListener;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.CheckMenuItem;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.ToggleGroup;
+import javafx.scene.control.Tooltip;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.KeyCharacterCombination;
 import javafx.scene.input.KeyCode;
@@ -26,6 +30,7 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 
 import name.ulbricht.albedo.Messages;
@@ -53,6 +58,8 @@ final class MainController {
     private static final double LINE = 10;
     // how long the zoom waits at least between two steps, so that a touchpad does not race through them
     private static final long STEP_PAUSE = 80_000_000L;
+    // how many files and folders the welcome page lists
+    private static final int WELCOME_ENTRIES = 5;
 
     private final MainViewModel model;
     private final StatusBarView status;
@@ -123,6 +130,14 @@ final class MainController {
     private Label openShortcut;
     @FXML
     private Label openFolderShortcut;
+    @FXML
+    private Menu recentFiles;
+    @FXML
+    private Menu recentFolders;
+    @FXML
+    private VBox welcomeFiles;
+    @FXML
+    private VBox welcomeFolders;
 
     /// Creates the controller.
     ///
@@ -178,6 +193,7 @@ final class MainController {
         this.newShortcut.setText(shortcut("Shortcut+N"));
         this.openShortcut.setText(shortcut("Shortcut+O"));
         this.openFolderShortcut.setText(shortcut("Shortcut+Shift+O"));
+        recent();
 
         this.root.setBottom(this.status.root());
         // a plugin that was not loaded should not go unnoticed; the about dialog says why
@@ -285,6 +301,103 @@ final class MainController {
     @FXML
     private void resetZoom() {
         this.model.resetZoom();
+    }
+
+    /// Fills the menus and the welcome page with the files and folders used last, whenever the lists change; which
+    /// of them still exist is checked when the welcome page appears and when the File menu opens.
+    private void recent() {
+        final var files = this.model.recent().files();
+        final var folders = this.model.recent().folders();
+        recentMenu(this.recentFiles, files, false);
+        recentMenu(this.recentFolders, folders, true);
+        welcomeList(this.welcomeFiles, files, false);
+        welcomeList(this.welcomeFolders, folders, true);
+        this.welcome.visibleProperty().subscribe(shown -> {
+            if (shown) {
+                files.check();
+                folders.check();
+            }
+        });
+    }
+
+    private void recentMenu(final Menu menu, final RecentList list, final boolean folders) {
+        final Runnable fill = () -> {
+            final var items = new ArrayList<MenuItem>();
+            for (final var entry : list.entries()) {
+                final var item = new MenuItem(folders ? entry.path().toString() : fileLabel(entry.path()));
+                item.setMnemonicParsing(false);
+                missing(item.getStyleClass(), entry);
+                item.setOnAction(_ -> openRecent(list, entry, folders));
+                items.add(item);
+            }
+            final var clear = new MenuItem(Messages.get("menu.file.recent.clear"));
+            clear.setOnAction(_ -> list.clear());
+            items.add(new SeparatorMenuItem());
+            items.add(clear);
+            menu.getItems().setAll(items);
+        };
+        list.entries().addListener((ListChangeListener<RecentList.Entry>) _ -> fill.run());
+        fill.run();
+        menu.disableProperty().bind(Bindings.isEmpty(list.entries()));
+    }
+
+    private void welcomeList(final VBox box, final RecentList list, final boolean folders) {
+        // the first child is the title of the list
+        final var title = box.getChildren().getFirst();
+        final Runnable fill = () -> {
+            final var links = list.entries().stream().limit(WELCOME_ENTRIES).map(entry -> {
+                final var name = entry.path().getFileName();
+                final var link = new Hyperlink(name == null ? entry.path().toString() : name.toString());
+                link.setMnemonicParsing(false);
+                link.setTooltip(new Tooltip(folders ? entry.path().toString() : fileLabel(entry.path())));
+                missing(link.getStyleClass(), entry);
+                link.setOnAction(_ -> openRecent(list, entry, folders));
+                return (Node) link;
+            }).toList();
+            box.getChildren().setAll(title);
+            box.getChildren().addAll(links);
+        };
+        list.entries().addListener((ListChangeListener<RecentList.Entry>) _ -> fill.run());
+        fill.run();
+        final var filled = Bindings.isNotEmpty(list.entries());
+        box.visibleProperty().bind(filled);
+        box.managedProperty().bind(filled);
+    }
+
+    /// Opens an entry of a list of the files or folders used last; one that is gone by now is marked, and the user
+    /// is told, as when the check itself fails.
+    private void openRecent(final RecentList list, final RecentList.Entry entry, final boolean folders) {
+        this.model.openRecent(list, entry).whenCompleteAsync((opened, error) -> {
+            if (error != null) {
+                final var cause = error.getCause() == null ? error : error.getCause();
+                ErrorDialog.show(window(), this.model.themes(), Messages.format("error.open", entry.path()),
+                        String.valueOf(cause.getLocalizedMessage()));
+            } else if (!opened) {
+                ErrorDialog.show(window(), this.model.themes(), Messages.format("error.open", entry.path()),
+                        Messages.get(folders ? "error.missingFolder" : "error.missing"));
+            }
+        }, Platform::runLater);
+    }
+
+    /// The name of a file and, after it, its folder.
+    private static String fileLabel(final Path file) {
+        final var name = file.getFileName();
+        final var parent = file.getParent();
+        return name == null || parent == null ? file.toString() : Messages.format("recent.file", name, parent);
+    }
+
+    /// Marks an entry that was found missing: a click removes it.
+    private static void missing(final List<String> styleClass, final RecentList.Entry entry) {
+        if (entry.missing()) {
+            styleClass.add("recent-missing");
+        }
+    }
+
+    // checked when the File menu opens, not its submenus: an open submenu does not show items replaced meanwhile
+    @FXML
+    private void fileMenuShowing() {
+        this.model.recent().files().check();
+        this.model.recent().folders().check();
     }
 
     /// One item for each theme; the selected one follows the theme.

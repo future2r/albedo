@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.nio.file.attribute.FileTime;
 import java.util.Locale;
@@ -325,6 +326,32 @@ final class EditorTabsTest {
         assertEquals("new", Files.readString(file));
         assertFalse(onFx(() -> this.tabs.tabs().contains(other)), "one tab for one file");
         assertEquals(List.of("a.txt"), onFx(() -> this.tabs.tabs().stream().map(EditorTab::name).toList()));
+    }
+
+    @Test
+    void theFilesTheUserOpensOrSavesUnderANewNameAreTold() throws Exception {
+        final var used = new ArrayList<Path>();
+        onFx(() -> {
+            this.tabs.onFileUsed(used::add);
+            return null;
+        });
+        final var first = Files.writeString(this.directory.resolve("first.txt"), "1");
+        final var second = Files.writeString(this.directory.resolve("second.txt"), "2");
+        await(onFx(() -> this.tabs.restore(List.of(second), Optional.empty(), Map.of())));
+        assertEquals(List.of(), onFx(() -> List.copyOf(used)), "the last session is not told");
+        await(onFx(() -> this.tabs.open(List.of(first))));
+        await(onFx(() -> this.tabs.open(List.of(second))));
+        assertEquals(List.of(first, second), onFx(() -> List.copyOf(used)), "also a file that was open already");
+
+        final var third = this.directory.resolve("third.txt");
+        assertTrue(await(onFx(() -> {
+            final var tab = this.tabs.newFile();
+            tab.editor().area().appendText("3");
+            return this.tabs.saveAs(tab, third);
+        })));
+        assertEquals(List.of(first, second, third), onFx(() -> List.copyOf(used)));
+        assertTrue(save(onFx(() -> this.tabs.selectedProperty().get())));
+        assertEquals(3, onFx(used::size), "saving under the same name is not told");
     }
 
     @Test

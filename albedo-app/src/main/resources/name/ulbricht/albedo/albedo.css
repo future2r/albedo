@@ -217,6 +217,37 @@
     -fx-text-fill: -a-text;
 }
 
+.welcome-recent {
+    -fx-spacing: 48;
+    -fx-padding: 24 0 0 0;
+    -fx-alignment: top-center;
+}
+
+.welcome-recent-list {
+    -fx-spacing: 2;
+    -fx-min-width: 160;
+}
+
+.welcome-recent-title {
+    -fx-text-fill: -a-muted;
+    -fx-padding: 0 0 4 4;
+}
+
+.welcome-recent-list .hyperlink {
+    -fx-text-fill: -a-accent;
+}
+
+/* a file or folder of the lists used last that was not found: a click removes it */
+.welcome-recent-list .hyperlink.recent-missing,
+.menu-item.recent-missing > .label {
+    -fx-opacity: 0.5;
+}
+
+.welcome-recent-list .hyperlink.recent-missing .text,
+.menu-item.recent-missing > .label .text {
+    -fx-strikethrough: true;
+}
+
 .editor-tabs {
     -fx-tab-min-height: 24;
 }

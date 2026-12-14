@@ -19,6 +19,7 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -106,6 +107,8 @@ public final class EditorTabs {
     private final EditorConfigLookup editorConfigs = new EditorConfigLookup();
     // the folder whose EditorConfig files a new document follows
     private Supplier<Optional<Path>> folder = Optional::empty;
+    // told about every file the user opened or saved under a new name
+    private Consumer<Path> used = _ -> { };
     // what the user chose for every editor
     private EditorSettings settings = EditorSettings.DEFAULTS;
     private ViewSettings view = ViewSettings.DEFAULTS;
@@ -173,6 +176,14 @@ public final class EditorTabs {
     /// @param supplier tells the folder, empty while none is open
     public void editorConfigFolder(final Supplier<Optional<Path>> supplier) {
         this.folder = supplier;
+    }
+
+    /// Names who is told about every file that the user opened, also when it was open already, and every file a
+    /// document was saved in under a new name; the files of the last session that are opened again are not told.
+    ///
+    /// @param listener receives the file, on the JavaFX thread
+    public void onFileUsed(final Consumer<Path> listener) {
+        this.used = listener;
     }
 
     /// Returns what the user chose for every editor.
@@ -300,6 +311,9 @@ public final class EditorTabs {
             done = done.exceptionally(_ -> null).thenCompose(_ -> read.handleAsync((loaded, error) -> {
                 if (find(file).isPresent()) {
                     select(find(file).get());
+                    if (!quiet) {
+                        this.used.accept(file);
+                    }
                 } else if (error == null && loaded == null) {
                     // the file was open when it was asked for, and its tab was closed since
                     return open(List.of(file), quiet);
@@ -314,6 +328,9 @@ public final class EditorTabs {
                     tab.editor().load(loaded.model());
                     language(tab, loaded.language());
                     add(tab);
+                    if (!quiet) {
+                        this.used.accept(file);
+                    }
                 }
                 return CompletableFuture.<Void>completedFuture(null);
             }, FX).thenCompose(opened -> opened));
@@ -553,7 +570,15 @@ public final class EditorTabs {
 
     /// Saves a document in a chosen file; the method behind [#saveAs(EditorTab)] after its dialog.
     CompletableFuture<Boolean> saveAs(final EditorTab tab, final Path file) {
-        return closeOther(tab, file) ? write(tab, file) : CompletableFuture.completedFuture(false);
+        if (!closeOther(tab, file)) {
+            return CompletableFuture.completedFuture(false);
+        }
+        return write(tab, file).thenApplyAsync(saved -> {
+            if (saved) {
+                this.used.accept(file);
+            }
+            return saved;
+        }, FX);
     }
 
     /// Closes the other document open in a file, so a document can be saved in it.

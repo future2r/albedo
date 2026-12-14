@@ -85,6 +85,7 @@ final class ScreenshotTest {
             render(() -> whitespace(theme), WIDTH, HEIGHT, directory.resolve("whitespace-" + suffix + ".png"));
             render(() -> folder(theme), WIDTH, HEIGHT, directory.resolve("folder-" + suffix + ".png"));
             render(() -> compare(theme), WIDTH, HEIGHT, directory.resolve("compare-" + suffix + ".png"));
+            render(() -> recent(theme), WIDTH, HEIGHT, directory.resolve("recent-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
                     directory.resolve("about-" + suffix + ".png"));
             // the size the dialog takes once styled; a scene without one measures the tabs before they are styled
@@ -179,6 +180,36 @@ final class ScreenshotTest {
             area.appendText("NEXT a comparison\n");
             return tabs.compareWithFile(tab)
                     .thenCompose(_ -> until(() -> tab.comparison().map(view -> view.count() > 0).orElse(false)));
+        });
+        return new Shot(window.root(), window.themes(), ready);
+    }
+
+    /// The welcome page with the files and folders used last, one of them gone; the files lie below `target` like
+    /// the folder of [#folder(Theme)].
+    private static Shot recent(final Theme theme) {
+        final var store = new SettingsStore(InMemoryPreferences.root());
+        try {
+            final var folder = Path.of("target", "recent-" + theme.name().toLowerCase(Locale.ROOT)).toAbsolutePath();
+            delete(folder);
+            final var notes = Files.createDirectories(folder.resolve("notes"));
+            final var docs = Files.createDirectories(folder.resolve("docs"));
+            store.recentFolders().add(folder.resolve("old project"));
+            store.recentFolders().add(docs);
+            store.recentFolders().add(notes);
+            store.recentFiles().add(Files.writeString(docs.resolve("guide.txt"), "A guide\n"));
+            store.recentFiles().add(folder.resolve("removed.txt"));
+            store.recentFiles().add(Files.writeString(notes.resolve("ideas.txt"), "Ideas\n"));
+            store.recentFiles().add(Files.writeString(notes.resolve("plan.one"), "LANGUAGE first\n"));
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        final var window = MainView.load(store, languages(), TASKS, WATCHER);
+        window.themes().themeProperty().set(theme);
+        // the entries that are gone are marked once the check in the background is done; the split pane shows its
+        // items as children only once it is styled
+        final var ready = until(() -> {
+            window.root().applyCss();
+            return window.root().lookupAll(".recent-missing").size() == 2;
         });
         return new Shot(window.root(), window.themes(), ready);
     }

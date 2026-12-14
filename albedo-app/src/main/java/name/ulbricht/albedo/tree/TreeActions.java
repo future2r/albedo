@@ -51,6 +51,7 @@ public final class TreeActions {
     private final FileManager files;
     // asked once, when the user first deletes something
     private CompletableFuture<Boolean> trash;
+    private PathChanges changes = PathChanges.NONE;
 
     private TreeActions(final WorkspaceTree tree, final EditorTabs tabs, final TaskService tasks,
             final ThemeManager themes, final FileManager files) {
@@ -92,6 +93,13 @@ public final class TreeActions {
         return actions;
     }
 
+    /// Names who follows the files and folders that are renamed or deleted, beside the open documents.
+    ///
+    /// @param follower receives the changes, on the JavaFX thread
+    public void follow(final PathChanges follower) {
+        this.changes = follower;
+    }
+
     /// Creates an empty file and opens it.
     ///
     /// @param directory the folder of the file
@@ -123,7 +131,10 @@ public final class TreeActions {
         }
         return change(Messages.format("error.rename", name(path)), path.getParent(),
                 () -> this.tree.watcher().released(path, () -> FileOperations.rename(path, name)),
-                renamed -> this.tabs.moved(path, renamed));
+                renamed -> {
+                    this.tabs.moved(path, renamed);
+                    this.changes.moved(path, renamed);
+                });
     }
 
     /// Deletes a file or folder; the documents in it that have no unsaved changes are closed.
@@ -151,6 +162,7 @@ public final class TreeActions {
                 failed(Messages.format("error.delete", name(path)), error);
             } else {
                 this.tabs.deleted(path);
+                this.changes.deleted(path);
             }
             return shown.thenApply(_ -> error == null);
         }, FX).thenCompose(deleted -> deleted);

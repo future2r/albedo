@@ -40,6 +40,13 @@ file manager of the system. A deleted file goes to the trash; without a trash Al
 Open documents follow a renamed file or folder, and a new name finds the language again; a deleted file closes its
 document unless it has unsaved changes. A file that is being saved is neither renamed nor deleted.
 
+File > Recent Files and File > Recent Folders list the last ten files that were opened or saved under a new name and
+the last ten folders that were opened, the most recent first; the files and folders of the last session that are
+opened again at the start do not count. Without a document the welcome page shows the first five of each as links.
+The lists follow what is renamed or deleted in the tree. Whether an entry still exists is checked in the background
+when a list is shown; one that is gone is crossed out and stays until a click removes it or it exists again, and Clear
+List empties a list. The lists are kept in the settings.
+
 The editor finds and replaces text in a bar below it (Ctrl+F, Ctrl+H, F3 and Shift+F3), with switches for case, whole
 words and regular expressions (`$1` in the replacement); it searches in the background, counts the matches and
 gives each one a background, also found in the background, again after every edit. Replace All is one edit that can

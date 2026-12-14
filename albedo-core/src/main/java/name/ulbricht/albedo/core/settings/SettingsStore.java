@@ -31,6 +31,8 @@ public final class SettingsStore {
     private static final String MAXIMIZED = "maximized";
     private static final String FILES = "files";
     private static final String SESSION = "session";
+    private static final String RECENT = "recent";
+    private static final String FOLDERS = "folders";
     private static final String FOLDER = "folder";
     private static final String SELECTED = "selected";
     private static final String LANGUAGES = "languages";
@@ -111,6 +113,20 @@ public final class SettingsStore {
     /// @return the directories, stored in the child node `files`
     public LastDirectories lastDirectories() {
         return new LastDirectories(this.node.node(FILES));
+    }
+
+    /// Returns the files that were opened or saved last.
+    ///
+    /// @return the files, stored in the child node `recent/files`
+    public RecentPaths recentFiles() {
+        return new RecentPaths(this.node.node(RECENT).node(FILES));
+    }
+
+    /// Returns the folders that were opened last.
+    ///
+    /// @return the folders, stored in the child node `recent/folders`
+    public RecentPaths recentFolders() {
+        return new RecentPaths(this.node.node(RECENT).node(FOLDERS));
     }
 
     /// Reads what was open when Albedo was closed last. Paths that are no longer valid are left out; whether the

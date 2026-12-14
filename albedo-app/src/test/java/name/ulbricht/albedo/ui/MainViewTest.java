@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
@@ -20,11 +21,14 @@ import java.util.function.Consumer;
 
 import javafx.event.Event;
 import javafx.scene.Node;
+import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.CheckMenuItem;
+import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
+import javafx.scene.control.SplitPane;
 import javafx.scene.control.TreeItem;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCombination;
@@ -171,6 +175,80 @@ final class MainViewTest {
         assertFalse(onFx(compare::isDisable), "unsaved changes");
         onFx(() -> this.window.tabs().newFile().editor().area().appendText("new"));
         assertTrue(onFx(compare::isDisable), "no file");
+    }
+
+    @Test
+    void theFilesAndFoldersUsedLastAreOfferedInTheFileMenuAndOnTheWelcomePage() throws Exception {
+        final var store = new SettingsStore(InMemoryPreferences.root());
+        final var project = Files.createDirectory(this.directory.resolve("project"));
+        final var gone = this.directory.resolve("gone");
+        store.recentFolders().add(gone);
+        store.recentFolders().add(project);
+        final var window = onFx(() -> MainView.load(store, new LanguageRegistry(List.of(TestLanguage.of("alpha"))),
+                this.tasks, this.watcher));
+        final var files = onFx(() -> submenu(window, "menu.file.recentFiles"));
+        final var folders = onFx(() -> submenu(window, "menu.file.recentFolders"));
+        assertTrue(onFx(files::isDisable), "no file was used yet");
+        assertEquals(List.of(project.toString(), gone.toString(), "", Messages.get("menu.file.recent.clear")),
+                onFx(() -> texts(folders)));
+
+        // the welcome page checks which entries still exist as soon as it is shown
+        assertEquals(List.of("project", "gone"),
+                onFx(() -> links(window).stream().map(Hyperlink::getText).toList()));
+        eventually("the folder that is gone is marked", () -> links(window).stream()
+                .filter(link -> link.getStyleClass().contains("recent-missing")).count() == 1);
+        assertTrue(onFx(() -> folders.getItems().get(1).getStyleClass().contains("recent-missing")));
+
+        final var file = Files.writeString(this.directory.resolve("notes.alpha"), "notes");
+        await(onFx(() -> window.tabs().open(List.of(file))));
+        assertFalse(onFx(files::isDisable), "a file was opened");
+        assertEquals(Messages.format("recent.file", "notes.alpha", this.directory),
+                onFx(() -> files.getItems().getFirst().getText()));
+        assertEquals(List.of(file), store.recentFiles().paths(), "kept in the settings");
+
+        // a click on an entry that is gone removes it
+        onFx(() -> {
+            folders.getItems().get(1).fire();
+            return null;
+        });
+        assertEquals(List.of(project), store.recentFolders().paths());
+        onFx(() -> {
+            files.getItems().getLast().fire();
+            return null;
+        });
+        assertTrue(onFx(files::isDisable), "the list was cleared");
+        assertEquals(List.of(), store.recentFiles().paths());
+
+        // the File menu checks before a submenu opens, because an open submenu keeps showing its old items
+        Files.delete(project);
+        onFx(() -> {
+            menu(window, "menu.file").getOnShowing().handle(new Event(Menu.ON_SHOWING));
+            return null;
+        });
+        eventually("the folder deleted meanwhile is marked",
+                () -> folders.getItems().getFirst().getStyleClass().contains("recent-missing"));
+    }
+
+    @Test
+    void aRecentFolderThatIsGoneIsMarkedInsteadOfOpened() throws Exception {
+        final var store = new SettingsStore(InMemoryPreferences.root());
+        final var project = Files.createDirectory(this.directory.resolve("project"));
+        final var gone = this.directory.resolve("gone");
+        store.recentFolders().add(gone);
+        store.recentFolders().add(project);
+        final var model = onFx(() -> new MainViewModel(store, new LanguageRegistry(List.of(TestLanguage.of("alpha"))),
+                this.tasks, this.watcher));
+        final var folders = model.recent().folders();
+        // not checked yet: the entry is not marked, but it is gone
+        final var entry = onFx(() -> folders.entries().getLast());
+        assertFalse(entry.missing());
+        assertFalse(await(onFx(() -> model.openRecent(folders, entry))));
+        assertEquals(List.of(new RecentList.Entry(project, false), new RecentList.Entry(gone, true)),
+                onFx(() -> List.copyOf(folders.entries())), "marked, and its place is kept");
+        assertTrue(onFx(() -> model.tree().workspaceProperty().get() == null), "no folder was opened");
+
+        assertTrue(await(onFx(() -> model.openRecent(folders, folders.entries().getFirst()))));
+        assertEquals(project, onFx(() -> model.tree().workspaceProperty().get().root()));
     }
 
     @Test
@@ -357,9 +435,34 @@ final class MainViewTest {
     }
 
     private Menu menu(final String key) {
-        final var bar = (MenuBar) ((BorderPane) this.window.root()).getTop();
+        return menu(this.window, key);
+    }
+
+    private static Menu menu(final MainView window, final String key) {
+        final var bar = (MenuBar) ((BorderPane) window.root()).getTop();
         return bar.getMenus().stream().filter(menu -> menu.getText().equals(Messages.get(key)))
                 .findFirst().orElseThrow();
+    }
+
+    /// Returns a submenu of the File menu; called on the JavaFX thread.
+    private static Menu submenu(final MainView window, final String key) {
+        return menu(window, "menu.file").getItems().stream()
+                .filter(item -> Messages.get(key).equals(item.getText()))
+                .map(Menu.class::cast).findFirst().orElseThrow();
+    }
+
+    /// Returns the links of the welcome page to the files and folders used last; called on the JavaFX thread.
+    private static List<Hyperlink> links(final MainView window) {
+        // without a scene the split pane has no skin, which would make its items its children
+        final var split = (SplitPane) ((BorderPane) window.root()).getCenter();
+        return split.getItems().stream().flatMap(item -> item.lookupAll(".welcome-recent-list").stream())
+                .flatMap(list -> ((Parent) list).getChildrenUnmodifiable().stream())
+                .filter(Hyperlink.class::isInstance).map(Hyperlink.class::cast).toList();
+    }
+
+    /// Returns the texts of the items of a menu, an empty one for a separator; called on the JavaFX thread.
+    private static List<String> texts(final Menu menu) {
+        return menu.getItems().stream().map(item -> Objects.toString(item.getText(), "")).toList();
     }
 
     /// Returns the file selected in the tree; called on the JavaFX thread.

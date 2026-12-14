@@ -155,6 +155,29 @@ final class TreeActionsTest {
         assertFalse(onFx(() -> this.tabs.tabs().contains(notes)));
     }
 
+    @Test
+    void renamedAndDeletedPathsAreFollowed() throws Exception {
+        final var changes = new ArrayList<String>();
+        onFx(() -> {
+            this.actions.follow(new PathChanges() {
+
+                @Override
+                public void moved(final Path from, final Path to) {
+                    changes.add(from.getFileName() + " > " + to.getFileName());
+                }
+
+                @Override
+                public void deleted(final Path path) {
+                    changes.add("- " + path.getFileName());
+                }
+            });
+            return null;
+        });
+        await(onFx(() -> this.actions.rename(this.directory.resolve("notes.alpha"), "notes.beta"))).orElseThrow();
+        assertTrue(await(onFx(() -> this.actions.delete(this.directory.resolve("src"), true))));
+        assertEquals(List.of("notes.alpha > notes.beta", "- src"), onFx(() -> List.copyOf(changes)));
+    }
+
     private EditorTab open(final Path file) throws Exception {
         onFx(() -> this.tabs.open(List.of(file)));
         eventually("the file is open", () -> this.tabs.tabs().stream().anyMatch(tab -> tab.document().isFile(file)));

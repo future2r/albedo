@@ -9,6 +9,7 @@
 <?import javafx.scene.image.ImageView?>
 <?import javafx.scene.layout.BorderPane?>
 <?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
 <?import javafx.scene.layout.StackPane?>
 <?import javafx.scene.layout.VBox?>
 
@@ -22,11 +23,15 @@
             fx:id="root" styleClass="main-window">
     <top>
         <MenuBar>
-            <Menu text="%menu.file">
+            <Menu text="%menu.file" onShowing="#fileMenuShowing">
                 <MenuItem text="%menu.file.new" accelerator="Shortcut+N" onAction="#newFile"/>
                 <MenuItem text="%menu.file.open" accelerator="Shortcut+O" onAction="#open"/>
                 <MenuItem text="%menu.file.openFolder" accelerator="Shortcut+Shift+O" onAction="#openFolder"/>
                 <MenuItem fx:id="closeFolder" text="%menu.file.closeFolder" onAction="#closeFolder"/>
+                <SeparatorMenuItem/>
+                <!-- their items are the files and folders used last; opening the File menu checks which still exist -->
+                <Menu fx:id="recentFiles" text="%menu.file.recentFiles"/>
+                <Menu fx:id="recentFolders" text="%menu.file.recentFolders"/>
                 <SeparatorMenuItem/>
                 <MenuItem fx:id="save" text="%menu.file.save" accelerator="Shortcut+S" onAction="#save"/>
                 <MenuItem fx:id="saveAs" text="%menu.file.saveAs" accelerator="Shortcut+Shift+S" onAction="#saveAs"/>
@@ -122,6 +127,15 @@
                         <Label fx:id="openFolderShortcut" styleClass="welcome-shortcut"
                                GridPane.rowIndex="2" GridPane.columnIndex="1"/>
                     </GridPane>
+                    <!-- the files and folders used last, as links; a list without entries is hidden -->
+                    <HBox styleClass="welcome-recent">
+                        <VBox fx:id="welcomeFiles" styleClass="welcome-recent-list">
+                            <Label text="%welcome.recentFiles" styleClass="welcome-recent-title"/>
+                        </VBox>
+                        <VBox fx:id="welcomeFolders" styleClass="welcome-recent-list">
+                            <Label text="%welcome.recentFolders" styleClass="welcome-recent-title"/>
+                        </VBox>
+                    </HBox>
                 </VBox>
             </StackPane>
         </SplitPane>

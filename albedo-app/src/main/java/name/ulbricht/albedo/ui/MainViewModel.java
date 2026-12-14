@@ -64,6 +64,7 @@ final class MainViewModel {
     private final ThemeManager themes;
     private final EditorTabs tabs;
     private final WorkspaceTree tree;
+    private final RecentViewModel recent;
     // how the editors show their text, switched in the View menu
     private final ObjectProperty<ViewSettings> view;
 
@@ -93,7 +94,9 @@ final class MainViewModel {
         this.tree = new WorkspaceTree(tasks, watcher, file -> this.tabs.open(List.of(file)));
         this.tabs.editorConfigFolder(
                 () -> Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root));
-        TreeActions.install(this.tree, this.tabs, tasks, this.themes, FileManager.system());
+        this.recent = new RecentViewModel(settings, tasks);
+        this.tabs.onFileUsed(this.recent.files()::add);
+        TreeActions.install(this.tree, this.tabs, tasks, this.themes, FileManager.system()).follow(this.recent);
         // the tree shows the selected document, also after it was saved under another name; two tabs may have the
         // same name, so a new selection counts on its own
         this.tabs.selectedProperty().subscribe(_ -> revealSelected());
@@ -335,10 +338,47 @@ final class MainViewModel {
                 List.<FormatOption<?>>of())).orElse(List.of());
     }
 
-    /// Opens a folder in the tree.
+    /// Opens a folder in the tree and puts it at the top of the folders used last.
     ///
     /// @param folder the folder
     void openFolder(final Path folder) {
+        this.recent.folders().add(folder);
+        show(folder);
+    }
+
+    /// Returns the files and folders that were used last.
+    ///
+    /// @return the lists
+    RecentViewModel recent() {
+        return this.recent;
+    }
+
+    /// Opens a file or folder of a list of the ones used last; an entry that was found missing is removed instead.
+    /// Whether it still exists is checked in the background first: one that is gone now is marked and not opened.
+    ///
+    /// @param list the list
+    /// @param entry the entry
+    /// @return completes on the JavaFX thread with `false` if the entry was found gone, `true` otherwise
+    CompletableFuture<Boolean> openRecent(final RecentList list, final RecentList.Entry entry) {
+        if (entry.missing()) {
+            list.remove(entry);
+            return CompletableFuture.completedFuture(true);
+        }
+        final var path = entry.path();
+        return this.tasks.submit(() -> list.exists(path)).thenApplyAsync(exists -> {
+            if (!exists) {
+                list.missing(path);
+            } else if (list == this.recent.folders()) {
+                openFolder(path);
+            } else {
+                this.tabs.open(List.of(path));
+            }
+            return exists;
+        }, FX);
+    }
+
+    /// Shows a folder in the tree.
+    private void show(final Path folder) {
         this.tree.open(folder).thenRun(this::revealSelected);
     }
 
@@ -404,7 +444,7 @@ final class MainViewModel {
         session.folder().ifPresent(folder -> this.tasks.submit(() -> Files.isDirectory(folder))
                 .thenAcceptAsync(exists -> {
                     if (exists && this.tree.workspaceProperty().get() == null) {
-                        openFolder(folder);
+                        show(folder);
                     }
                 }, FX));
         this.tabs.restore(session.files(), session.selected(), session.languages());
