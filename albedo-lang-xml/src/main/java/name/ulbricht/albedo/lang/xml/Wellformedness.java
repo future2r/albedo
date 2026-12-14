@@ -9,6 +9,7 @@ import java.util.Optional;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.parsers.SAXParserFactory;
+import javax.xml.validation.Schema;
 
 import org.xml.sax.Attributes;
 import org.xml.sax.InputSource;
@@ -19,11 +20,15 @@ import org.xml.sax.ext.DefaultHandler2;
 
 /// Checks with the XML parser of the JDK whether a text is well-formed. Nothing is loaded from outside: neither an
 /// external document type nor external entities, and the limits of secure processing apply, except the one on the
-/// depth of elements, which a deep but harmless document would break.
+/// depth of elements, which a deep but harmless document would break. With a schema, the same parser also reports the
+/// errors of validity.
 final class Wellformedness {
 
     // the system identifier of the text, which tells its positions from those in the replacement text of an entity
     private static final String TEXT = "albedo:text";
+
+    /// How many errors of validity are reported at most.
+    static final int MAX_INVALID = 100;
 
     private Wellformedness() {
     }
@@ -40,7 +45,22 @@ final class Wellformedness {
     /// @param text the text; lines are separated by `\n`
     /// @return the first error, empty if the text is well-formed
     static Optional<Error> check(final String text) {
-        final var tracker = new Tracker();
+        return parse(text, Optional.empty(), new Tracker(text, Optional.empty()));
+    }
+
+    /// Checks a well-formed text against a schema.
+    ///
+    /// @param text the text; lines are separated by `\n`
+    /// @param schema the schema
+    /// @return the errors of validity, at most [#MAX_INVALID], and the error that stopped the parser, if one did;
+    ///     ordered as the parser found them
+    static List<Error> validate(final String text, final Schema schema) {
+        final var invalid = new ArrayList<Error>();
+        parse(text, Optional.of(schema), new Tracker(text, Optional.of(invalid))).ifPresent(invalid::add);
+        return List.copyOf(invalid);
+    }
+
+    private static Optional<Error> parse(final String text, final Optional<Schema> schema, final Tracker tracker) {
         try {
             final var factory = SAXParserFactory.newInstance();
             factory.setNamespaceAware(true);
@@ -48,9 +68,15 @@ final class Wellformedness {
             factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
             factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
             factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            schema.ifPresent(factory::setSchema);
             final var parser = factory.newSAXParser();
             // no limit; the limits on the expansion of entities stay
             parser.setProperty("jdk.xml.maxElementDepth", "0");
+            if (schema.isPresent()) {
+                // the schema is given: the hints in the text load nothing more, neither schemas nor document types
+                parser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+                parser.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+            }
             final var reader = parser.getXMLReader();
             reader.setEntityResolver((_, _) -> new InputSource(new StringReader("")));
             reader.setContentHandler(tracker);
@@ -86,11 +112,19 @@ final class Wellformedness {
     /// column the parser counts in that replacement text, is placed at the reference in the text.
     private static final class Tracker extends DefaultHandler2 {
 
+        private final String text;
+        // where the errors of validity go; there are none without a schema
+        private final Optional<List<Error>> invalid;
         private Locator locator;
         private int line = 1;
         private int column = 1;
         private final List<String> entered = new ArrayList<>();
         private int depth;
+
+        Tracker(final String text, final Optional<List<Error>> invalid) {
+            this.text = text;
+            this.invalid = invalid;
+        }
 
         @Override
         public void setDocumentLocator(final Locator locator) {
@@ -99,7 +133,9 @@ final class Wellformedness {
 
         @Override
         public void error(final SAXParseException exception) {
-            // errors of validity: this is no validating parser
+            // errors of validity, which only a schema brings
+            this.invalid.filter(errors -> errors.size() < MAX_INVALID).ifPresent(errors ->
+                    errors.add(new Error(offset(this.text, exception), String.valueOf(exception.getMessage()))));
         }
 
         @Override

@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.Set;
 
+import name.ulbricht.albedo.spi.FormatOption;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.Match;
 
@@ -108,6 +109,8 @@ final class XmlLanguageTest {
         assertTrue(this.language.highlighter().isPresent());
         assertTrue(this.language.validator().isPresent());
         assertTrue(this.language.formatter().isPresent());
+        assertEquals(List.of("indent", "compact"),
+                this.language.formatter().orElseThrow().options().stream().map(FormatOption::id).toList());
         assertTrue(this.language.escaper().isPresent());
         assertEquals(StandardCharsets.UTF_8, this.language.defaultCharset());
     }

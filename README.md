@@ -164,9 +164,16 @@ the caret.
 XML files (`.xml`, `.xsd`, `.xsl`, `.xslt`, `.svg`, `.pom`) take their charset from the XML declaration when they have
 no byte order mark. Tags, names, attributes, values, references, comments, CDATA sections, processing instructions
 and the document type are coloured. The JDK's parser checks that a text is well-formed and marks the first error;
-nothing is loaded from outside, neither an external document type nor external entities. Formatting puts every tag,
-comment and instruction on a line of its own, indented by its depth; an element with text in it, or with
-`xml:space="preserve"`, keeps its content as it is, and references and the document type stay as written. Characters
+nothing is loaded from outside, neither an external document type nor external entities. When the root element names
+its schemas with `xsi:noNamespaceSchemaLocation` or `xsi:schemaLocation` and they lie in the folder of the file, a
+well-formed text is also checked against them, with the schemas they include or import from that folder; the errors
+are marked at the names of their tags, and the text is checked again when a schema changes, in an editor or on the
+disk. Schemas elsewhere, such as on the web, are left out without a word; a schema in the folder that is missing or
+wrong is a warning at its location. Formatting puts every tag, comment and instruction on a line of its own, indented
+by its depth; an element with text in it, or with `xml:space="preserve"`, keeps its content as it is, and references
+and the document type stay as written. Compact, the items follow each other without the line breaks and indentation
+between them and tags keep only the spaces they need; spaces within a line inside an element, which may separate
+words, comments and the content of such elements stay. Characters
 a charset cannot hold become character references such as `&#x20AC;` in text and attribute values. Saving in another
 charset names it in the XML declaration, so the file is read back in the same charset. A file that starts
 with an XML declaration is XML; one that starts with a tag, a comment or a document type is likely XML, unless it is

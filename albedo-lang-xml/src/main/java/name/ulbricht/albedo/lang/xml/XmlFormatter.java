@@ -18,6 +18,11 @@ import name.ulbricht.albedo.spi.Formatter;
 /// or a paragraph with markup in it, keeps its content as it is, and so does one with `xml:space="preserve"`; the
 /// items themselves, tags with their attributes too, are kept as written.
 ///
+/// Compact, the items follow each other without the white space between them that spans lines; white space within
+/// a line inside an element stays, since it may separate words. Every tag outside of the elements that are kept is
+/// written with as little white space inside it as it needs; comments, instructions, references and the document
+/// type stay as written.
+///
 /// The well-formedness is checked with the JDK's parser first; a text with an error is not formatted. The JDK's own
 /// serializer is not used for the layout, since it would change what it writes: it resolves references and drops
 /// the document type.
@@ -26,11 +31,14 @@ final class XmlFormatter implements Formatter {
     /// How many spaces one level is indented.
     static final FormatOption<Integer> INDENT = FormatOption.number("indent", Texts.get("option.indent"), 2, 1, 16);
 
+    /// Whether everything is written without white space between the items.
+    static final FormatOption<Boolean> COMPACT = FormatOption.flag("compact", Texts.get("option.compact"), false);
+
     private static final Pattern PRESERVE = Pattern.compile("\\sxml:space\\s*=\\s*([\"'])preserve\\1");
 
     @Override
     public List<FormatOption<?>> options() {
-        return List.of(INDENT);
+        return List.of(INDENT, COMPACT);
     }
 
     @Override
@@ -45,6 +53,9 @@ final class XmlFormatter implements Formatter {
         final var items = Markup.items(text);
         final var ends = new HashMap<Integer, Integer>();
         final var kept = kept(text, items, ends);
+        if (settings.get(COMPACT)) {
+            return compact(text, items, kept, ends);
+        }
         final var unit = settings.indentUnit(INDENT);
         final var out = new StringBuilder(text.length());
         var depth = 0;
@@ -79,6 +90,50 @@ final class XmlFormatter implements Formatter {
                 if (item.kind() == Markup.Kind.START) {
                     depth++;
                 }
+            }
+        }
+        if (text.endsWith("\n")) {
+            out.append('\n');
+        }
+        return out.toString();
+    }
+
+    // the items one after the other, without the white space between them that spans lines; white space within a line
+    // inside an element may separate words, such as between two emphasized ones in a paragraph, so it stays
+    private static String compact(final String text, final List<Markup.Item> items, final Set<Integer> kept,
+            final Map<Integer, Integer> ends) throws FormatException {
+        final var out = new StringBuilder(text.length());
+        var depth = 0;
+        for (var i = 0; i < items.size(); i++) {
+            final var item = items.get(i);
+            switch (item.kind()) {
+                case TEXT -> {
+                    final var space = item.text(text);
+                    if (!Markup.isBlank(space)) {
+                        throw new FormatException(Texts.get("format.text"), item.start());
+                    }
+                    if (depth > 0 && space.indexOf('\n') < 0) {
+                        out.append(space);
+                    }
+                }
+                case END -> {
+                    depth--;
+                    out.append(Markup.normalizeTag(item.text(text)));
+                }
+                case START -> {
+                    out.append(Markup.normalizeTag(item.text(text)));
+                    depth++;
+                    if (kept.contains(i)) {
+                        // the content stays as it is; only its own tags lose their white space
+                        final var end = ends.get(i);
+                        out.append(text, item.end(), items.get(end).start())
+                                .append(Markup.normalizeTag(items.get(end).text(text)));
+                        i = end;
+                        depth--;
+                    }
+                }
+                case EMPTY -> out.append(Markup.normalizeTag(item.text(text)));
+                default -> out.append(item.text(text));
             }
         }
         if (text.endsWith("\n")) {

@@ -102,6 +102,100 @@ final class Markup {
         return text.chars().allMatch(c -> c == ' ' || c == '\t' || c == '\r' || c == '\n');
     }
 
+    /// An attribute of a start tag, as written.
+    ///
+    /// @param name the name with its prefix, if it has one
+    /// @param value the value without its quotes; references in it are not resolved
+    /// @param valueStart the index of the first character of the value in the whole text
+    record Attribute(String name, String value, int valueStart) {
+    }
+
+    /// Lists the attributes of a start tag or an empty-element tag.
+    ///
+    /// @param text the whole text
+    /// @param tag the tag
+    /// @return the attributes, in the order they are written; those that are not complete are left out
+    static List<Attribute> attributes(final String text, final Item tag) {
+        final var attributes = new ArrayList<Attribute>();
+        var i = tag.start() + 1;
+        // the name of the element
+        while (i < tag.end() && !isSpace(text.charAt(i)) && text.charAt(i) != '/' && text.charAt(i) != '>') {
+            i++;
+        }
+        while (i < tag.end()) {
+            while (i < tag.end() && isSpace(text.charAt(i))) {
+                i++;
+            }
+            final var nameStart = i;
+            while (i < tag.end() && !isSpace(text.charAt(i)) && "=/>".indexOf(text.charAt(i)) < 0) {
+                i++;
+            }
+            if (i == nameStart) {
+                break;
+            }
+            final var name = text.substring(nameStart, i);
+            while (i < tag.end() && isSpace(text.charAt(i))) {
+                i++;
+            }
+            if (i >= tag.end() || text.charAt(i) != '=') {
+                break;
+            }
+            i++;
+            while (i < tag.end() && isSpace(text.charAt(i))) {
+                i++;
+            }
+            if (i >= tag.end() || text.charAt(i) != '"' && text.charAt(i) != '\'') {
+                break;
+            }
+            final var end = text.indexOf(text.charAt(i), i + 1);
+            if (end < 0 || end >= tag.end()) {
+                break;
+            }
+            attributes.add(new Attribute(name, text.substring(i + 1, end), i + 1));
+            i = end + 1;
+        }
+        return attributes;
+    }
+
+    /// Writes a tag with as little white space as it needs: one space between its name and each attribute, none around
+    /// the `=` of an attribute and none before `>` or `/>`. The values of the attributes stay as they are.
+    ///
+    /// @param tag a start tag, an empty-element tag or an end tag
+    /// @return the tag
+    static String normalizeTag(final String tag) {
+        final var out = new StringBuilder(tag.length());
+        var quote = (char) 0;
+        var space = false;
+        for (var i = 0; i < tag.length(); i++) {
+            final var c = tag.charAt(i);
+            if (quote != 0) {
+                out.append(c);
+                if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (isSpace(c)) {
+                space = true;
+                continue;
+            }
+            final var closing = c == '>' || c == '/' && tag.startsWith("/>", i);
+            if (space && !out.isEmpty() && c != '=' && !closing && out.charAt(out.length() - 1) != '=') {
+                out.append(' ');
+            }
+            space = false;
+            if (c == '"' || c == '\'') {
+                quote = c;
+            }
+            out.append(c);
+        }
+        return out.toString();
+    }
+
+    private static boolean isSpace(final char c) {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+    }
+
     private static int after(final String text, final String end, final int from) {
         final var found = text.indexOf(end, from);
         return found < 0 ? text.length() : found + end.length();

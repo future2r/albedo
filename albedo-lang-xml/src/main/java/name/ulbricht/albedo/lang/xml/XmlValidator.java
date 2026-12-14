@@ -1,23 +1,99 @@
 package name.ulbricht.albedo.lang.xml;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 
 import name.ulbricht.albedo.spi.Diagnostic;
 import name.ulbricht.albedo.spi.Severity;
+import name.ulbricht.albedo.spi.ValidationContext;
 import name.ulbricht.albedo.spi.Validator;
 
 /// Reports the first error that makes a text not well-formed, as the XML parser of the JDK finds it. An empty text
 /// is not yet wrong.
+///
+/// A well-formed text whose root element names its schemas with `xsi:noNamespaceSchemaLocation` or
+/// `xsi:schemaLocation` is also checked against them, as long as they are files in the folder of the text; schemas
+/// elsewhere, such as on the web, are left out without a word. A schema in the folder that is missing or wrong gives
+/// a warning at its location.
 final class XmlValidator implements Validator {
 
     @Override
     public List<Diagnostic> validate(final String text) {
+        return validate(text, ValidationContext.NONE);
+    }
+
+    @Override
+    public List<Diagnostic> validate(final String text, final ValidationContext context) {
         if (Markup.isBlank(text)) {
             return List.of();
         }
-        return Wellformedness.check(text)
-                .map(error -> List.of(new Diagnostic(error.offset(), error.offset() < text.length() ? 1 : 0,
-                        Severity.ERROR, error.message())))
-                .orElse(List.of());
+        final var error = Wellformedness.check(text);
+        if (error.isPresent()) {
+            return List.of(new Diagnostic(error.get().offset(), error.get().offset() < text.length() ? 1 : 0,
+                    Severity.ERROR, error.get().message()));
+        }
+        if (context.fileName().isEmpty()) {
+            // a text that was never saved has no folder
+            return List.of();
+        }
+        final var found = SchemaHints.find(text);
+        final var problems = new ArrayList<Diagnostic>();
+        found.unpaired().ifPresent(hint -> problems.add(warning(hint, Texts.get("schema.pairs"))));
+        final var files = new LinkedHashMap<String, String>();
+        // where each schema is named, for its problems
+        final var hints = new HashMap<String, SchemaHints.Hint>();
+        for (final var hint : found.hints()) {
+            final var name = SchemaHints.fileName(hint.location());
+            if (name.isEmpty() || files.containsKey(name.get())) {
+                continue;
+            }
+            final var schema = context.read(name.get());
+            if (schema.isEmpty()) {
+                problems.add(warning(hint, Texts.format("schema.missing", name.get())));
+                continue;
+            }
+            files.put(name.get(), schema.get());
+            hints.put(name.get(), hint);
+        }
+        if (!files.isEmpty()) {
+            final var compiled = Schemas.compile(files, context);
+            final var first = hints.get(files.firstEntry().getKey());
+            compiled.problem().ifPresent(problem ->
+                    problems.add(warning(hints.getOrDefault(problem.file(), first), problem.message())));
+            compiled.schema().ifPresent(schema -> {
+                final var items = Markup.items(text);
+                Wellformedness.validate(text, schema).forEach(invalid -> problems.add(invalid(text, items, invalid)));
+            });
+        }
+        problems.sort(Comparator.comparingInt(Diagnostic::offset));
+        return List.copyOf(problems);
+    }
+
+    private static Diagnostic warning(final SchemaHints.Hint hint, final String message) {
+        return new Diagnostic(hint.offset(), hint.length(), Severity.WARNING, message);
+    }
+
+    // an error of validity marks the name of the tag it is found in, or the character where it is found
+    private static Diagnostic invalid(final String text, final List<Markup.Item> items,
+            final Wellformedness.Error error) {
+        final var offset = error.offset();
+        for (final var item : items) {
+            if (item.start() <= offset && offset < item.end()) {
+                if (item.kind() == Markup.Kind.START || item.kind() == Markup.Kind.EMPTY
+                        || item.kind() == Markup.Kind.END) {
+                    final var start = item.start() + (item.kind() == Markup.Kind.END ? 2 : 1);
+                    var end = start;
+                    while (end < item.end() && " \t\r\n/>".indexOf(text.charAt(end)) < 0) {
+                        end++;
+                    }
+                    return new Diagnostic(start, end - start, Severity.ERROR, error.message());
+                }
+                break;
+            }
+        }
+        return new Diagnostic(offset, offset < text.length() ? 1 : 0, Severity.ERROR, error.message());
     }
 }
