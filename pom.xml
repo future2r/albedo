@@ -77,6 +77,7 @@
         <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
         <maven-wrapper-plugin.version>3.3.4</maven-wrapper-plugin.version>
         <exec-maven-plugin.version>3.8.0</exec-maven-plugin.version>
+        <maven-help-plugin.version>3.6.0</maven-help-plugin.version>
         <versions-maven-plugin.version>2.26.0</versions-maven-plugin.version>
 
         <!-- Project -->
@@ -303,6 +304,11 @@
                         <skip>true</skip>
                         <executable>java</executable>
                     </configuration>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-help-plugin</artifactId>
+                    <version>${maven-help-plugin.version}</version>
                 </plugin>
                 <plugin>
                     <groupId>org.codehaus.mojo</groupId>
