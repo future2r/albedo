@@ -37,6 +37,7 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.stage.Window;
 
+import name.ulbricht.albedo.Errors;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.dialog.ErrorDialog;
 import name.ulbricht.albedo.dialog.SettingsDialog;
@@ -441,9 +442,8 @@ final class MainController {
     private void openRecent(final RecentList list, final RecentList.Entry entry, final boolean folders) {
         this.model.openRecent(list, entry).whenCompleteAsync((opened, error) -> {
             if (error != null) {
-                final var cause = error.getCause() == null ? error : error.getCause();
                 ErrorDialog.show(window(), this.model.themes(), Messages.format("error.open", entry.path()),
-                        String.valueOf(cause.getLocalizedMessage()));
+                        Errors.details(error));
             } else if (!opened) {
                 ErrorDialog.show(window(), this.model.themes(), Messages.format("error.open", entry.path()),
                         Messages.get(folders ? "error.missingFolder" : "error.missing"));
@@ -836,10 +836,9 @@ final class MainController {
     /// Shows the plugin folder in the file manager.
     private void showPluginFolder() {
         this.model.showPluginFolder().exceptionallyAsync(error -> {
-            final var cause = error.getCause() == null ? error : error.getCause();
             final var folder = this.model.languages().pluginFolder().map(Path::getFileName).orElse(null);
             ErrorDialog.show(window(), this.model.themes(), Messages.format("error.show", folder),
-                    String.valueOf(cause.getLocalizedMessage()));
+                    Errors.details(error));
             return null;
         }, Platform::runLater);
     }

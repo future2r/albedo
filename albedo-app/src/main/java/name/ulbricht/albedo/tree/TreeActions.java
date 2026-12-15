@@ -1,14 +1,10 @@
 package name.ulbricht.albedo.tree;
 
-import java.nio.file.AccessDeniedException;
-import java.nio.file.FileAlreadyExistsException;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
@@ -24,6 +20,7 @@ import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.stage.Window;
 
+import name.ulbricht.albedo.Errors;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.workspace.FileOperations;
@@ -289,14 +286,7 @@ public final class TreeActions {
     }
 
     private void failed(final String header, final Throwable error) {
-        final var cause = error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
-        final var details = switch (cause) {
-            case FileAlreadyExistsException _ -> Messages.get("error.exists");
-            case NoSuchFileException _ -> Messages.get("error.missing");
-            case AccessDeniedException _ -> Messages.get("error.denied");
-            default -> String.valueOf(cause.getLocalizedMessage());
-        };
-        ErrorDialog.show(window(), this.themes, header, details);
+        ErrorDialog.show(window(), this.themes, header, Errors.details(error));
     }
 
     private Window window() {

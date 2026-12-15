@@ -315,8 +315,7 @@ final class StatusBarViewModel {
     /// Returns the name of a language, or its identifier if the language module fails to tell the name; without a
     /// language the name of plain text.
     private static String name(final Optional<Language> language) {
-        return language.map(known -> PluginCalls.call(known, "displayName", known::displayName, known.id()))
-                .orElseGet(() -> Messages.get("status.language.plain"));
+        return language.map(PluginCalls::displayName).orElseGet(() -> Messages.get("status.language.plain"));
     }
 
     private void showSeparator() {

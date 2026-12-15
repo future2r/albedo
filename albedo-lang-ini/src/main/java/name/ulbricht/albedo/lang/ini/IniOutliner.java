@@ -4,6 +4,7 @@ import java.util.ArrayList;
 
 import name.ulbricht.albedo.spi.Outline;
 import name.ulbricht.albedo.spi.Outliner;
+import name.ulbricht.albedo.spi.Preview;
 import name.ulbricht.albedo.spi.Symbol;
 import name.ulbricht.albedo.spi.SymbolKind;
 
@@ -59,8 +60,8 @@ final class IniOutliner implements Outliner {
                         break;
                     }
                 }
-                keys.add(Symbol.leaf(entry.key(), preview(value.toString()), SymbolKind.ENTRY, entry.keyStart(), end,
-                        entry.keyStart()));
+                keys.add(Symbol.leaf(entry.key(), Preview.of(value.toString(), PREVIEW), SymbolKind.ENTRY,
+                        entry.keyStart(), end, entry.keyStart()));
             }
             if (group.header().isPresent()) {
                 final var section = group.header().get();
@@ -77,9 +78,5 @@ final class IniOutliner implements Outliner {
             }
         }
         return new Outline(roots, true);
-    }
-
-    private static String preview(final String value) {
-        return value.length() <= PREVIEW ? value : value.substring(0, PREVIEW - 1) + "…";
     }
 }

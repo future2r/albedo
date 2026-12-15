@@ -7,6 +7,7 @@ import java.util.List;
 
 import name.ulbricht.albedo.spi.Outline;
 import name.ulbricht.albedo.spi.Outliner;
+import name.ulbricht.albedo.spi.Preview;
 import name.ulbricht.albedo.spi.Symbol;
 import name.ulbricht.albedo.spi.SymbolKind;
 
@@ -169,8 +170,8 @@ final class JsonOutliner implements Outliner {
                 final var place = place(frame, lexeme);
                 if (place != null && room(frame)) {
                     this.count++;
-                    frame.children.add(Symbol.leaf(place.name(), preview(value), SymbolKind.PROPERTY, place.start(),
-                            lexeme.end(), place.offset()));
+                    frame.children.add(Symbol.leaf(place.name(), Preview.of(value, PREVIEW), SymbolKind.PROPERTY,
+                            place.start(), lexeme.end(), place.offset()));
                 }
             }
         }
@@ -213,10 +214,6 @@ final class JsonOutliner implements Outliner {
     @Override
     public Outline outline(final String text) {
         return new Walk(text).run();
-    }
-
-    private static String preview(final String value) {
-        return value.length() <= PREVIEW ? value : value.substring(0, PREVIEW - 1) + "…";
     }
 
     /// Writes the path as [JsonPath] does, such as `$.servers[2].name`. A member is told from an element by where the

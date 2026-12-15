@@ -6,6 +6,7 @@ import java.util.regex.Pattern;
 
 import name.ulbricht.albedo.spi.Outline;
 import name.ulbricht.albedo.spi.Outliner;
+import name.ulbricht.albedo.spi.Preview;
 import name.ulbricht.albedo.spi.Symbol;
 import name.ulbricht.albedo.spi.SymbolKind;
 
@@ -123,7 +124,7 @@ final class YamlOutliner implements Outliner {
                 case Node.Sequence sequence -> anchored(sequence.anchor(), "");
                 case null -> "";
             };
-            return detail.length() <= PREVIEW ? detail : detail.substring(0, PREVIEW - 1) + "…";
+            return Preview.of(detail, PREVIEW);
         }
 
         private static String anchored(final String anchor, final String value) {

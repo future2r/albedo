@@ -779,55 +779,41 @@ public final class EditorView {
     /// Comments the selected lines out, or in again if they are all commented out; nothing happens for a language
     /// without comments.
     public void toggleComment() {
-        final var range = selectedLines();
-        if (range == null) {
-            return;
-        }
-        Comments.toggle(lines(range[0], range[1]), this.rules)
-                .ifPresent(changed -> replaceLines(range[0], range[1], changed));
+        selectedLines().ifPresent(range -> Comments.toggle(lines(range), this.rules)
+                .ifPresent(changed -> replaceLines(range, changed)));
     }
 
     /// Moves the selected lines one level of indentation deeper or back.
     ///
     /// @param back `true` to move them back
     public void indent(final boolean back) {
-        final var range = selectedLines();
-        if (range != null) {
-            replaceLines(range[0], range[1],
-                    Indentation.shift(lines(range[0], range[1]), this.rules.indent().unit(), back));
-        }
+        selectedLines().ifPresent(range -> replaceLines(range,
+                Indentation.shift(lines(range), this.rules.indent().unit(), back)));
     }
 
     /// Duplicates the selected lines below them; the selection moves to the copy. Like the other line commands it
     /// does nothing in an editor that is not editable.
     public void duplicateLines() {
-        final var range = selectedLines();
-        if (range != null && this.area.isEditable()) {
-            changeLines(Lines.duplicate(lines(), range[0], range[1]));
-        }
+        editableLines().ifPresent(range -> changeLines(Lines.duplicate(lines(), range.first(), range.last())));
     }
 
     /// Moves the selected lines one line up or down; nothing happens at the start or the end of the text.
     ///
     /// @param up `true` to move them up
     public void moveLines(final boolean up) {
-        final var range = selectedLines();
-        if (range != null && this.area.isEditable()) {
-            Lines.move(lines(), range[0], range[1], up).ifPresent(this::changeLines);
-        }
+        editableLines().flatMap(range -> Lines.move(lines(), range.first(), range.last(), up))
+                .ifPresent(this::changeLines);
     }
 
     /// Deletes the selected lines with their line separator; the caret keeps its column in the line that takes
     /// their place.
     public void deleteLines() {
-        final var range = selectedLines();
-        if (range == null || !this.area.isEditable()) {
-            return;
-        }
-        final var column = this.area.getSelection().getCaret().offset();
-        replace(Lines.delete(lines(), range[0], range[1]));
-        final var line = Math.min(range[0], this.area.getParagraphCount() - 1);
-        this.area.select(TextPos.ofLeading(line, Math.min(column, this.area.getPlainText(line).length())));
+        editableLines().ifPresent(range -> {
+            final var column = this.area.getSelection().getCaret().offset();
+            replace(Lines.delete(lines(), range.first(), range.last()));
+            final var line = Math.min(range.first(), this.area.getParagraphCount() - 1);
+            this.area.select(TextPos.ofLeading(line, Math.min(column, this.area.getPlainText(line).length())));
+        });
     }
 
     /// Applies a change of whole lines and moves the selection with the lines.
@@ -874,11 +860,10 @@ public final class EditorView {
         if (!current.equals(this.expanded) || this.version != this.expandedAt) {
             this.expansions.clear();
         }
-        final var decorator = model instanceof final CodeTextModel code
-                && code.getDecorator() instanceof final HighlightDecorator found ? found : null;
-        final var counts = decorator == null ? Brackets.Position.ALL : decorator.codeNear();
+        final var decorator = decorator();
+        final var counts = decorator.map(HighlightDecorator::codeNear).orElse(Brackets.Position.ALL);
         Selections.expand(this.area::getPlainText, model.size(), current,
-                line -> decorator == null ? List.of() : decorator.tokensNear(line), this.rules.brackets(), counts)
+                line -> decorator.map(found -> found.tokensNear(line)).orElse(List.of()), this.rules.brackets(), counts)
                 .ifPresent(larger -> {
                     this.expansions.push(current);
                     selectRange(larger);
@@ -1000,11 +985,8 @@ public final class EditorView {
         final var max = selection.getMax();
         final var before = this.area.getPlainText(min.index()).substring(0, min.offset());
         final var after = this.area.getPlainText(max.index()).substring(max.offset());
-        final var model = this.area.getModel();
-        final var literal = model instanceof final CodeTextModel code
-                && code.getDecorator() instanceof final HighlightDecorator decorator
-                && decorator.literal(min.index(), this.area.getPlainText(min.index()));
         final var line = min.index();
+        final var literal = decorator().filter(found -> found.literal(line, this.area.getPlainText(line))).isPresent();
         final var insertion = Indentation.newLine(before, after, () -> textBefore(line, before), this.rules,
                 literal);
         final var start = min.offset() - insertion.removed();
@@ -1135,7 +1117,7 @@ public final class EditorView {
 
     /// Encloses the text between two positions and keeps it selected.
     private void enclose(final TextPos start, final TextPos end, final String open, final String close) {
-        final var lines = lines(start.index(), end.index());
+        final var lines = lines(new LineRange(start.index(), end.index()));
         final var last = lines.size() - 1;
         lines.set(last, lines.get(last).substring(0, end.offset()));
         lines.set(0, lines.get(0).substring(start.offset()));
@@ -1148,40 +1130,47 @@ public final class EditorView {
 
     /// Tells whether the caret stands in code: not inside a string or a comment.
     private boolean inCode(final TextPos caret) {
-        final var model = this.area.getModel();
-        if (!(model instanceof final CodeTextModel code
-                && code.getDecorator() instanceof final HighlightDecorator decorator)) {
-            return true;
-        }
         final var line = caret.index();
-        return decorator.inCode(line, caret.offset(), this.area.getPlainText(line).length());
+        return decorator().map(found -> found.inCode(line, caret.offset(), this.area.getPlainText(line).length()))
+                .orElse(true);
     }
 
-    /// Returns the first and the last selected line; a selection that ends at the start of a line leaves it out.
-    private int[] selectedLines() {
-        final var selection = this.area.getSelection();
-        if (selection == null) {
-            return null;
-        }
-        final var first = selection.getMin().index();
-        final var end = selection.getMax();
-        return new int[] {first, end.index() > first && end.offset() == 0 ? end.index() - 1 : end.index()};
+    /// Returns what colours the text, empty without a text.
+    private Optional<HighlightDecorator> decorator() {
+        return this.area.getModel() instanceof final CodeTextModel code
+                && code.getDecorator() instanceof final HighlightDecorator found
+                        ? Optional.of(found) : Optional.empty();
     }
 
-    private List<String> lines(final int first, final int last) {
-        final var result = new ArrayList<String>(last - first + 1);
-        for (var index = first; index <= last; index++) {
+    /// Returns the selected lines, empty without a text; a selection that ends at the start of a line leaves it out.
+    private Optional<LineRange> selectedLines() {
+        return Optional.ofNullable(this.area.getSelection()).map(selection -> {
+            final var first = selection.getMin().index();
+            final var end = selection.getMax();
+            return new LineRange(first, end.index() > first && end.offset() == 0 ? end.index() - 1 : end.index());
+        });
+    }
+
+    /// Returns the selected lines for a command that changes them, empty in an editor that is not editable.
+    private Optional<LineRange> editableLines() {
+        return this.area.isEditable() ? selectedLines() : Optional.empty();
+    }
+
+    private List<String> lines(final LineRange range) {
+        final var result = new ArrayList<String>(range.last() - range.first() + 1);
+        for (var index = range.first(); index <= range.last(); index++) {
             result.add(this.area.getPlainText(index));
         }
         return result;
     }
 
     /// Replaces whole lines as one edit and selects them.
-    private void replaceLines(final int first, final int last, final List<String> replacement) {
-        if (replacement.equals(lines(first, last))) {
+    private void replaceLines(final LineRange range, final List<String> replacement) {
+        if (replacement.equals(lines(range))) {
             return;
         }
-        final var end = TextPos.ofLeading(last, this.area.getPlainText(last).length());
+        final var first = range.first();
+        final var end = TextPos.ofLeading(range.last(), this.area.getPlainText(range.last()).length());
         this.area.replaceText(TextPos.ofLeading(first, 0), end, String.join("\n", replacement));
         final var newLast = first + replacement.size() - 1;
         this.area.select(TextPos.ofLeading(first, 0), TextPos.ofLeading(newLast, replacement.getLast().length()));
@@ -1193,7 +1182,7 @@ public final class EditorView {
         final var model = (CodeTextModel) this.area.getModel();
         final var found = caret == null || model == null ? Optional.<Brackets.Pair>empty()
                 : Brackets.match(model::getPlainText, model.size(), this.rules.brackets(), caret.index(),
-                        caret.offset(), code(model));
+                        caret.offset(), decorator().map(HighlightDecorator::code).orElse(Brackets.Position.ALL));
         if (found.equals(this.brackets)) {
             return;
         }
@@ -1201,11 +1190,6 @@ public final class EditorView {
         this.brackets = found;
         old.ifPresent(this::repaint);
         found.ifPresent(this::repaint);
-    }
-
-    private static Brackets.Position code(final CodeTextModel model) {
-        return model.getDecorator() instanceof final HighlightDecorator decorator ? decorator.code()
-                : Brackets.Position.ALL;
     }
 
     private void repaint(final Brackets.Pair pair) {
@@ -1230,16 +1214,10 @@ public final class EditorView {
                 result.add(new Span(pair.partnerColumn(), pair.partnerColumn() + 1, "bracket-match"));
             }
         });
-        for (var index = firstMatch(line); index < this.matches.size() && this.matches.get(index).line() == line
-                && result.size() < MAX_SPANS; index++) {
-            final var match = this.matches.get(index);
-            result.add(new Span(match.start(), match.end(), "search-match"));
-        }
-        for (var index = firstDifference(line); index < this.differences.size()
-                && this.differences.get(index).line() == line && result.size() < MAX_SPANS; index++) {
-            final var difference = this.differences.get(index);
-            result.add(new Span(difference.start(), difference.end(), "diff-char"));
-        }
+        ByLine.of(this.matches, Match::line, line).stream().limit(MAX_SPANS - result.size())
+                .map(match -> new Span(match.start(), match.end(), "search-match")).forEach(result::add);
+        ByLine.of(this.differences, Difference::line, line).stream().limit(MAX_SPANS - result.size())
+                .map(difference -> new Span(difference.start(), difference.end(), "diff-char")).forEach(result::add);
         if (this.whitespaceShown.get()) {
             // drawn last, so a dot stays visible on the background of a match; with a limit of their own, so that many
             // matches do not take their place
@@ -1257,36 +1235,6 @@ public final class EditorView {
         return result;
     }
 
-    /// Returns the index of the first difference in a line or after it.
-    private int firstDifference(final int line) {
-        var low = 0;
-        var high = this.differences.size();
-        while (low < high) {
-            final var middle = (low + high) >>> 1;
-            if (this.differences.get(middle).line() < line) {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-        return low;
-    }
-
-    /// Returns the index of the first match in a line or after it.
-    private int firstMatch(final int line) {
-        var low = 0;
-        var high = this.matches.size();
-        while (low < high) {
-            final var middle = (low + high) >>> 1;
-            if (this.matches.get(middle).line() < line) {
-                low = middle + 1;
-            } else {
-                high = middle;
-            }
-        }
-        return low;
-    }
-
     private void decorate(final CodeTextModel model) {
         model.setDecorator(new HighlightDecorator(this.highlighter, model, this::marksOf, this::spansOf,
                 line -> this.differentLines.get(line)));
@@ -1294,11 +1242,7 @@ public final class EditorView {
 
     /// Returns the marks of one line, for the decorator.
     private List<Mark> marksOf(final int line) {
-        final var all = this.marks.get();
-        if (all.isEmpty()) {
-            return List.of();
-        }
-        return all.stream().filter(mark -> mark.line() == line).toList();
+        return ByLine.of(this.marks.get(), Mark::line, line);
     }
 
     /// Moves the marks below an edit with their lines and removes the marks of the edited lines.
@@ -1348,5 +1292,12 @@ public final class EditorView {
     /// @return `true` if the text was changed
     public boolean isModified() {
         return this.modified.get();
+    }
+
+    /// Lines that follow each other.
+    ///
+    /// @param first the index of the first line
+    /// @param last the index of the last line
+    private record LineRange(int first, int last) {
     }
 }

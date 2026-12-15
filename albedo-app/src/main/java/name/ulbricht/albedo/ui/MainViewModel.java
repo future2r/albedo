@@ -51,9 +51,7 @@ import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.outline.OutlineViewModel;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel;
 import name.ulbricht.albedo.search.SearchViewModel;
-import name.ulbricht.albedo.spi.FormatOption;
 import name.ulbricht.albedo.spi.FormatSettings;
-import name.ulbricht.albedo.spi.Formatter;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.tabs.EditorTab;
@@ -392,7 +390,7 @@ final class MainViewModel {
     /// @return `true` while the selected document has no formatter
     ObservableValue<Boolean> formatDisabledProperty() {
         return this.tabs.selectedProperty().flatMap(EditorTab::languageProperty)
-                .map(choice -> choice.language().flatMap(MainViewModel::formatter).isEmpty()).orElse(true);
+                .map(choice -> choice.language().flatMap(PluginCalls::formatter).isEmpty()).orElse(true);
     }
 
     /// Whether the selected document has no edit to undo.
@@ -449,7 +447,7 @@ final class MainViewModel {
     /// @return `true` while there are none to choose
     ObservableValue<Boolean> formatOptionsDisabledProperty() {
         return this.tabs.selectedProperty().flatMap(EditorTab::languageProperty)
-                .map(choice -> choice.language().map(language -> formatOptions(language).isEmpty()).orElse(true))
+                .map(choice -> choice.language().map(PluginCalls::formatOptions).orElse(List.of()).isEmpty())
                 .orElse(true);
     }
 
@@ -472,8 +470,7 @@ final class MainViewModel {
     ///
     /// @return the commands
     List<LanguageCommand> commands() {
-        return selectedLanguage().map(language -> PluginCalls.call(language, "commands", language::commands,
-                List.<LanguageCommand>of())).orElse(List.of());
+        return selectedLanguage().map(PluginCalls::commands).orElse(List.of());
     }
 
     /// Runs a command of a language on the selected document.
@@ -488,8 +485,7 @@ final class MainViewModel {
     /// @return `true` while the selected document has no validator
     ObservableValue<Boolean> quickFixDisabledProperty() {
         return this.tabs.selectedProperty().flatMap(EditorTab::languageProperty)
-                .map(choice -> choice.language().flatMap(language -> PluginCalls.call(language, "validator",
-                        language::validator, Optional.empty())).isEmpty()).orElse(true);
+                .map(choice -> choice.language().flatMap(PluginCalls::validator).isEmpty()).orElse(true);
     }
 
     /// Shows the corrections offered at the caret of the selected document in a menu there; if its text was
@@ -507,8 +503,9 @@ final class MainViewModel {
     void formatSelected() {
         final var tab = this.tabs.selectedProperty().get();
         final var language = selectedLanguage();
-        if (tab != null && language.flatMap(MainViewModel::formatter).isPresent()) {
-            this.tabs.format(tab, this.settings.formatSettings(language.get().id(), formatOptions(language.get())));
+        if (tab != null && language.flatMap(PluginCalls::formatter).isPresent()) {
+            this.tabs.format(tab, this.settings.formatSettings(language.get().id(),
+                    PluginCalls.formatOptions(language.get())));
         }
     }
 
@@ -520,10 +517,9 @@ final class MainViewModel {
         final var pages = new ArrayList<SettingsDialog.LanguagePage>();
         final var selected = Optional.ofNullable(this.tabs.selectedProperty().get());
         for (final var language : this.languages.languages()) {
-            final var options = formatOptions(language);
+            final var options = PluginCalls.formatOptions(language);
             if (!options.isEmpty()) {
-                pages.add(new SettingsDialog.LanguagePage(language.id(), PluginCalls.call(language, "displayName",
-                        language::displayName, language.id()), options,
+                pages.add(new SettingsDialog.LanguagePage(language.id(), PluginCalls.displayName(language), options,
                         this.settings.formatSettings(language.id(), options),
                         selected.filter(tab -> documentIndent(tab, language)).isPresent()));
             }
@@ -558,18 +554,7 @@ final class MainViewModel {
         this.themes.themeProperty().set(values.theme());
         this.view.set(this.view.get().withWrap(values.wrap()).withWhitespace(values.whitespace()));
         values.formats().forEach((id, chosen) -> this.languages.byId(id).ifPresent(language ->
-                this.settings.formatSettings(id, formatOptions(language), chosen)));
-    }
-
-    /// Returns the formatter of a language; a language module that fails here has none.
-    private static Optional<Formatter> formatter(final Language language) {
-        return PluginCalls.call(language, "formatter", language::formatter, Optional.empty());
-    }
-
-    /// Returns the options of the formatter of a language; a language module that fails here has none.
-    private static List<FormatOption<?>> formatOptions(final Language language) {
-        return formatter(language).map(found -> PluginCalls.call(language, "options", found::options,
-                List.<FormatOption<?>>of())).orElse(List.of());
+                this.settings.formatSettings(id, PluginCalls.formatOptions(language), chosen)));
     }
 
     /// Opens a folder in the tree and puts it at the top of the folders used last; the side shows the tree, also if

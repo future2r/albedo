@@ -3,9 +3,7 @@ package name.ulbricht.albedo.tabs;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
@@ -17,9 +15,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
@@ -42,6 +40,7 @@ import javafx.stage.Window;
 import javafx.util.Duration;
 import javafx.util.Subscription;
 
+import name.ulbricht.albedo.Errors;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.compare.CompareView;
 import name.ulbricht.albedo.core.document.Document;
@@ -50,7 +49,6 @@ import name.ulbricht.albedo.core.edit.LinePosition;
 import name.ulbricht.albedo.core.edit.Whitespace;
 import name.ulbricht.albedo.core.editorconfig.EditorConfig;
 import name.ulbricht.albedo.core.editorconfig.EditorConfigLookup;
-import name.ulbricht.albedo.core.io.BinaryFileException;
 import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.io.DocumentWriter;
 import name.ulbricht.albedo.core.io.TextFile;
@@ -362,7 +360,7 @@ public final class EditorTabs {
                     return open(List.of(file), quiet);
                 } else if (error != null) {
                     if (!quiet) {
-                        failed(Messages.format("error.open", file), cause(error));
+                        failed(Messages.format("error.open", file), error);
                     }
                 } else {
                     final var tab = new EditorTab(Document.of(file, loaded.content()));
@@ -428,8 +426,7 @@ public final class EditorTabs {
 
     private CompletableFuture<Void> compare(final EditorTab tab, final Path file) {
         // the text on the disk is coloured like the document
-        final var highlighter = tab.document().language().language().flatMap(language -> PluginCalls.call(language,
-                "highlighter", language::highlighter, Optional.empty()));
+        final var highlighter = tab.document().language().language().flatMap(PluginCalls::highlighter);
         // a comparison that is shown gives the editor back first, so that the new one can take it
         tab.hideComparison();
         final var view = CompareView.load(tab.editor(), highlighter, this.tasks);
@@ -439,11 +436,9 @@ public final class EditorTabs {
 
     /// Reads a file in the charset of its document and shows it in a comparison, as long as that is shown.
     private CompletableFuture<Void> readForComparison(final EditorTab tab, final Path file, final CompareView view) {
-        final var charset = tab.document().encoding().charset();
-        final var reading = this.tasks.run(Messages.format("task.reload", tab.name()), () -> read(file, charset));
-        return reading.result().handleAsync((loaded, error) -> {
+        return readAgain(tab, file, tab.document().encoding().charset()).handleAsync((loaded, error) -> {
             if (error != null) {
-                failed(Messages.format("error.open", file), cause(error));
+                failed(Messages.format("error.open", file), error);
             } else if (tabs().contains(tab) && tab.comparison().orElse(null) == view) {
                 view.disk(loaded.model());
             }
@@ -454,26 +449,36 @@ public final class EditorTabs {
     /// Reads a file again in the charset of its document; the caret stays in its line. Text typed while the file
     /// is read is not replaced: the user is asked as for a modified document.
     private CompletableFuture<Void> reload(final EditorTab tab, final Path file) {
-        final var charset = tab.document().encoding().charset();
         final var version = tab.editor().version();
-        final var reading = this.tasks.run(Messages.format("task.reload", tab.name()), () -> read(file, charset));
-        return reading.result().handleAsync((loaded, error) -> {
+        return readAgain(tab, file, tab.document().encoding().charset()).handleAsync((loaded, error) -> {
             if (error != null) {
-                failed(Messages.format("error.open", file), cause(error));
+                failed(Messages.format("error.open", file), error);
             } else if (tabs().contains(tab) && tab.editor().version() != version) {
                 tab.showChanged(() -> reload(tab, file), () -> tab.document().modifiedTime(loaded.time()),
                         () -> compare(tab, file));
             } else if (tabs().contains(tab)) {
-                tab.document().reloaded(loaded.content());
-                tab.document().modifiedTime(loaded.time());
-                tab.editor().showFile(loaded.model());
-                analyse(tab);
-                validateNeighbours(tab);
-                tab.hideChanged();
-                tab.update();
+                replace(tab, loaded, tab.editor()::showFile);
             }
             return null;
         }, FX);
+    }
+
+    /// Reads the file of a document again in the background, shown as a task.
+    private CompletableFuture<Loaded> readAgain(final EditorTab tab, final Path file, final Charset charset) {
+        return this.tasks.run(Messages.format("task.reload", tab.name()), () -> read(file, charset)).result();
+    }
+
+    /// Replaces the text of a document by its file, which was read again.
+    ///
+    /// @param show gives the editor the new text
+    private void replace(final EditorTab tab, final Loaded loaded, final Consumer<CodeTextModel> show) {
+        tab.document().reloaded(loaded.content());
+        tab.document().modifiedTime(loaded.time());
+        show.accept(loaded.model());
+        analyse(tab);
+        validateNeighbours(tab);
+        tab.hideChanged();
+        tab.update();
     }
 
     /// Follows a file or folder that was renamed or moved: the documents in it keep their text and point to the
@@ -826,30 +831,24 @@ public final class EditorTabs {
         }
         final var charset = EncodingDialog.choose(window(), this.themes, Messages.get("encoding.reopen.title"),
                 tab.document().encoding().charset(), false);
-        if (charset.isEmpty() || tab.editor().isModified() && !ConfirmDialog.ask(window(), this.themes,
-                Messages.format("reopen.header", tab.name()), Messages.get("reopen.text"),
-                Messages.get("reopen.confirm"))) {
+        if (charset.isEmpty() || tab.editor().isModified() && !askReopen(tab)) {
             return;
         }
         final var version = tab.editor().version();
-        final var reading = this.tasks.run(Messages.format("task.reload", tab.name()),
-                () -> read(file.get(), charset.get()));
-        reading.result().whenCompleteAsync((loaded, error) -> {
+        readAgain(tab, file.get(), charset.get()).whenCompleteAsync((loaded, error) -> {
             if (error != null) {
-                failed(Messages.format("error.open", file.get()), cause(error));
-            } else if (tabs().contains(tab) && (tab.editor().version() == version
-                    || ConfirmDialog.ask(window(), this.themes, Messages.format("reopen.header", tab.name()),
-                            Messages.get("reopen.text"), Messages.get("reopen.confirm")))) {
+                failed(Messages.format("error.open", file.get()), error);
+            } else if (tabs().contains(tab) && (tab.editor().version() == version || askReopen(tab))) {
                 // text typed while the file was read is discarded only after the user confirmed it
-                tab.document().reloaded(loaded.content());
-                tab.document().modifiedTime(loaded.time());
-                tab.editor().load(loaded.model());
-                analyse(tab);
-                validateNeighbours(tab);
-                tab.hideChanged();
-                tab.update();
+                replace(tab, loaded, tab.editor()::load);
             }
         }, FX);
+    }
+
+    /// Asks whether the changes of a document may get lost when its file is read again.
+    private boolean askReopen(final EditorTab tab) {
+        return ConfirmDialog.ask(window(), this.themes, Messages.format("reopen.header", tab.name()),
+                Messages.get("reopen.text"), Messages.get("reopen.confirm"));
     }
 
     /// Asks for a charset and saves a document in it; the byte order mark is kept where the charset allows it.
@@ -1003,10 +1002,9 @@ public final class EditorTabs {
                 tab.update();
                 return CompletableFuture.completedFuture(true);
             }
-            if (cause(error) instanceof final UnmappableException unmappable) {
+            if (Errors.cause(error) instanceof final UnmappableException unmappable) {
                 final var escaper = escaped ? Optional.<CharacterEscaper>empty()
-                        : document.language().language().flatMap(language -> PluginCalls.call(language, "escaper",
-                                language::escaper, Optional.empty()));
+                        : document.language().language().flatMap(PluginCalls::escaper);
                 return switch (UnmappableDialog.ask(window(), this.themes, tab.name(), unmappable,
                         escaper.flatMap(found -> PluginCalls.call(found, "actionName",
                                 () -> Optional.of(found.actionName()), Optional.empty())))) {
@@ -1017,7 +1015,7 @@ public final class EditorTabs {
                     case CANCEL -> CompletableFuture.completedFuture(false);
                 };
             }
-            failed(Messages.format("error.save", file), cause(error));
+            failed(Messages.format("error.save", file), error);
             return CompletableFuture.completedFuture(false);
         }, FX).thenCompose(result -> result);
     }
@@ -1051,10 +1049,8 @@ public final class EditorTabs {
         }
         document.language(choice);
         // a language module that fails here leaves the document without its features, as plain text
-        tab.editor().highlighter(choice.language().flatMap(language -> PluginCalls.call(language, "highlighter",
-                language::highlighter, Optional.empty())));
-        tab.languageRules(choice.language().map(language -> PluginCalls.call(language, "editingRules",
-                language::editingRules, EditingRules.NONE)).orElse(EditingRules.NONE));
+        tab.editor().highlighter(choice.language().flatMap(PluginCalls::highlighter));
+        tab.languageRules(choice.language().map(PluginCalls::editingRules).orElse(EditingRules.NONE));
         applyIndent(tab);
         tab.update();
         analyse(tab);
@@ -1065,9 +1061,8 @@ public final class EditorTabs {
     }
 
     private static Encoding newEncoding(final EditorConfig config, final LanguageChoice choice) {
-        return config.charset().orElseGet(() -> new Encoding(choice.language().map(language -> PluginCalls.call(
-                language, "defaultCharset", language::defaultCharset, StandardCharsets.UTF_8))
-                .orElse(StandardCharsets.UTF_8), false));
+        return config.charset().orElseGet(() -> new Encoding(
+                choice.language().map(PluginCalls::defaultCharset).orElse(StandardCharsets.UTF_8), false));
     }
 
     /// Returns the file whose EditorConfig properties a document follows: its own file, or for a new document a
@@ -1077,8 +1072,7 @@ public final class EditorTabs {
             return document.path();
         }
         final var extension = document.language().language()
-                .flatMap(language -> PluginCalls.call(language, "extensions", language::extensions, Set.<String>of())
-                        .stream().sorted().findFirst())
+                .flatMap(language -> PluginCalls.extensions(language).stream().sorted().findFirst())
                 .map(name -> "." + name).orElse("");
         return this.folder.get().map(folder -> folder.toAbsolutePath().normalize().resolve("Untitled" + extension));
     }
@@ -1136,43 +1130,37 @@ public final class EditorTabs {
     }
 
     /// Returns the indentation the user, the EditorConfig files or the settings prescribe for a document, before the
-    /// one of its language. EditorConfig files that name spaces but no number keep the unit of the settings or of
-    /// the language. A language whose unit is fixed has none prescribed.
-    private Optional<String> prescribedIndent(final EditorTab tab) {
+    /// one of its language, and who of them it is. EditorConfig files that name spaces but no number keep the unit of
+    /// the settings or of the language. A language whose unit is fixed has none prescribed.
+    private Optional<PrescribedIndent> prescribedIndent(final EditorTab tab) {
         if (tab.languageRules().indent().fixed()) {
             return Optional.empty();
         }
-        final var document = tab.document();
-        return document.indentChoice()
-                .or(() -> editorConfigIndent(tab))
-                .or(() -> this.settings.indent().unit());
+        return tab.document().indentChoice().map(unit -> new PrescribedIndent(unit, Indent.Source.USER))
+                .or(() -> editorConfigIndent(tab)
+                        .map(unit -> new PrescribedIndent(unit, Indent.Source.EDITOR_CONFIG)))
+                .or(() -> this.settings.indent().unit()
+                        .map(unit -> new PrescribedIndent(unit, Indent.Source.SETTINGS)));
+    }
+
+    /// An indentation that comes before the one of the language, and who prescribes it.
+    private record PrescribedIndent(String unit, Indent.Source source) {
     }
 
     /// Gives the editor of a document the indentation of the user, of its EditorConfig files, of the settings or of
     /// its language, and the tab width of its EditorConfig files or of the settings.
     private void applyIndent(final EditorTab tab) {
-        final var document = tab.document();
         final var rules = tab.languageRules();
         final var language = rules.indent().unit();
-        final var unit = prescribedIndent(tab).orElse(language);
+        final var prescribed = prescribedIndent(tab);
+        final var unit = prescribed.map(PrescribedIndent::unit).orElse(language);
         tab.editor().editingRules(unit.equals(language) ? rules
                 : rules.withIndent(new IndentRule(unit, rules.indent().opens(), rules.indent().fixed(),
                         rules.indent().next())));
-        final var width = document.editorConfig().tabWidth();
+        final var width = tab.document().editorConfig().tabWidth();
         tab.editor().tabSize(width.isPresent() ? width : this.settings.tabWidth());
-        final Indent.Source source;
-        if (rules.indent().fixed()) {
-            source = Indent.Source.LANGUAGE;
-        } else if (document.indentChoice().isPresent()) {
-            source = Indent.Source.USER;
-        } else if (editorConfigIndent(tab).isPresent()) {
-            source = Indent.Source.EDITOR_CONFIG;
-        } else if (this.settings.indent().unit().isPresent()) {
-            source = Indent.Source.SETTINGS;
-        } else {
-            source = Indent.Source.LANGUAGE;
-        }
-        tab.indent(new Indent(unit, tab.editor().tabSize(), source));
+        tab.indent(new Indent(unit, tab.editor().tabSize(),
+                prescribed.map(PrescribedIndent::source).orElse(Indent.Source.LANGUAGE)));
     }
 
     /// Gives the editor of a document the font of the settings, zoomed as the View menu says.
@@ -1271,8 +1259,7 @@ public final class EditorTabs {
         final var editor = tab.editor();
         final var choice = tab.document().language();
         final var language = choice.language();
-        final var outliner = language.flatMap(module -> PluginCalls.call(module, "outliner", module::outliner,
-                Optional.empty()));
+        final var outliner = language.flatMap(PluginCalls::outliner);
         if (outliner.isEmpty()) {
             tab.outline(OutlineIndex.EMPTY);
             return;
@@ -1314,8 +1301,7 @@ public final class EditorTabs {
     private void validate(final EditorTab tab, final Lines text) {
         final var editor = tab.editor();
         final var language = tab.document().language();
-        final var validator = language.language().flatMap(module -> PluginCalls.call(module, "validator",
-                module::validator, Optional.empty()));
+        final var validator = language.language().flatMap(PluginCalls::validator);
         if (validator.isEmpty()) {
             editor.marks(List.of());
             runChecked(tab);
@@ -1392,26 +1378,17 @@ public final class EditorTabs {
         if (!editor.marksCurrent()) {
             return CompletableFuture.completedFuture(false);
         }
-        final var version = editor.version();
         final var lines = editor.lines();
-        return this.tasks.run(Messages.format("task.fix", tab.name()), () -> {
+        return edit(tab, Messages.format("task.fix", tab.name()), lines, () -> {
             final var fixed = Fixes.apply(String.join("\n", lines), fix);
             final var caret = Fixes.caretAfter(fix);
             final var before = fixed.substring(0, Math.min(caret, fixed.length()));
             final var line = (int) before.chars().filter(c -> c == '\n').count();
             return new Fixed(TextEdit.of(lines, fixed), line, before.length() - before.lastIndexOf('\n') - 1);
-        }).result().handleAsync((fixed, error) -> {
-            if (error != null) {
-                failed(Messages.format("error.transform", tab.name()), cause(error));
-                return false;
-            }
-            if (editor.version() != version) {
-                return false;
-            }
+        }, fixed -> {
             fixed.edit().ifPresent(editor::apply);
             editor.moveTo(fixed.line(), fixed.column());
-            return true;
-        }, FX);
+        }, _ -> Messages.format("error.transform", tab.name()));
     }
 
     /// A correction to apply on the thread of the user interface, and where the caret goes then.
@@ -1471,12 +1448,11 @@ public final class EditorTabs {
     /// @return completes with `true` once the text is formatted, `false` if the language has no formatter or
     ///     the text could not be formatted
     public CompletableFuture<Boolean> format(final EditorTab tab, final FormatSettings settings) {
-        final var formatter = tab.document().language().language().flatMap(language -> PluginCalls.call(language,
-                "formatter", language::formatter, Optional.empty()));
+        final var formatter = tab.document().language().language().flatMap(PluginCalls::formatter);
         if (formatter.isEmpty()) {
             return CompletableFuture.completedFuture(false);
         }
-        final var prescribed = settings.withIndent(prescribedIndent(tab));
+        final var prescribed = settings.withIndent(prescribedIndent(tab).map(PrescribedIndent::unit));
         return transform(tab, Messages.format("task.format", tab.name()),
                 text -> formatter.get().format(text, prescribed));
     }
@@ -1492,15 +1468,13 @@ public final class EditorTabs {
     ///     or the text was edited meanwhile
     public CompletableFuture<Boolean> run(final EditorTab tab, final LanguageCommand command) {
         final var editor = tab.editor();
-        final var version = editor.version();
         final var lines = editor.lines();
         final var area = editor.area();
         final var selection = area.getSelection();
         final var caret = offset(lines, area.getCaretPosition());
         final var start = selection == null ? caret : offset(lines, selection.getMin());
         final var end = selection == null ? caret : offset(lines, selection.getMax());
-        final var header = Messages.format("error.command", command.displayName(), tab.name());
-        return this.tasks.run(command.displayName(), () -> {
+        return edit(tab, command.displayName(), lines, () -> {
             final var text = String.join("\n", lines);
             final var result = Objects.requireNonNull(
                     command.action().run(new CommandContext(text, caret, start, end)), "result");
@@ -1508,26 +1482,13 @@ public final class EditorTabs {
                 case CommandResult.Replace(final var replaced) -> new Outcome(TextEdit.of(lines, replaced), null);
                 case CommandResult.Copy(final var copied) -> new Outcome(Optional.empty(), copied);
             };
-        }).result().handleAsync((outcome, error) -> {
-            if (error != null) {
-                if (cause(error) instanceof final FormatException problem) {
-                    showProblem(tab, lines, problem, header);
-                } else {
-                    failed(header, cause(error));
-                }
-                return false;
-            }
-            if (editor.version() != version) {
-                // the result belongs to a text that is gone, the copy as much as the edit
-                return false;
-            }
+        }, outcome -> {
             if (outcome.copied() != null) {
                 this.clipboard.accept(outcome.copied());
             } else {
                 outcome.edit().ifPresent(editor::apply);
             }
-            return true;
-        }, FX);
+        }, _ -> Messages.format("error.command", command.displayName(), tab.name()));
     }
 
     /// What a command leaves to do on the thread of the user interface: an edit of the text or a text for the
@@ -1570,28 +1531,48 @@ public final class EditorTabs {
         this.errors = target;
     }
 
+    /// Changes the text of a document, as one edit; it can be undone unless it changes more than a million characters.
     private CompletableFuture<Boolean> transform(final EditorTab tab, final String title,
             final Change change) {
         final var editor = tab.editor();
-        final var version = editor.version();
         final var lines = editor.lines();
         // the lines are compared in the background, so only the lines that differ reach the editor
-        return this.tasks.run(title, () -> TextEdit.of(lines, change.apply(String.join("\n", lines)))).result()
-                .handleAsync((edit, error) -> {
-                    if (error != null) {
-                        if (cause(error) instanceof final FormatException problem) {
-                            showProblem(tab, lines, problem, Messages.format("error.format", tab.name()));
-                        } else {
-                            failed(Messages.format("error.transform", tab.name()), cause(error));
-                        }
-                        return false;
-                    }
-                    if (editor.version() != version) {
-                        return false;
-                    }
-                    edit.ifPresent(editor::apply);
-                    return true;
-                }, FX);
+        return edit(tab, title, lines, () -> TextEdit.of(lines, change.apply(String.join("\n", lines))),
+                edit -> edit.ifPresent(editor::apply),
+                error -> Messages.format(error instanceof FormatException ? "error.format" : "error.transform",
+                        tab.name()));
+    }
+
+    /// Works on the text of a document in the background and uses the result on the JavaFX thread, unless the text
+    /// was edited meanwhile: then the result belongs to a text that is gone. An error is shown.
+    ///
+    /// @param tab the document
+    /// @param title the name of the task
+    /// @param lines the lines of the text as it is now, which the work uses
+    /// @param work finds the result, in the background
+    /// @param use uses the result
+    /// @param header gives the header for an error
+    /// @return completes on the JavaFX thread with `true` once the result is used
+    private <T> CompletableFuture<Boolean> edit(final EditorTab tab, final String title, final List<String> lines,
+            final Callable<T> work, final Consumer<T> use, final Function<Throwable, String> header) {
+        final var editor = tab.editor();
+        final var version = editor.version();
+        return this.tasks.run(title, work).result().handleAsync((result, error) -> {
+            if (error != null) {
+                final var cause = Errors.cause(error);
+                if (cause instanceof final FormatException problem) {
+                    showProblem(tab, lines, problem, header.apply(cause));
+                } else {
+                    failed(header.apply(cause), cause);
+                }
+                return false;
+            }
+            if (editor.version() != version) {
+                return false;
+            }
+            use.accept(result);
+            return true;
+        }, FX);
     }
 
     /// Escapes the characters a charset cannot hold, as one edit; it can be undone unless it changes more than a
@@ -1678,16 +1659,9 @@ public final class EditorTabs {
 
     /// Shows an error; a task the user cancelled is no error.
     private void failed(final String header, final Throwable error) {
-        if (error instanceof CancellationException) {
-            return;
+        if (!(Errors.cause(error) instanceof CancellationException)) {
+            this.errors.accept(header, Errors.details(error));
         }
-        final var details = switch (error) {
-            case BinaryFileException _ -> Messages.get("error.binary");
-            case NoSuchFileException _ -> Messages.get("error.missing");
-            case AccessDeniedException _ -> Messages.get("error.denied");
-            default -> String.valueOf(error.getLocalizedMessage());
-        };
-        this.errors.accept(header, details);
     }
 
     private void showError(final String header, final String details) {
@@ -1698,10 +1672,6 @@ public final class EditorTabs {
         final var content = new ClipboardContent();
         content.putString(text);
         Clipboard.getSystemClipboard().setContent(content);
-    }
-
-    private static Throwable cause(final Throwable error) {
-        return error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
     }
 
     private UnsavedChangesDialog.Choice askUnsaved(final String name) {

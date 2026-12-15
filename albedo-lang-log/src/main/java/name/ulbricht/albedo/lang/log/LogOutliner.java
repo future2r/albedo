@@ -4,6 +4,7 @@ import java.util.ArrayList;
 
 import name.ulbricht.albedo.spi.Outline;
 import name.ulbricht.albedo.spi.Outliner;
+import name.ulbricht.albedo.spi.Preview;
 import name.ulbricht.albedo.spi.Symbol;
 import name.ulbricht.albedo.spi.SymbolKind;
 
@@ -34,7 +35,6 @@ final class LogOutliner implements Outliner {
 
     private static String name(final Level level, final String message) {
         final var word = Texts.get(level == Level.ERROR ? "level.error" : "level.warning");
-        final var name = message.isEmpty() ? word : word + ": " + message;
-        return name.length() <= PREVIEW ? name : name.substring(0, PREVIEW - 1) + "…";
+        return Preview.of(message.isEmpty() ? word : word + ": " + message, PREVIEW);
     }
 }

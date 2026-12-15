@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 
 import name.ulbricht.albedo.spi.Diagnostic;
 import name.ulbricht.albedo.spi.Fix;
+import name.ulbricht.albedo.spi.Preview;
 import name.ulbricht.albedo.spi.Severity;
 
 /// Reads a YAML text into documents of [Node]s and finds its problems on the way.
@@ -126,6 +127,22 @@ final class Parser {
 
     // anchors and tags before a node
     private record Properties(int start, int end, String anchor) {
+    }
+
+    // what stands between two commas of a flow collection; key and value are null where none is written
+    private record FlowPart(Node key, Node value, boolean pair, int start, int end) {
+
+        Node.Entry entry() {
+            final var name = this.key != null ? this.key
+                    : new Node.Scalar(this.start, this.start, "", Node.Style.EMPTY, "");
+            return new Node.Entry(name, this.value, this.start, this.end, false);
+        }
+
+        // in a sequence, a key with its value is a mapping of its own
+        Node.Item item() {
+            final var node = this.pair ? new Node.Mapping(this.start, this.end, "", true, List.of(entry())) : this.key;
+            return new Node.Item(node, this.start, this.end);
+        }
     }
 
     // where a node stands
@@ -335,16 +352,10 @@ final class Parser {
         while (inDocument()) {
             final var head = peek();
             if (!first) {
-                if (!head.first()) {
-                    unexpected(head);
-                    skipLine();
-                    continue;
-                }
-                if (head.column() < column) {
+                if (head.first() && head.column() < column) {
                     break;
                 }
-                if (head.column() > column) {
-                    badIndentation(head, column, line(entries.isEmpty() ? start : entries.getLast().start()));
+                if (misplaced(head, column, entries.isEmpty() ? start : entries.getLast().start())) {
                     continue;
                 }
             }
@@ -396,16 +407,10 @@ final class Parser {
         while (inDocument()) {
             final var head = peek();
             if (!first) {
-                if (!head.first()) {
-                    unexpected(head);
-                    skipLine();
-                    continue;
-                }
-                if (head.column() < column) {
+                if (head.first() && head.column() < column) {
                     break;
                 }
-                if (head.column() > column) {
-                    badIndentation(head, column, line(items.isEmpty() ? start : items.getLast().start()));
+                if (misplaced(head, column, items.isEmpty() ? start : items.getLast().start())) {
                     continue;
                 }
             }
@@ -420,6 +425,21 @@ final class Parser {
         final var anchor = properties != null ? properties.anchor() : "";
         final var end = items.isEmpty() ? start : items.getLast().end();
         return new Node.Sequence(start, end, anchor, false, items);
+    }
+
+    // reports and skips what cannot start the next entry of a block collection: a piece behind others on its line, or
+    // one indented deeper than the entries; sibling is the start of the entry before
+    private boolean misplaced(final Lex head, final int column, final int sibling) {
+        if (!head.first()) {
+            unexpected(head);
+            skipLine();
+            return true;
+        }
+        if (head.column() > column) {
+            badIndentation(head, column, line(sibling));
+            return true;
+        }
+        return false;
     }
 
     // a key on one line: its properties and a scalar or an alias
@@ -562,7 +582,7 @@ final class Parser {
     private Node flow(final Properties properties) {
         final var open = next();
         final var mapping = this.text.charAt(open.start()) == '{';
-        final var closing = mapping ? '}' : ']';
+        final var closing = mapping ? "}" : "]";
         final var entries = new ArrayList<Node.Entry>();
         final var removals = new ArrayList<List<Fix.Replacement>>();
         final var items = new ArrayList<Node.Item>();
@@ -572,18 +592,16 @@ final class Parser {
             final var head = peek();
             if (head == null || head.kind().marker() || head.kind() == Lexeme.Kind.DIRECTIVE) {
                 this.lost = true;
-                error(open.start(), 1, Texts.format("error.unclosed", String.valueOf(this.text.charAt(open.start())),
-                        String.valueOf(closing)),
-                        Fix.insert(Texts.format("fix.close", String.valueOf(closing)), end, String.valueOf(closing)));
+                error(open.start(), 1, Texts.format("error.unclosed", mapping ? "{" : "[", closing),
+                        Fix.insert(Texts.format("fix.close", closing), end, closing));
                 break;
             }
             if (head.kind() == Lexeme.Kind.CLOSE) {
                 next();
                 end = head.end();
-                if (this.text.charAt(head.start()) != closing) {
-                    error(head.start(), 1, Texts.format("error.mismatch", String.valueOf(closing)),
-                            Fix.replace(Texts.format("fix.replace", String.valueOf(closing)), head.start(), 1,
-                                    String.valueOf(closing)));
+                if (!this.text.startsWith(closing, head.start())) {
+                    error(head.start(), 1, Texts.format("error.mismatch", closing),
+                            Fix.replace(Texts.format("fix.replace", closing), head.start(), 1, closing));
                 }
                 break;
             }
@@ -594,63 +612,34 @@ final class Parser {
                 continue;
             }
             final var before = this.index;
-            final var start = head.start();
-            if (head.kind() == Lexeme.Kind.KEY) {
-                next();
-            }
-            final var key = flowNode();
-            var pair = head.kind() == Lexeme.Kind.KEY;
-            Node value = null;
-            var entryEnd = key != null ? key.end() : head.end();
-            if (is(Lexeme.Kind.VALUE)) {
-                pair = true;
-                entryEnd = next().end();
-                value = flowNode();
-                if (value != null) {
-                    entryEnd = value.end();
-                }
-            }
+            final var part = flowPart();
             if (this.index == before) {
                 unexpected(head);
                 next();
                 continue;
             }
-            if (mapping || pair) {
-                final var name = key != null ? key : new Node.Scalar(start, start, "", Node.Style.EMPTY, "");
-                final var entry = new Node.Entry(name, value, start, entryEnd, false);
-                if (mapping) {
-                    entries.add(entry);
-                    removals.add(comma >= 0 ? removal(comma, comma + 1, start, entryEnd)
-                            : List.of(deletion(start, entryEnd)));
-                } else {
-                    items.add(new Node.Item(new Node.Mapping(start, entryEnd, "", true, List.of(entry)), start,
-                            entryEnd));
-                }
+            final var start = part.start();
+            if (mapping) {
+                entries.add(part.entry());
+                removals.add(comma >= 0 ? removal(comma, comma + 1, start, part.end())
+                        : List.of(deletion(start, part.end())));
             } else {
-                items.add(new Node.Item(key, start, entryEnd));
+                items.add(part.item());
             }
-            end = entryEnd;
+            end = part.end();
             final var separator = peek();
             if (separator != null && separator.kind() == Lexeme.Kind.COMMA) {
                 next();
                 end = separator.end();
                 comma = separator.start();
                 if (mapping) {
-                    // the comma goes with the entry before it, and the space after it unless a comment needs it
-                    var after = separator.end();
-                    while (after < this.text.length() && this.text.charAt(after) == ' ') {
-                        after++;
-                    }
-                    if (this.text.startsWith("#", after)) {
-                        after = separator.end();
-                    }
-                    removals.set(removals.size() - 1, removal(start, entryEnd, separator.start(), after));
+                    // the comma goes with the entry before it
+                    removals.set(removals.size() - 1, removal(start, part.end(), comma, spaceAfter(separator)));
                 }
             } else if (separator != null && separator.kind() != Lexeme.Kind.CLOSE && !separator.kind().marker()
                     && separator.kind() != Lexeme.Kind.DIRECTIVE) {
-                error(separator.start(), separator.lexeme().length(),
-                        Texts.format("error.flowEnd", String.valueOf(closing)),
-                        Fix.insert(Texts.get("fix.insertComma"), entryEnd, ","));
+                error(separator.start(), separator.lexeme().length(), Texts.format("error.flowEnd", closing),
+                        Fix.insert(Texts.get("fix.insertComma"), part.end(), ","));
             }
         }
         final var start = properties != null ? properties.start() : open.start();
@@ -660,6 +649,37 @@ final class Parser {
             return new Node.Mapping(start, end, anchor, true, entries);
         }
         return new Node.Sequence(start, end, anchor, true, items);
+    }
+
+    // what stands between two commas of a flow collection: a node, or a key with its value; it reads nothing where
+    // neither is
+    private FlowPart flowPart() {
+        final var head = peek();
+        var pair = head.kind() == Lexeme.Kind.KEY;
+        if (pair) {
+            next();
+        }
+        final var key = flowNode();
+        Node value = null;
+        var end = key != null ? key.end() : head.end();
+        if (is(Lexeme.Kind.VALUE)) {
+            pair = true;
+            end = next().end();
+            value = flowNode();
+            if (value != null) {
+                end = value.end();
+            }
+        }
+        return new FlowPart(key, value, pair, head.start(), end);
+    }
+
+    // the end of the space after a comma, or of the comma itself if a comment needs the space
+    private int spaceAfter(final Lex comma) {
+        var after = comma.end();
+        while (after < this.text.length() && this.text.charAt(after) == ' ') {
+            after++;
+        }
+        return this.text.startsWith("#", after) ? comma.end() : after;
     }
 
     // a node inside a flow collection; null where none is, before a `,`, a `:` or a closing bracket
@@ -709,7 +729,7 @@ final class Parser {
                 fixes.add(new Fix(Texts.format("fix.removeFirst", line), removals.get(earlier)));
             }
             error(key.start(), Math.max(1, key.end() - key.start()),
-                    Texts.format("error.duplicate", shorten(written), line), fixes.toArray(Fix[]::new));
+                    Texts.format("error.duplicate", Preview.of(written, SHOWN), line), fixes.toArray(Fix[]::new));
         }
     }
 
@@ -774,11 +794,7 @@ final class Parser {
             return;
         }
         error(lex.start(), lex.lexeme().length(),
-                Texts.format("error.unexpected", shorten(this.text.substring(lex.start(), lex.end()))));
-    }
-
-    private static String shorten(final String written) {
-        return written.length() <= SHOWN ? written : written.substring(0, SHOWN - 1) + "…";
+                Texts.format("error.unexpected", Preview.of(this.text.substring(lex.start(), lex.end()), SHOWN)));
     }
 
     private int line(final int offset) {

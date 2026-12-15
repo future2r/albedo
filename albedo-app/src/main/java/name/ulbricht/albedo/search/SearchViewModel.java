@@ -8,7 +8,6 @@ import java.util.Optional;
 import java.util.Queue;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -28,6 +27,7 @@ import javafx.beans.property.StringProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 
+import name.ulbricht.albedo.Errors;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.edit.Search.Query;
@@ -252,10 +252,10 @@ public final class SearchViewModel {
             this.running.set(false);
             if (error == null) {
                 finished(done);
-            } else if (cause(error) instanceof CancellationException) {
+            } else if (Errors.cause(error) instanceof CancellationException) {
                 this.summary.set(Messages.format("search.cancelled", counts()));
             } else {
-                this.summary.set(Messages.format("search.failed", cause(error).getLocalizedMessage()));
+                this.summary.set(Messages.format("search.failed", Errors.details(error)));
             }
         }, FX);
     }
@@ -403,10 +403,6 @@ public final class SearchViewModel {
     private void store() {
         this.settings.searchSettings(new SearchSettings(this.matchCase.get(), this.wholeWord.get(), this.regex.get(),
                 this.include.get(), this.exclude.get(), this.shown.get()));
-    }
-
-    private static Throwable cause(final Throwable error) {
-        return error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
     }
 
     /// One match of a search.

@@ -4,6 +4,7 @@ import java.util.ArrayList;
 
 import name.ulbricht.albedo.spi.Outline;
 import name.ulbricht.albedo.spi.Outliner;
+import name.ulbricht.albedo.spi.Preview;
 import name.ulbricht.albedo.spi.Symbol;
 import name.ulbricht.albedo.spi.SymbolKind;
 
@@ -34,7 +35,6 @@ final class PropertiesOutliner implements Outliner {
     }
 
     private static String preview(final String value) {
-        final var line = value.replace('\n', ' ').replace('\r', ' ');
-        return line.length() <= PREVIEW ? line : line.substring(0, PREVIEW - 1) + "…";
+        return Preview.of(value.replace('\n', ' ').replace('\r', ' '), PREVIEW);
     }
 }

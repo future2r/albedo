@@ -7,6 +7,7 @@ import java.util.stream.Collectors;
 
 import name.ulbricht.albedo.spi.Outline;
 import name.ulbricht.albedo.spi.Outliner;
+import name.ulbricht.albedo.spi.Preview;
 import name.ulbricht.albedo.spi.Symbol;
 import name.ulbricht.albedo.spi.SymbolKind;
 
@@ -69,8 +70,7 @@ final class HtmlOutliner implements Outliner {
         if (HEADINGS.contains(element.name())) {
             final var words = new StringBuilder();
             collect(text, element.children(), words);
-            final var heading = words.toString().strip().replaceAll(SPACES, " ");
-            return heading.length() > MAX_DETAIL ? heading.substring(0, MAX_DETAIL - 1) + "…" : heading;
+            return Preview.of(words.toString().strip().replaceAll(SPACES, " "), MAX_DETAIL);
         }
         final var detail = new StringBuilder();
         var id = false;

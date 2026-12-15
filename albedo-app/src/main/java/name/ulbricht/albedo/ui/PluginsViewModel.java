@@ -1,6 +1,5 @@
 package name.ulbricht.albedo.ui;
 
-import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -9,7 +8,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 import javafx.beans.property.BooleanProperty;
@@ -28,14 +26,7 @@ import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.language.Plugin;
 import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.core.language.PluginProblem;
-import name.ulbricht.albedo.spi.CharacterEscaper;
-import name.ulbricht.albedo.spi.EditingRules;
-import name.ulbricht.albedo.spi.Formatter;
-import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.Language;
-import name.ulbricht.albedo.spi.LanguageCommand;
-import name.ulbricht.albedo.spi.Outliner;
-import name.ulbricht.albedo.spi.Validator;
 
 /// The view model of the dialog "Plugins": every plugin as a row that can be searched and filtered, the details of the
 /// selected one, and which plugins the user switches off for the next start.
@@ -146,7 +137,8 @@ final class PluginsViewModel {
         final var problem = plugin.state() instanceof Plugin.Failed(final var failure)
                 ? Optional.of(reason(failure)) : Optional.<String>empty();
         final var languages = plugin.languages().stream()
-                .sorted(Comparator.comparing((final Language language) -> name(language).toLowerCase(Locale.ROOT)))
+                .sorted(Comparator.comparing((final Language language) ->
+                        PluginCalls.displayName(language).toLowerCase(Locale.ROOT)))
                 .map(PluginsViewModel::language)
                 .toList();
         return new Details(name(plugin), state(plugin), facts, problem, languages);
@@ -227,52 +219,40 @@ final class PluginsViewModel {
 
     private static LanguageInfo language(final Language language) {
         final var facts = new ArrayList<String>();
-        facts.add(Messages.format("plugins.language.id", call(language, "id", language::id, "")));
-        final var extensions = call(language, "extensions", language::extensions, Set.<String>of()).stream()
+        facts.add(Messages.format("plugins.language.id", PluginCalls.call(language, "id", language::id, "")));
+        final var extensions = PluginCalls.extensions(language).stream()
                 .sorted().map(extension -> "." + extension).collect(Collectors.joining(", "));
         if (!extensions.isEmpty()) {
             facts.add(Messages.format("plugins.language.extensions", extensions));
         }
-        final var names = call(language, "fileNames", language::fileNames, Set.<String>of()).stream()
+        final var names = PluginCalls.call(language, "fileNames", language::fileNames, Set.<String>of()).stream()
                 .sorted().collect(Collectors.joining(", "));
         if (!names.isEmpty()) {
             facts.add(Messages.format("plugins.language.fileNames", names));
         }
-        facts.add(Messages.format("plugins.language.charset",
-                call(language, "defaultCharset", language::defaultCharset, Charset.defaultCharset()).name()));
+        facts.add(Messages.format("plugins.language.charset", PluginCalls.defaultCharset(language).name()));
 
-        final Optional<Highlighter> highlighter = call(language, "highlighter", language::highlighter,
-                Optional.empty());
-        final Optional<Validator> validator = call(language, "validator", language::validator, Optional.empty());
-        final Optional<Outliner> outliner = call(language, "outliner", language::outliner, Optional.empty());
-        final Optional<Formatter> formatter = call(language, "formatter", language::formatter, Optional.empty());
-        final Optional<CharacterEscaper> escaper = call(language, "escaper", language::escaper, Optional.empty());
-        final List<LanguageCommand> commands = call(language, "commands", language::commands, List.of());
-        final var rules = call(language, "editingRules", language::editingRules, EditingRules.NONE);
-        final var options = formatter.map(found -> call(language, "options", found::options, List.of()).size())
-                .orElse(0);
+        final var commands = PluginCalls.commands(language);
+        final var rules = PluginCalls.editingRules(language);
+        final var options = PluginCalls.formatOptions(language).size();
         final var capabilities = List.of(
-                new Capability(Messages.get("plugins.capability.highlighter"), highlighter.isPresent()),
-                new Capability(Messages.get("plugins.capability.validator"), validator.isPresent()),
-                new Capability(Messages.get("plugins.capability.outliner"), outliner.isPresent()),
+                new Capability(Messages.get("plugins.capability.highlighter"),
+                        PluginCalls.highlighter(language).isPresent()),
+                new Capability(Messages.get("plugins.capability.validator"),
+                        PluginCalls.validator(language).isPresent()),
+                new Capability(Messages.get("plugins.capability.outliner"),
+                        PluginCalls.outliner(language).isPresent()),
                 new Capability(options == 0 ? Messages.get("plugins.capability.formatter")
-                        : Messages.format("plugins.capability.formatterOptions", options), formatter.isPresent()),
-                new Capability(Messages.get("plugins.capability.escaper"), escaper.isPresent()),
+                        : Messages.format("plugins.capability.formatterOptions", options),
+                        PluginCalls.formatter(language).isPresent()),
+                new Capability(Messages.get("plugins.capability.escaper"),
+                        PluginCalls.escaper(language).isPresent()),
                 new Capability(commands.isEmpty() ? Messages.get("plugins.capability.commands")
                         : Messages.format("plugins.capability.commandCount", commands.size()), !commands.isEmpty()),
                 new Capability(Messages.get("plugins.capability.comments"),
                         rules.lineComment().isPresent() || rules.blockComment().isPresent()),
                 new Capability(Messages.get("plugins.capability.brackets"), !rules.brackets().isEmpty()));
-        return new LanguageInfo(name(language), facts, capabilities);
-    }
-
-    private static String name(final Language language) {
-        return call(language, "displayName", language::displayName, "?");
-    }
-
-    private static <T> T call(final Language language, final String what, final Supplier<T> call,
-            final T fallback) {
-        return PluginCalls.call(language, what, call, fallback);
+        return new LanguageInfo(PluginCalls.displayName(language), facts, capabilities);
     }
 
     /// Which plugins the table shows.
@@ -324,7 +304,7 @@ final class PluginsViewModel {
         Row(final Plugin plugin, final boolean enabled) {
             this.plugin = plugin;
             this.enabled = new SimpleBooleanProperty(this, "enabled", enabled);
-            this.languages = plugin.languages().stream().map(PluginsViewModel::name).sorted()
+            this.languages = plugin.languages().stream().map(PluginCalls::displayName).sorted()
                     .collect(Collectors.joining(", "));
             this.version = plugin.modules().stream().flatMap(module -> module.version().stream()).distinct()
                     .collect(Collectors.joining(", "));
@@ -332,10 +312,9 @@ final class PluginsViewModel {
             words.add(PluginsViewModel.name(plugin));
             plugin.modules().forEach(module -> words.add(module.name()));
             for (final var language : plugin.languages()) {
-                words.add(PluginsViewModel.name(language));
+                words.add(PluginCalls.displayName(language));
                 // an extension is found with its dot too, as the details show it
-                call(language, "extensions", language::extensions, Set.<String>of())
-                        .forEach(extension -> words.add("." + extension));
+                PluginCalls.extensions(language).forEach(extension -> words.add("." + extension));
             }
             this.searchText = String.join("\n", words).toLowerCase(Locale.ROOT);
         }
