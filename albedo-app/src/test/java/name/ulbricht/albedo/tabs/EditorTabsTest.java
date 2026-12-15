@@ -49,6 +49,7 @@ import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.dialog.FileDialogs;
+import name.ulbricht.albedo.dialog.UnsavedChangesDialog.Choice;
 import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.editor.Mark;
 import name.ulbricht.albedo.spi.CommandResult;
@@ -279,6 +280,61 @@ final class EditorTabsTest {
         final var tab = open(Files.writeString(this.directory.resolve("a.txt"), "a"));
         assertTrue(onFx(() -> await(this.tabs.closeAll())));
         assertFalse(onFx(() -> this.tabs.tabs().contains(tab)));
+    }
+
+    @Test
+    void closingAllKeepsEveryDocumentOpenIfTheUserKeepsOne() throws Exception {
+        final var saved = this.directory.resolve("saved.txt");
+        final var asked = modified("saved.txt", "discarded.txt", "kept.txt");
+        final var answers = Map.of("saved.txt", Choice.SAVE, "discarded.txt", Choice.DISCARD, "kept.txt",
+                Choice.CANCEL);
+        onFx(() -> {
+            this.tabs.unsaved(name -> {
+                asked.add(name);
+                return answers.get(name);
+            });
+            return null;
+        });
+        assertFalse(await(onFx(this.tabs::closeAll)));
+        assertEquals(List.of("saved.txt", "discarded.txt", "kept.txt"), asked);
+        assertEquals("a!", Files.readString(saved));
+        assertEquals(List.of("saved.txt", "discarded.txt ●", "kept.txt ●"), onFx(() -> this.tabs.tabs().stream()
+                .map(tab -> tab.tab().getText()).toList()), "the changes given up are still there");
+        assertEquals("kept.txt", onFx(() -> this.tabs.selectedProperty().get().name()));
+    }
+
+    @Test
+    void closingAllAsksAgainForADocumentEditedSinceItsAnswer() throws Exception {
+        final var asked = modified("a.txt", "b.txt");
+        onFx(() -> {
+            final var first = this.tabs.tabs().getFirst();
+            this.tabs.unsaved(name -> {
+                if (name.equals("b.txt")) {
+                    first.editor().area().appendText("?");
+                }
+                asked.add(name);
+                return Choice.DISCARD;
+            });
+            return null;
+        });
+        assertTrue(await(onFx(this.tabs::closeAll)));
+        assertEquals(List.of("a.txt", "b.txt", "a.txt"), asked);
+        assertEquals(List.of(), onFx(this.tabs::tabs));
+        assertEquals("a", Files.readString(this.directory.resolve("a.txt")));
+    }
+
+    /// Opens new files with the text `a` and adds `!` to each.
+    ///
+    /// @return an empty list for the names asked for
+    private List<String> modified(final String... names) throws Exception {
+        for (final var name : names) {
+            final var tab = open(Files.writeString(this.directory.resolve(name), "a"));
+            onFx(() -> {
+                tab.editor().area().appendText("!");
+                return null;
+            });
+        }
+        return new ArrayList<>();
     }
 
     @Test

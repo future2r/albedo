@@ -10,7 +10,8 @@ Repository: <https://github.com/future2r/albedo>
 
 All 17 milestones are done. Albedo creates, opens, edits, saves and closes text files (Ctrl+N, Ctrl+O, Ctrl+S,
 Ctrl+Shift+S, Ctrl+W); a window without documents shows the first shortcuts. Each open file is a tab that marks
-unsaved changes and asks before they are lost; undoing back to the saved text removes the mark. Save As onto a file
+unsaved changes and asks before they are lost; undoing back to the saved text removes the mark. Leaving Albedo closes
+the documents only once every question is answered, so Cancel keeps all of them open. Save As onto a file
 that is open in another tab closes that tab, after asking if it has unsaved changes. The encoding of a file comes from its byte
 order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language finds in the file, otherwise it is
 UTF-8 if the bytes are valid UTF-8, otherwise the one of `.editorconfig`, the fallback of the language or the encoding

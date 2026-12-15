@@ -23,6 +23,7 @@ import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -141,6 +142,8 @@ public final class EditorTabs {
     private Consumer<String> clipboard = EditorTabs::copyToSystem;
     // shows an error with its header and details
     private BiConsumer<String, String> errors = this::showError;
+    // asks what to do with the unsaved changes of a document, by its name
+    private Function<String, UnsavedChangesDialog.Choice> unsaved = this::askUnsaved;
     // what the user chose for every editor
     private EditorSettings settings = EditorSettings.DEFAULTS;
     private ViewSettings view = ViewSettings.DEFAULTS;
@@ -715,31 +718,58 @@ public final class EditorTabs {
             remove(tab);
             return CompletableFuture.completedFuture(true);
         }
-        select(tab);
-        return switch (UnsavedChangesDialog.ask(window(), this.themes, tab.name())) {
-            case SAVE -> save(tab).thenApply(saved -> {
-                if (saved) {
-                    remove(tab);
-                }
-                return saved;
-            });
-            case DISCARD -> {
+        return settle(tab).thenApply(settled -> {
+            if (settled) {
                 remove(tab);
-                yield CompletableFuture.completedFuture(true);
             }
-            case CANCEL -> CompletableFuture.completedFuture(false);
-        };
+            return settled;
+        });
     }
 
-    /// Closes all documents one after the other, asking for each one with unsaved changes.
+    /// Closes all documents, after asking for each one with unsaved changes; they are closed only once none is left to
+    /// ask for, so all stay open if the user keeps one.
     ///
-    /// @return `true` once all are closed, `false` if the user kept one open
+    /// @return `true` once all are closed, `false` if the user kept one open or saving failed
     public CompletableFuture<Boolean> closeAll() {
-        var result = CompletableFuture.completedFuture(true);
-        for (final var tab : new ArrayList<>(tabs())) {
-            result = result.thenCompose(closed -> closed ? close(tab) : CompletableFuture.completedFuture(false));
+        return settleAll(new HashMap<>()).thenApply(settled -> {
+            if (settled) {
+                tabs().forEach(this::remove);
+            }
+            return settled;
+        });
+    }
+
+    /// Lets the user decide about every document with unsaved changes, one after the other.
+    ///
+    /// @param settled the documents decided about, with the version of their text then: one that was edited since is
+    ///     asked for again
+    /// @return `true` once all may be closed, `false` as soon as one has to stay open
+    private CompletableFuture<Boolean> settleAll(final Map<EditorTab, Long> settled) {
+        final var next = tabs().stream().filter(tab -> tab.editor().isModified()
+                && !Objects.equals(settled.get(tab), tab.editor().version())).findFirst();
+        if (next.isEmpty()) {
+            return CompletableFuture.completedFuture(true);
         }
-        return result;
+        final var tab = next.get();
+        return settle(tab).thenCompose(done -> {
+            if (!done) {
+                return CompletableFuture.completedFuture(false);
+            }
+            settled.put(tab, tab.editor().version());
+            return settleAll(settled);
+        });
+    }
+
+    /// Asks what to do with the unsaved changes of a document and saves them if the user wants to.
+    ///
+    /// @return `true` once the document may be closed, `false` if it has to stay open
+    private CompletableFuture<Boolean> settle(final EditorTab tab) {
+        select(tab);
+        return switch (this.unsaved.apply(tab.name())) {
+            case SAVE -> save(tab);
+            case DISCARD -> CompletableFuture.completedFuture(true);
+            case CANCEL -> CompletableFuture.completedFuture(false);
+        };
     }
 
     /// Makes a language the user's choice for a document; it stays until the user changes it or the file gets a
@@ -1526,6 +1556,13 @@ public final class EditorTabs {
         this.clipboard = target;
     }
 
+    /// Answers for unsaved changes in place of a dialog, for tests.
+    ///
+    /// @param answers gives the answer for the name of a document
+    void unsaved(final Function<String, UnsavedChangesDialog.Choice> answers) {
+        this.unsaved = answers;
+    }
+
     /// Shows errors in place of a dialog, for tests.
     ///
     /// @param target receives the header and the details of every error
@@ -1665,6 +1702,10 @@ public final class EditorTabs {
 
     private static Throwable cause(final Throwable error) {
         return error instanceof CompletionException && error.getCause() != null ? error.getCause() : error;
+    }
+
+    private UnsavedChangesDialog.Choice askUnsaved(final String name) {
+        return UnsavedChangesDialog.ask(window(), this.themes, name);
     }
 
     private Window window() {

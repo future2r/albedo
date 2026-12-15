@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import javafx.scene.input.KeyCode;
 
@@ -31,7 +32,7 @@ final class UnsavedChangesIT {
         final var changedFirst = "xone\n";
         final var changedSecond = "xtwo\n";
 
-        // the first is saved, but the user keeps the second: Albedo stays
+        // the first is saved, but the user keeps the second: Albedo stays with both
         albedo.menu("File", "Exit");
         albedo.awaitShown(RunningAlbedo.DIALOG, QUESTION.formatted("first.txt"));
         albedo.click(RunningAlbedo.DIALOG, "Save");
@@ -40,6 +41,7 @@ final class UnsavedChangesIT {
         albedo.click(RunningAlbedo.DIALOG, "Cancel");
         albedo.eventually("no dialog", () -> !albedo.shows(RunningAlbedo.DIALOG, "Cancel"));
         albedo.awaitDocument("second.txt");
+        assertTrue(albedo.shows(RunningAlbedo.TABS, "first.txt"));
         albedo.awaitEditorText(changedSecond);
         assertEquals("two\n", Files.readString(second));
 
@@ -50,7 +52,7 @@ final class UnsavedChangesIT {
         albedo.awaitEnd();
         assertEquals(changedFirst, Files.readString(first));
         assertEquals("two\n", Files.readString(second));
-        assertTrue(SettingsStore.user().session().files().contains(second));
+        assertEquals(List.of(first, second), SettingsStore.user().session().files());
     }
 
     /// Types a letter at the start of a document that is open.
