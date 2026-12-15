@@ -21,6 +21,7 @@ import java.util.prefs.Preferences;
 import java.util.stream.Stream;
 
 import javafx.application.Platform;
+import javafx.event.Event;
 import javafx.geometry.Point2D;
 import javafx.scene.Node;
 import javafx.scene.Parent;
@@ -32,6 +33,7 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.input.KeyCharacterCombination;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.robot.Robot;
 import javafx.scene.text.Text;
 import javafx.stage.Stage;
@@ -105,6 +107,7 @@ final class RunningAlbedo {
         albedo.awaitWindow();
         onFx(() -> {
             dropCharacterShortcuts();
+            correctClicks();
             return null;
         });
         return albedo;
@@ -331,6 +334,22 @@ final class RunningAlbedo {
                 .forEach(item -> item.setAccelerator(null));
     }
 
+    /// Corrects the clicks into the main window: the robot of the headless platform of JavaFX 27 reports every press of
+    /// a button as one that opens a context menu, and an editor neither moves its caret nor takes the focus for those.
+    private static void correctClicks() {
+        mainWindow().orElseThrow().getScene().addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
+            if (event.getButton() == MouseButton.PRIMARY && event.isPopupTrigger()) {
+                event.consume();
+                Event.fireEvent(event.getTarget(), new MouseEvent(event.getEventType(), event.getSceneX(),
+                        event.getSceneY(), event.getScreenX(), event.getScreenY(), event.getButton(),
+                        event.getClickCount(), event.isShiftDown(), event.isControlDown(), event.isAltDown(),
+                        event.isMetaDown(), event.isPrimaryButtonDown(), event.isMiddleButtonDown(),
+                        event.isSecondaryButtonDown(), event.isSynthesized(), false, event.isStillSincePress(),
+                        event.getPickResult()));
+            }
+        });
+    }
+
     private static Stream<MenuItem> items(final MenuItem item) {
         return item instanceof final Menu menu
                 ? Stream.concat(Stream.of(item), menu.getItems().stream().flatMap(RunningAlbedo::items))
@@ -340,6 +359,10 @@ final class RunningAlbedo {
     private static void click(final Node node, final int times) {
         final var bounds = node.localToScreen(node.getLayoutBounds());
         final var robot = new Robot();
+        // away from the last click first: clicks at most 20 pixels apart, such as on two rows of a tree, count as one
+        // series, and the second double click would be a third and a fourth click
+        final var window = node.getScene().getWindow();
+        robot.mouseMove(new Point2D(window.getX() + 1, window.getY() + 1));
         robot.mouseMove(new Point2D(bounds.getCenterX(), bounds.getCenterY()));
         for (var i = 0; i < times; i++) {
             robot.mouseClick(MouseButton.PRIMARY);
