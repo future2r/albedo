@@ -21,6 +21,8 @@ final class Parser {
     private final boolean comments;
     private final Lexer lexer;
     private final List<Problem> problems = new ArrayList<>();
+    // the comments read so far, in the order of the text
+    private final List<Lexeme> remarks = new ArrayList<>();
     private Lexeme current;
     // the piece before the current one, not a comment
     private Lexeme previous;
@@ -119,6 +121,7 @@ final class Parser {
                 this.last = lexeme;
                 return;
             }
+            this.remarks.add(lexeme);
             if (lexeme.kind() == Lexeme.Kind.BLOCK_COMMENT) {
                 this.lastComment = lexeme.start();
             }
@@ -199,6 +202,9 @@ final class Parser {
                 advance();
                 value(depth + 1);
                 member.end(this.previous.end());
+                if (at(Lexeme.Kind.COMMA)) {
+                    member.comma(this.current.start());
+                }
                 if (!more(Lexeme.Kind.CLOSE_OBJECT, "error.objectEnd")) {
                     return;
                 }
@@ -228,18 +234,69 @@ final class Parser {
         return warning.withFixes(fixes.toArray(Fix[]::new));
     }
 
-    // removes a member: up to the name of the next one, or for the last one from the end of the one before
+    // removes a member with its comma and the comments that end its line, but not the comments of other members; the
+    // last member takes the comma of the one before along
     private Optional<Fix> removal(final List<Member> members, final int index, final String title) {
         final var member = members.get(index);
+        final var start = member.name().start();
         if (index + 1 < members.size()) {
-            final var start = member.name().start();
-            return Optional.of(Fix.delete(title, start, members.get(index + 1).name().start() - start));
+            return Optional.of(Fix.delete(title, start, following(member, members.get(index + 1)) - start));
         }
-        if (index > 0 && member.end() >= 0) {
-            final var start = members.get(index - 1).end();
-            return Optional.of(Fix.delete(title, start, member.end() - start));
+        if (index == 0 || member.end() < 0) {
+            return Optional.empty();
         }
-        return Optional.empty();
+        final var before = members.get(index - 1);
+        final var between = remarks(before.comma(), start);
+        if (between.isEmpty()) {
+            final var from = remarks(before.end(), before.comma()).isEmpty() ? before.end() : before.comma();
+            return Optional.of(Fix.delete(title, from, member.end() - from));
+        }
+        // the comments between stay; what follows the member must not become part of one that ends with its line
+        final var last = between.getLast();
+        final var next = this.text.indexOf('\n', member.end());
+        final var rest = this.text.substring(member.end(), next < 0 ? this.text.length() : next);
+        final var from = last.kind() == Lexeme.Kind.LINE_COMMENT && !rest.isBlank() ? start : last.end();
+        return Optional.of(new Fix(title, List.of(new Fix.Replacement(before.comma(), 1, ""),
+                new Fix.Replacement(from, member.end() - from, ""))));
+    }
+
+    // where what follows a member starts: the name of the next member, or the first comment before it that does not
+    // end the line of the member
+    private int following(final Member member, final Member next) {
+        final var name = next.name().start();
+        final var between = remarks(member.comma(), name);
+        var position = member.comma() + 1;
+        for (var index = 0; index <= between.size(); index++) {
+            final var start = index < between.size() ? between.get(index).start() : name;
+            if (this.text.substring(position, start).indexOf('\n') >= 0) {
+                return start;
+            }
+            if (index < between.size()) {
+                position = between.get(index).end();
+            }
+        }
+        // all of it stands on one line, so the comments belong to the next member
+        return between.isEmpty() ? name : between.getFirst().start();
+    }
+
+    // the comments between two positions
+    private List<Lexeme> remarks(final int from, final int to) {
+        return this.remarks.subList(remarkAt(from), remarkAt(to));
+    }
+
+    // the index of the first comment that starts at or after a position, the number of comments if there is none
+    private int remarkAt(final int position) {
+        var low = 0;
+        var high = this.remarks.size();
+        while (low < high) {
+            final var middle = (low + high) >>> 1;
+            if (this.remarks.get(middle).start() < position) {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        return low;
     }
 
     /// A member of an object while it is read.
@@ -248,6 +305,7 @@ final class Parser {
         private final Lexeme name;
         private final int first;
         private int end = -1;
+        private int comma = -1;
 
         /// Creates a member whose value is not read yet.
         ///
@@ -273,6 +331,15 @@ final class Parser {
 
         void end(final int index) {
             this.end = index;
+        }
+
+        // the index of the comma after it, -1 if there is none or it is not read yet
+        int comma() {
+            return this.comma;
+        }
+
+        void comma(final int index) {
+            this.comma = index;
         }
     }
 

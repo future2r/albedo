@@ -9,7 +9,8 @@ import java.util.List;
 /// mix and blank lines stay where they are. An entry moves with the lines its value goes on in and with the comments
 /// right above it; but the comments that start a block right after the head of a section, or at the start of the text,
 /// describe the block and stay at its start, and comments after the last entry of a block stay at its end. The sort is
-/// stable, so of a key that a section has twice the last one still counts.
+/// stable, so of a key that a section has twice the last one still counts. Where indentation lets a value go on, an
+/// entry that would be indented deeper than the entry now above it takes the indentation of that one.
 final class KeySorter {
 
     private KeySorter() {
@@ -44,7 +45,7 @@ final class KeySorter {
                         result.addAll(pending);
                         pending = new ArrayList<>(List.of(raw[index]));
                     }
-                    units.add(new Unit(Lines.normalize(entry.key()), pending));
+                    units.add(new Unit(Lines.normalize(entry.key()), pending, pending.size() - 1));
                     pending = new ArrayList<>();
                 } else if (line instanceof Lines.Continuation && !units.isEmpty()) {
                     // the value of the last entry goes on, with the comments between
@@ -54,10 +55,27 @@ final class KeySorter {
                 index++;
             }
             units.sort(Comparator.comparing(Unit::key));
+            if (dialect.continues()) {
+                alignDeeper(units);
+            }
             units.forEach(unit -> result.addAll(unit.lines()));
             result.addAll(pending);
         }
         return String.join("\n", result);
+    }
+
+    // an entry indented deeper than the one above it would be read as a part of its value; the lines its own value
+    // goes on in are indented deeper still, so they can stay as they are
+    private static void alignDeeper(final List<Unit> units) {
+        var above = units.isEmpty() ? "" : units.getFirst().indentation();
+        for (final var unit : units) {
+            final var own = unit.indentation();
+            if (own.length() > above.length()) {
+                unit.lines().set(unit.entry(), above + unit.lines().get(unit.entry()).substring(own.length()));
+            } else {
+                above = own;
+            }
+        }
     }
 
     private static boolean inBlock(final Lines.Line line) {
@@ -68,6 +86,15 @@ final class KeySorter {
     ///
     /// @param key the key as it is compared
     /// @param lines the comments, the entry and its value, as written
-    private record Unit(String key, List<String> lines) {
+    /// @param entry the index of the line with the key
+    private record Unit(String key, List<String> lines, int entry) {
+
+        /// Returns the white space before the key.
+        ///
+        /// @return the white space
+        String indentation() {
+            final var line = this.lines.get(this.entry);
+            return line.substring(0, line.length() - line.stripLeading().length());
+        }
     }
 }

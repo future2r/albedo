@@ -136,7 +136,8 @@ final class KeySorter {
         ///
         /// @param property the property
         /// @param moved `true` if it no longer ends the text, so a backslash at its end, which joins nothing at the
-        ///     end of the text, must go, or it would join the next line
+        ///     end of the text, must go, or it would join the next line; a line with nothing else, which is an empty
+        ///     key there, becomes a separator
         List<String> lines(final Entries.Property property, final boolean moved) {
             final var count = property.pieces().size();
             final var result = new ArrayList<String>(count);
@@ -145,7 +146,8 @@ final class KeySorter {
             }
             if (moved && property.pieces().getLast().joined()) {
                 final var end = result.getLast();
-                result.set(count - 1, end.substring(0, end.length() - 1));
+                final var rest = end.substring(0, end.length() - 1);
+                result.set(count - 1, count == 1 && rest.isBlank() ? "=" : rest);
             }
             return result;
         }

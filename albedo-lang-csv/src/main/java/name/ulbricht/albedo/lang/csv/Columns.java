@@ -53,16 +53,26 @@ final class Columns {
         return Table.read(text, this.dialect.orElseGet(() -> Dialect.csv(text)));
     }
 
+    // the table of a text that is changed: an open quote would take in other rows than before
+    private Table readClosed(final String text) throws FormatException {
+        final var table = read(text);
+        final var unclosed = table.unclosed();
+        if (unclosed != null) {
+            throw new FormatException(Texts.get("format.unclosed"), unclosed.open());
+        }
+        return table;
+    }
+
     /// Sorts the rows below the heading by the values of the column of the caret: as numbers if every value that is
     /// not blank is one, otherwise as texts without regard to case. A table that is not separated by commas may write
     /// numbers with a decimal comma and points between the thousands. Rows with the same value keep their order.
     ///
     /// @param context the text and the caret
     /// @return the sorted text
-    /// @throws FormatException if the caret is in no row
+    /// @throws FormatException if the caret is in no row or a quote has no partner
     CommandResult sort(final CommandContext context) throws FormatException {
         final var text = context.text();
-        final var table = read(text);
+        final var table = readClosed(text);
         final var column = columnAt(table, context.caret());
         final var rows = table.rows();
         if (rows.size() < 3) {
@@ -85,14 +95,15 @@ final class Columns {
         return new CommandResult.Replace(sorted.append(text.substring(rows.getLast().end())).toString());
     }
 
-    /// Deletes the column of the caret from every row that has it, with one delimiter next to it.
+    /// Deletes the column of the caret from every row that has it, with one delimiter next to it. If the first line of
+    /// a CSV text would then tell another delimiter, the values that hold one are put in quotes.
     ///
     /// @param context the text and the caret
     /// @return the text without the column
-    /// @throws FormatException if the caret is in no row
+    /// @throws FormatException if the caret is in no row or a quote has no partner
     CommandResult delete(final CommandContext context) throws FormatException {
         final var text = context.text();
-        final var table = read(text);
+        final var table = readClosed(text);
         final var column = columnAt(table, context.caret());
         final var result = new StringBuilder(text);
         for (final var row : table.rows().reversed()) {
@@ -108,7 +119,26 @@ final class Columns {
                 result.delete(fields.get(column - 1).end(), fields.get(column).end());
             }
         }
-        return new CommandResult.Replace(result.toString());
+        return new CommandResult.Replace(keepDelimiter(result.toString(), table.dialect()));
+    }
+
+    // the text so that its first line tells the delimiter it was read with: delimiters within the values of the
+    // heading get quotes, and those of every row if the heading is left with one column and so tells none
+    private String keepDelimiter(final String text, final Dialect used) {
+        if (this.dialect.isPresent() || Dialect.csv(text).equals(used)) {
+            return text;
+        }
+        final var rows = Table.read(text, used).rows();
+        final var single = !rows.isEmpty() && rows.getFirst().fields().size() == 1;
+        final var result = new StringBuilder(text);
+        for (final var row : (single ? rows : rows.subList(0, Math.min(1, rows.size()))).reversed()) {
+            for (final var field : row.fields().reversed()) {
+                if (Dialect.holdsAny(field.value(), Dialect.CSV_DELIMITERS) && !field.wellQuoted(text)) {
+                    result.replace(field.start(), field.end(), Dialect.quote(field.value()));
+                }
+            }
+        }
+        return result.toString();
     }
 
     /// Copies the values of the column of the caret below the heading, one per line.
@@ -163,11 +193,7 @@ final class Columns {
     /// @return the new text
     /// @throws FormatException if a quote has no partner
     String align(final String text, final boolean pad) throws FormatException {
-        final var table = read(text);
-        final var unclosed = table.unclosed();
-        if (unclosed != null) {
-            throw new FormatException(Texts.get("format.unclosed"), unclosed.open());
-        }
+        final var table = readClosed(text);
         final var trimmed = table.rows().stream()
                 .map(row -> row.fields().stream().map(field -> field.trimmed(text)).toList()).toList();
         final var lines = trimmed.stream().map(_ -> new StringBuilder()).toList();

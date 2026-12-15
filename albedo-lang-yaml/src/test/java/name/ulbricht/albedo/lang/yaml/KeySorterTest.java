@@ -73,6 +73,16 @@ final class KeySorterTest {
     }
 
     @Test
+    void anAliasKeepsTheAnchorItMeansWhenItsNameIsDefinedAgain() throws FormatException {
+        final var text = "a: &x 1\nc: *x\nb: &x 2\nd: *x\n";
+        assertEquals(text, KeySorter.sortAll(text), "c means the first anchor, d the second one");
+        assertEquals("a: 0\nc: &x 1\nd: *x\nb: &x 2\n", KeySorter.sortAll("c: &x 1\nd: *x\nb: &x 2\na: 0\n"),
+                "entries without the anchor still move");
+        assertEquals("first: &x 1\ngroup:\n  b: *x\n  a: &x 2\nlast: *x\n",
+                KeySorter.sortAll("first: &x 1\ngroup:\n  b: *x\n  a: &x 2\nlast: *x\n"), "also defined outside");
+    }
+
+    @Test
     void aTextWithAnErrorIsNotSorted() {
         final var error = assertThrows(FormatException.class, () -> KeySorter.sortAll("b: 1\na: [\n"));
         assertEquals(8, error.offset());

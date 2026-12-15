@@ -176,13 +176,21 @@ record Table(Dialect dialect, List<Row> rows) {
             return this.close >= 0;
         }
 
+        /// Tells whether the field is in quotes with nothing but blanks around them.
+        ///
+        /// @param text the text of the table
+        /// @return `true` if its value is what stands between the quotes
+        boolean wellQuoted(final String text) {
+            return quoted() && closed() && text.substring(this.close + 1, this.end).isBlank();
+        }
+
         /// Returns the field without blanks around it: a quoted field from quote to quote, if nothing but blanks
         /// follows its closing quote, otherwise its text stripped of blanks.
         ///
         /// @param text the text of the table
         /// @return the trimmed text of the field
         String trimmed(final String text) {
-            if (quoted() && closed() && text.substring(this.close + 1, this.end).isBlank()) {
+            if (wellQuoted(text)) {
                 return text.substring(this.open, this.close + 1);
             }
             return text.substring(this.start, this.end).strip();

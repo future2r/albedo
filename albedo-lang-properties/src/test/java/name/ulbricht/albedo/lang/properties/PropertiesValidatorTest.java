@@ -152,6 +152,17 @@ final class PropertiesValidatorTest {
     }
 
     @Test
+    void missingKeysAreNotJoinedToABackslashAtTheEndOfTheText() throws IOException {
+        final var context = new Folder("m.properties", Map.of("m_de.properties", "a = 1\nc = d"));
+        for (final var text : List.of("a = b\\", "a = b\\\n", "a = b\\\n  ", "a = b \\\n  more\\", "a = b\\\\")) {
+            final var fix = only(new PropertiesValidator().validate(text, context)).fixes().getFirst();
+            final var expected = load(text);
+            expected.setProperty("c", "d");
+            assertEquals(expected, load(apply(text, fix)), text);
+        }
+    }
+
+    @Test
     void theMissingKeysOfAnotherFileAreAddedWithTheirValues() {
         final var context = new Folder("messages.properties",
                 Map.of("messages_de.properties", "a = 1\nmore = 3\nextra = x \\\n  y\n"));

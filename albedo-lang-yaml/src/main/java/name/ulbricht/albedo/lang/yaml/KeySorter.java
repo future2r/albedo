@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.lang.yaml;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -15,9 +16,9 @@ import name.ulbricht.albedo.spi.FormatException;
 /// entries, and each group is sorted on its own; the comments above the first entry of a mapping stay where they are.
 /// Names are sorted without regard to case; names that differ only in case are ordered by their characters, upper case
 /// first, and entries with the same name keep their order; an entry with an alias stays below the entry that defines
-/// its anchor. Flow mappings in braces and mappings that start on the line of a `-`, such as `- name: x`, keep their
-/// order, but the mappings inside them are sorted. A text with an error is not sorted, and neither is one that would
-/// have an error after sorting.
+/// its anchor and above one that defines the name of the anchor again. Flow mappings in braces and mappings that start
+/// on the line of a `-`, such as `- name: x`, keep their order, but the mappings inside them are sorted. A text with an
+/// error is not sorted, and neither is one that would have an error after sorting.
 final class KeySorter {
 
     private static final Comparator<String> NAMES =
@@ -168,20 +169,20 @@ final class KeySorter {
         return output;
     }
 
-    // writes a group by the names of its keys, but an entry with an alias after the entry that defines its anchor
+    // writes a group by the names of its keys, but entries of which one defines an anchor that the other defines or
+    // uses too in the order of the text, so every alias keeps its meaning
     private static void flush(final List<Unit> group, final List<String> output) {
         final var waiting = new ArrayList<>(group);
-        final var defined = new HashSet<String>();
         while (!waiting.isEmpty()) {
-            final var next = waiting.stream()
-                    .filter(unit -> waiting.stream().noneMatch(other -> other != unit
-                            && unit.aliases().stream().anyMatch(alias -> !defined.contains(alias)
-                                    && other.anchors().contains(alias))))
-                    .min(Comparator.comparing(Unit::key, NAMES))
-                    .orElse(waiting.getFirst());
-            waiting.remove(next);
-            defined.addAll(next.anchors());
-            output.addAll(next.lines());
+            var next = 0;
+            for (var index = 1; index < waiting.size(); index++) {
+                final var unit = waiting.get(index);
+                if (NAMES.compare(unit.key(), waiting.get(next).key()) < 0
+                        && waiting.subList(0, index).stream().noneMatch(unit::dependsOn)) {
+                    next = index;
+                }
+            }
+            output.addAll(waiting.remove(next).lines());
         }
         group.clear();
     }
@@ -248,5 +249,15 @@ final class KeySorter {
     /// @param anchors the anchors it defines
     /// @param aliases the aliases it uses
     private record Unit(String key, List<String> lines, Set<String> anchors, Set<String> aliases) {
+
+        /// Tells whether this entry has to stay below one that is above it in the text.
+        ///
+        /// @param above the entry above
+        /// @return `true` if one of them defines an anchor that the other defines or uses
+        boolean dependsOn(final Unit above) {
+            return !Collections.disjoint(this.anchors, above.anchors)
+                    || !Collections.disjoint(this.aliases, above.anchors)
+                    || !Collections.disjoint(this.anchors, above.aliases);
+        }
     }
 }

@@ -33,6 +33,11 @@ final class LineScanner {
             "</?[A-Za-z][A-Za-z0-9-]*(?:\\s+[A-Za-z_:][\\w.:-]*(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s\"'=<>`]+))?)*"
                     + "\\s*/?>\\s*");
 
+    /// The start tags of a block of HTML that runs to the line with their end tag, blank lines included.
+    private static final Pattern RAW_START = Pattern.compile("(?i)<(?:pre|script|style|textarea)(?=[\\s>]|$)");
+
+    private static final Pattern RAW_END = Pattern.compile("(?i)</(?:pre|script|style|textarea)>");
+
     /// The tags that start a block of HTML that runs to the next blank line.
     private static final Set<String> BLOCK_TAGS = Set.of("address", "article", "aside", "base", "blockquote",
             "body", "caption", "center", "col", "colgroup", "dd", "details", "dialog", "div", "dl", "dt", "fieldset",
@@ -63,6 +68,9 @@ final class LineScanner {
         if (state.html() == 1) {
             final var next = text.contains("-->") ? 0 : 1;
             return result(Kind.COMMENT, 0, 0, 0, text.length(), 0, block(state, next, state.list()));
+        }
+        if (state.html() == 3) {
+            return result(Kind.HTML, 0, 0, 0, text.length(), 0, block(state, raw(text), state.list()));
         }
         if (text.isBlank()) {
             return result(Kind.BLANK, 0, 0, 0, 0, 0, block(state, 0, state.list()));
@@ -99,6 +107,9 @@ final class LineScanner {
             if (rest.startsWith("<!--")) {
                 final var next = rest.indexOf("-->", 4) >= 0 ? 0 : 1;
                 return result(Kind.COMMENT, at, at, at, text.length(), 0, block(state, next, list));
+            }
+            if (RAW_START.matcher(rest).lookingAt()) {
+                return result(Kind.HTML, at, at, at, text.length(), 0, block(state, raw(rest), list));
             }
             if (startsHtml(rest, state.paragraph())) {
                 return result(Kind.HTML, at, at, at, text.length(), 0, block(state, 2, list));
@@ -205,7 +216,13 @@ final class LineScanner {
     /// Tells whether a line starts a block of its own, which ends a table.
     private static boolean startsBlock(final String rest) {
         return rest.startsWith(">") || rest.startsWith("#") || rest.startsWith("```") || rest.startsWith("~~~")
-                || BREAK.matcher(rest).matches();
+                || BREAK.matcher(rest).matches() || ITEM.matcher(rest).lookingAt() || rest.startsWith("<!--")
+                || startsHtml(rest, false);
+    }
+
+    /// Returns the state of HTML after a line of a block that runs to an end tag.
+    private static int raw(final String text) {
+        return RAW_END.matcher(text).find() ? 0 : 3;
     }
 
     private static boolean startsItem(final String text, final int at) {
@@ -326,7 +343,8 @@ final class LineScanner {
     /// @param fence the character of the open fence, `\0` outside of a fenced code block
     /// @param fenceLength the number of characters of the open fence
     /// @param frontMatter whether the line is inside front matter
-    /// @param html 1 inside an HTML comment, 2 inside a block of HTML, 0 otherwise
+    /// @param html 1 inside an HTML comment, 2 inside a block of HTML that ends at a blank line, 3 inside one that
+    ///     ends with an end tag, such as `</pre>`, 0 otherwise
     /// @param paragraph whether the line before is a line of a paragraph
     /// @param cells the number of cells of the line before, if it is a line of a paragraph with pipes
     /// @param table the number of columns of the table the line may continue, 0 outside of a table

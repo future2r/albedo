@@ -92,6 +92,26 @@ final class ColumnsTest {
     }
 
     @Test
+    void deletingAColumnKeepsTheDelimiter() throws FormatException {
+        assertEquals(new CommandResult.Replace("b;\"c,d\"\n2;3,5"),
+                this.csv.delete(CommandContext.at("a;b;c,d\n1;2;3,5", 0)), "the heading tells the delimiter");
+        assertEquals(new CommandResult.Replace("\"b|c\"\n\"2,5\"\n3"),
+                this.csv.delete(CommandContext.at("a;b|c\n1;2,5\n1;3", 0)), "a single column has no delimiter");
+        assertEquals(new CommandResult.Replace("b\n\"2,5\""), this.csv.delete(CommandContext.at("a;b\n1;2,5", 0)));
+        assertEquals(new CommandResult.Replace("b;c\n2;3,5"),
+                this.csv.delete(CommandContext.at("a;b;c\n1;2;3,5", 0)), "nothing else is quoted");
+    }
+
+    @Test
+    void aTextWithAnOpenQuoteIsNeitherSortedNorLosesAColumn() {
+        final var text = "a,b\n2,x\n1,\"y";
+        final var sort = assertThrows(FormatException.class, () -> this.csv.sort(CommandContext.at(text, 0)));
+        assertEquals(text.indexOf('"'), sort.offset());
+        final var delete = assertThrows(FormatException.class, () -> this.csv.delete(CommandContext.at(text, 2)));
+        assertEquals(text.indexOf('"'), delete.offset());
+    }
+
+    @Test
     void markdownEscapesBackslashes() {
         assertEquals(new CommandResult.Copy("| a |\n| --- |\n| C:\\\\temp\\\\ |\n"),
                 this.csv.markdown(CommandContext.at("a\nC:\\temp\\", 0)));

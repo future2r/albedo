@@ -92,6 +92,33 @@ final class MarkdownFormatterTest {
     }
 
     @Test
+    void preScriptStyleAndTextareaStayUpToTheirEndTag() {
+        for (final var tag : List.of("pre", "script", "STYLE", "textarea")) {
+            final var html = "<" + tag + ">\na\n\n\n* x   \n#   y #\n\n</" + tag + ">\n";
+            assertEquals(html, format(html));
+            assertEquals(html + "- b\n", format(html + "* b   \n"), "the block ends with the end tag");
+        }
+        assertEquals("<pre>a</pre>\n- b\n", format("<pre>a</pre>\n* b\n"), "on one line");
+        assertEquals("<div>\n\n- b\n", format("<div>\n\n* b\n"), "other tags end at a blank line");
+    }
+
+    @Test
+    void aListOrHtmlAfterATableIsNoRow() {
+        final var table = "| a   | b   |\n| --- | --- |\n| 1   | 2   |\n";
+        for (final var next : List.of("- item\n", "1. item\n", "7. item\n", "<div>\n", "<!-- c -->\n")) {
+            assertEquals(table + next, format(table + next));
+            assertEquals(List.of(), new MarkdownValidator().validate(table + next));
+        }
+    }
+
+    @Test
+    void cellsWithoutAColumnStay() {
+        final var text = "| a   | b   |\n| --- | --- |\n| 1   | 2   | lost | x |\n";
+        assertEquals(text, format("|a|b|\n|-|-|\n|1|2|lost|x|\n"));
+        assertEquals(text, format(text));
+    }
+
+    @Test
     void formattingTwiceChangesNothing() {
         final var text = "Title\n===\n* a\n* b\n\n|a|b|\n|-|-|\n|1|2|\n```\ncode\n```\n***\nEnd";
         final var once = format(text);

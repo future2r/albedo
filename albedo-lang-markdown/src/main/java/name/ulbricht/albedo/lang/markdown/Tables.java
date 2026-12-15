@@ -69,7 +69,8 @@ final class Tables {
     }
 
     /// Lays out the rows of a table: every cell of a column gets the width of the widest one, the row of dashes
-    /// keeps the colons of its alignment, and every row starts and ends with a pipe.
+    /// keeps the colons of its alignment, and every row starts and ends with a pipe. Cells beyond the columns of the
+    /// header, which are not shown, stay at the end of their row.
     ///
     /// @param rows the header, the row of dashes and the body rows, without indentation
     /// @return the rows laid out
@@ -79,7 +80,7 @@ final class Tables {
         for (final var row : rows) {
             final var cells = cells(row);
             final var values = new ArrayList<String>();
-            for (var column = 0; column < columns; column++) {
+            for (var column = 0; column < Math.max(columns, cells.size()); column++) {
                 values.add(column < cells.size() ? cells.get(column).text(row) : "");
             }
             texts.add(values);
@@ -98,6 +99,9 @@ final class Tables {
                 final var text = texts.get(index).get(column);
                 line.append(' ').append(index == 1 ? dashes(text, widths[column])
                         : pad(text, widths[column], texts.get(1).get(column))).append(" |");
+            }
+            for (final var surplus : texts.get(index).subList(columns, texts.get(index).size())) {
+                line.append(' ').append(surplus).append(" |");
             }
             result.add(line.toString());
         }

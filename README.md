@@ -186,8 +186,8 @@ numbers, literals, punctuation and comments are coloured; malformed strings, num
 so is the first error of the structure, such as a missing comma, which ends the check. Comments and a comma before a
 closing bracket are errors in JSON; in JSON with comments the comma is only a warning. A name that an object has twice
 is a warning. Quick fixes remove a comma before a closing bracket, insert a missing comma, remove either member of a
-duplicate name or a comment in JSON, write `True` or `NULL` as `true` and `null`, write a control character in a
-string as an escape and add a missing closing quote. Formatting writes one member or element per line with the chosen indentation, or everything compact on
+duplicate name (the comments of other members stay) or a comment in JSON, write `True` or `NULL` as `true` and
+`null`, write a control character in a string as an escape and add a missing closing quote. Formatting writes one member or element per line with the chosen indentation, or everything compact on
 one line; comments and blank lines between members stay. A text with an error is not formatted: the caret goes to the
 error. Characters a charset cannot hold are written as Unicode escapes inside strings. A file without a known
 extension that starts with an object or an array is recognized as JSON. Typing closes brackets and quotes.
@@ -239,8 +239,9 @@ shown as `[]`. Formatting removes the white space around every line and writes e
 and an INI entry with both `=` and `:`, such as `C:\Tools=1`, stays as written, since Windows separates at the `=` and
 Python at the first of them. Section names, keys and values never change. A command sorts the keys without regard to
 case in each block of entries and comments; an entry moves with the lines of its value and the comments right above
-it, the comments that start a section or the text stay at its start, and the sort is stable. A text that starts with a
-section with a plain name followed by an entry is likely INI, a section alone only possible, since a JSON array on one
+it, the comments that start a section or the text stay at its start, and the sort is stable; an INI entry indented
+deeper than the one now above it takes the indentation of that one, or it would go on with its value. A text that
+starts with a section with a plain name followed by an entry is likely INI, a section alone only possible, since a JSON array on one
 line looks alike; one that starts with `root = true`, or with a glob section whose first entry is a known property, is
 likely EditorConfig. INI files that are not valid UTF-8 are read in the charset of the system; EditorConfig files are
 UTF-8.
@@ -279,8 +280,8 @@ prescribes, in spaces, since YAML forbids tabs), optionally with sequences at th
 after `:` and `-` and lets comments take the indentation of the line after them; quoted scalars, flow collections and
 the content of block scalars keep their layout, and the result is checked to mean the same. Commands sort the keys of
 every block mapping or of the one at the caret, moving each entry with its value and the comments above it and keeping
-an alias below its anchor, and copy the path at the caret, such as `.jobs.build.steps[2].run` or
-`.jobs.build."runs-on"`. A text that starts with `%YAML` is YAML, one that starts with `---` likely; JSON, which is
+an alias below its anchor and above an anchor that takes the same name again, and copy the path at the caret, such as
+`.jobs.build.steps[2].run` or `.jobs.build."runs-on"`. A text that starts with `%YAML` is YAML, one that starts with `---` likely; JSON, which is
 YAML too, stays JSON.
 
 Markdown files (`.md`, `.markdown`, `.mdown`, `.mkd`, `.mkdn`) follow CommonMark with the tables, task lists,
@@ -296,8 +297,9 @@ has (it links to the closest one) and a link to a file of the same folder that d
 white space at the end of lines but keeps a hard line break, joins blank lines, puts blank lines around headings,
 fences and breaks outside of lists, writes headings with a single space after their `#` and numbers ordered lists
 on; options write every bullet as `-` (a list that another bullet separates stays separate), write underlined
-headings with `#` and align the columns of tables. Code, HTML and front matter stay as they are. Commands insert or
-update a table of contents between `<!-- toc -->` and `<!-- /toc -->`, align the table at the caret, copy the
+headings with `#` and align the columns of tables, where cells beyond the header stay at the end of their row. Code,
+HTML (`<pre>`, `<script>`, `<style>` and `<textarea>` up to their end tag) and front matter stay as they are. Commands
+insert or update a table of contents between `<!-- toc -->` and `<!-- /toc -->`, align the table at the caret, copy the
 link to the heading at or above the caret and tick the tasks of the selected lines. Enter after a list item starts
 the next one, with the next number or an empty task box, and after a quote line continues the quote; Enter on an
 empty item moves a nested item one level out and ends the list at the top. Typing closes brackets. A file whose
@@ -319,8 +321,9 @@ CSV file a value with a comma, a semicolon or a vertical bar keeps its quotes, s
 A text with an open quote is not formatted. The structure view lists the columns of the heading, so Go to Symbol finds
 a column by its name. Commands sort the rows by the column of the caret (as numbers if all values are numbers, in a
 table not separated by commas also with a decimal comma such as `1.234,5`, otherwise as texts without regard to case;
-the heading stays on top and rows with the same value keep their order), delete that column, copy its values or the
-whole table as a table of Markdown to the clipboard; for CSV, Align Columns pads the fields with spaces so the
+the heading stays on top and rows with the same value keep their order), delete that column (values of a CSV file get
+quotes where the first line would otherwise tell another delimiter; neither works with an open quote), copy its values
+or the whole table as a table of Markdown to the clipboard; for CSV, Align Columns pads the fields with spaces so the
 delimiters of a column stand below each other, counting a tab up to the next multiple of eight and East Asian
 characters and emoji as two columns, and Remove Alignment takes the spaces away again; spaces in a field without
 quotes belong to its value. A file without a known extension whose first lines have the same number of one delimiter

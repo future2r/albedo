@@ -63,6 +63,18 @@ final class KeySorterTest {
     }
 
     @Test
+    void anEntryNeverBecomesPartOfTheValueAboveIt() {
+        assertEquals("[s]\na = 2\nb = 1\n", KeySorter.sort("[s]\n  b = 1\na = 2\n", Dialect.INI),
+                "an entry indented deeper than the one above it would go on with its value");
+        assertEquals("[s]\n a = 2\nb = 1\nc = x\n    more\nd = 3\n",
+                KeySorter.sort("[s]\n  c = x\n    more\n a = 2\nd = 3\nb = 1\n", Dialect.INI),
+                "the lines a value goes on in stay with it");
+        assertEquals("  a = 1\nb = 2", KeySorter.sort("  a = 1\nb = 2", Dialect.INI), "sorted already");
+        assertEquals("a = 2\n  b = 1", KeySorter.sort("  b = 1\na = 2", Dialect.EDITORCONFIG),
+                "indentation has no meaning in EditorConfig");
+    }
+
+    @Test
     void aTextWithoutKeysStays() {
         assertEquals("", KeySorter.sort("", Dialect.INI));
         assertEquals("; a\n\n[s]\n", KeySorter.sort("; a\n\n[s]\n", Dialect.INI));

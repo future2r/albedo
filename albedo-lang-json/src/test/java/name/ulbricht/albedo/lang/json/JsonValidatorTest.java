@@ -142,6 +142,22 @@ final class JsonValidatorTest {
     }
 
     @Test
+    void theCommentsOfOtherMembersStayWhenAMemberIsRemoved() {
+        assertFixed(this.jsonc, "{\n  \"a\": 1,\n  \"a\": 2, // two\n  // about b\n  \"b\": 3\n}", "Remove this member",
+                "{\n  \"a\": 1,\n  // about b\n  \"b\": 3\n}");
+        assertFixed(this.jsonc, "{\"a\": 1, \"a\": 2, /* b */ \"b\": 3}", "Remove this member",
+                "{\"a\": 1, /* b */ \"b\": 3}");
+        assertFixed(this.jsonc, "{\n  \"a\": 1, // one\n  \"a\": 2\n}", "Remove this member",
+                "{\n  \"a\": 1 // one\n}");
+        assertFixed(this.jsonc, "{\n  \"a\": 1, // one\n  \"a\": 2 }", "Remove this member",
+                "{\n  \"a\": 1 // one\n   }");
+        assertFixed(this.jsonc, "{\"a\": 1 /* one */, \"a\": 2}", "Remove this member", "{\"a\": 1 /* one */}");
+        final var first = "{\n  \"a\": 1,\n  // about b\n  \"b\": 2,\n  \"a\": 3\n}";
+        assertEquals("{\n  // about b\n  \"b\": 2,\n  \"a\": 3\n}",
+                apply(first, this.jsonc.validate(first).getFirst().fixes().get(1)));
+    }
+
+    @Test
     void piecesWithMistakesAreCorrected() {
         assertFixed(this.json, "[True, 1]", "Change to true", "[true, 1]");
         assertFixed(this.json, "[NULL]", "Change to null", "[null]");

@@ -14,7 +14,8 @@ final class Entries {
     sealed interface Entry {
     }
 
-    /// A line that holds nothing but white space.
+    /// A line without meaning: it holds nothing but white space, or only a backslash, which joins nothing to the next
+    /// line, so that one is read as if it came first.
     ///
     /// @param line the index of the line
     record Blank(int line) implements Entry {
@@ -96,7 +97,7 @@ final class Entries {
         while (index < lines.length) {
             final var line = lines[index];
             final var start = Syntax.skipWhitespace(line, 0);
-            if (start == line.length()) {
+            if (start == line.length() || joinsNothing(lines, index, start)) {
                 entries.add(new Blank(index));
             } else if (Syntax.startsComment(line.charAt(start))) {
                 entries.add(new Comment(index, line.substring(start)));
@@ -133,6 +134,13 @@ final class Entries {
             index++;
         }
         return entries;
+    }
+
+    // whether a line where an entry could start holds only a backslash; at the end of the text, where no line follows
+    // or only an empty one without a line separator, java.util.Properties reads an entry with an empty key instead
+    private static boolean joinsNothing(final String[] lines, final int index, final int start) {
+        return lines[index].length() == start + 1 && lines[index].charAt(start) == '\\'
+                && !(index == lines.length - 1 || index == lines.length - 2 && lines[index + 1].isEmpty());
     }
 
     private static void line(final List<Entry> entries, final int first, final List<Piece> pieces) {

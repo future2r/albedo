@@ -105,6 +105,10 @@ final class KeySorterTest {
         "b = x \\\n\na = 1",
         "b = 0\na = 1\na = 2\n\nb = 3",
         "d = long \\\n  value \\\n  here\nc\n  b = \\u0041\na = 1 \\",
+        "b=1\n\\\n\na=2",
+        "b=1\n\\",
+        "b=1\n\\\n",
+        "\\\n# c\nb=1\na=2",
         "\\u00e4 = ae\n\\# = hash\n\\ space = s\n"})
     void whatPropertiesReadStaysTheSameAndSortingTwiceChangesNothing(final String text) throws IOException {
         for (final var sort : List.<UnaryOperator<String>>of(KeySorter::sortBlocks,

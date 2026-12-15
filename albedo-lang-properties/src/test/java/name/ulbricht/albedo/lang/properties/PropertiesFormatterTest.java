@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
 import java.io.StringReader;
+import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 
@@ -37,6 +38,16 @@ final class PropertiesFormatterTest {
     void separatorsOfABlockAreAligned() {
         final var settings = FormatSettings.defaults().with(PropertiesFormatter.ALIGN, true);
         assertEquals("a      = 1\nlonger = 2\n\nb = 3", this.formatter.format("a=1\nlonger=2\n\nb=3", settings));
+    }
+
+    @Test
+    void aBackslashAloneOnALineJoinsNothing() throws IOException {
+        for (final var text : List.of("\\\n\t", "\\\n\n", "\\\n\nb=1", "\\\n# comment\nb=1", "\\\n\\\n \nb=1",
+                "\\\nb=1", "\\", "\\\n", "a=1\n\\", "a=1\n\\\n")) {
+            final var formatted = this.formatter.format(text, FormatSettings.defaults());
+            assertEquals(load(text), load(formatted), text);
+            assertEquals(formatted, this.formatter.format(formatted, FormatSettings.defaults()), text);
+        }
     }
 
     @Test

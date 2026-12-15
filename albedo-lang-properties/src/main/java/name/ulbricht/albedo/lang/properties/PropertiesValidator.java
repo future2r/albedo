@@ -93,7 +93,7 @@ final class PropertiesValidator implements Validator {
             if (!missing.isEmpty()) {
                 diagnostics.add(new Diagnostic(start, 0, Severity.WARNING,
                         Texts.format("diagnostic.missingHere", other, names(missing)))
-                        .withFixes(append(text, missing.stream().map(otherProperties::get).toList(),
+                        .withFixes(append(text, entries, missing.stream().map(otherProperties::get).toList(),
                                 Texts.format("fix.addMissing", other))));
             }
         }
@@ -170,9 +170,12 @@ final class PropertiesValidator implements Validator {
         return offset;
     }
 
-    // adds properties of another file at the end of the text, with their values, as `key = value`
-    private static Fix append(final String text, final List<Entries.Property> properties, final String title) {
-        final var added = new StringBuilder();
+    // adds properties of another file at the end of the text, with their values, as `key = value`; a backslash at the
+    // end of the text, which joins nothing there, goes, or it would join them to the last value
+    private static Fix append(final String text, final List<Entries.Entry> entries,
+            final List<Entries.Property> properties, final String title) {
+        final var end = danglingBackslash(text, entries);
+        final var added = new StringBuilder(end < text.length() ? text.substring(end + 1) : "");
         if (!text.isEmpty() && !text.endsWith("\n")) {
             added.append('\n');
         }
@@ -181,7 +184,22 @@ final class PropertiesValidator implements Validator {
             added.append(property.rawKey()).append(" = ").append(logical.substring(property.valueStart()))
                     .append('\n');
         }
-        return Fix.insert(title, text.length(), added.toString());
+        return Fix.replace(title, end, text.length() - end, added.toString());
+    }
+
+    // the offset of a backslash at the end of the last property that would join a line added to the text, or the length
+    // of the text if there is none
+    private static int danglingBackslash(final String text, final List<Entries.Entry> entries) {
+        if (!(entries.getLast() instanceof final Entries.Property property)) {
+            return text.length();
+        }
+        for (final var piece : property.pieces()) {
+            final var end = piece.offset() + piece.text().length();
+            if (piece.joined() && (end + 1 == text.length() || end + 2 == text.length() && text.endsWith("\n"))) {
+                return end;
+            }
+        }
+        return text.length();
     }
 
     // a warning on the key of a property, as far as it lies on its first line
