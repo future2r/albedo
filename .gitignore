@@ -1,9 +1,6 @@
 # Maven build output
 target/
 
-# Local working documents (plan, mockups), not part of the repository
-docs/
-
 # IDEs and editors
 .idea/
 *.iml

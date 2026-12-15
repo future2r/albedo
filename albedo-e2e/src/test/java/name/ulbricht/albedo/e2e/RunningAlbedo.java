@@ -3,10 +3,13 @@ package name.ulbricht.albedo.e2e;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -20,6 +23,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.prefs.Preferences;
 import java.util.stream.Stream;
 
+import javax.imageio.ImageIO;
+
 import javafx.application.Platform;
 import javafx.event.Event;
 import javafx.geometry.Point2D;
@@ -30,6 +35,7 @@ import javafx.scene.control.Labeled;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
+import javafx.scene.image.PixelFormat;
 import javafx.scene.input.KeyCharacterCombination;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
@@ -72,6 +78,7 @@ final class RunningAlbedo {
 
     private static final long TIMEOUT = 30;
     private static final long POLL_MILLIS = 20;
+    private static final long STILL_MILLIS = 300;
 
     private final CompletableFuture<Void> ended = new CompletableFuture<>();
     private final List<Throwable> errors = new CopyOnWriteArrayList<>();
@@ -272,6 +279,28 @@ final class RunningAlbedo {
         }
     }
 
+    /// Writes a picture of the main window, without its title bar, once nothing moves in it, such as a tab that opens.
+    ///
+    /// @param file the PNG file
+    /// @throws Exception if it cannot be written
+    void screenshot(final Path file) throws Exception {
+        eventually("a window in which nothing moves", () -> {
+            final var before = onFx(RunningAlbedo::pixels);
+            Thread.sleep(STILL_MILLIS);
+            return Arrays.equals(before, onFx(RunningAlbedo::pixels));
+        });
+        final var picture = onFx(() -> {
+            final var scene = mainWindow().orElseThrow().getScene();
+            final var width = (int) scene.getWidth();
+            final var height = (int) scene.getHeight();
+            final var result = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            result.setRGB(0, 0, width, height, pixels(), 0, width);
+            return result;
+        });
+        Files.createDirectories(file.getParent());
+        ImageIO.write(picture, "png", file.toFile());
+    }
+
     /// Waits until a condition holds.
     ///
     /// @param message what is awaited, for the failure
@@ -288,6 +317,16 @@ final class RunningAlbedo {
             }
             Thread.sleep(POLL_MILLIS);
         }
+    }
+
+    /// Returns the colours of the main window, row by row.
+    private static int[] pixels() {
+        final var image = mainWindow().orElseThrow().getScene().snapshot(null);
+        final var width = (int) image.getWidth();
+        final var height = (int) image.getHeight();
+        final var pixels = new int[width * height];
+        image.getPixelReader().getPixels(0, 0, width, height, PixelFormat.getIntArgbInstance(), pixels, 0, width);
+        return pixels;
     }
 
     private void click(final String part, final String text, final int times) throws Exception {

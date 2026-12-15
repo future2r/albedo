@@ -6,5 +6,6 @@ module name.ulbricht.albedo.e2e {
     requires name.ulbricht.albedo;
     requires name.ulbricht.albedo.core;
     requires javafx.controls;
+    requires java.desktop;
     requires jfx.incubator.richtext;
 }

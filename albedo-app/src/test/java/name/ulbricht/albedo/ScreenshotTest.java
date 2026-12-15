@@ -69,13 +69,10 @@ import jfx.incubator.scene.control.richtext.TextPos;
 
 /// Writes PNGs of the user interface without opening a window, in English:
 /// `mvnw test -pl albedo-app -am -Dtest=ScreenshotTest -Dsurefire.failIfNoSpecifiedTests=false
-/// -Dscreenshot=<file>` writes the main window in the light theme;
-/// `-Dshots=<directory>` writes the main window, the main window with two documents, the main window with an
+/// -Dshots=<directory>` writes the main window, the main window with two documents, the main window with an
 /// opened folder, the main window with a document compared with its file, the main window with its File menu open, a
-/// message, the plugins and the about dialog in the
-/// light and the
-/// dark theme.
-/// Without the properties the tests are skipped.
+/// message, the plugins and the about dialog in the light and the dark theme.
+/// Without the property the test is skipped.
 final class ScreenshotTest {
 
     private static final double WIDTH = 1040;
@@ -86,13 +83,6 @@ final class ScreenshotTest {
     private static final double PLUGINS_HEIGHT = 540;
     private static final TaskService TASKS = new TaskService();
     private static final DiskWatcher WATCHER = watcher();
-
-    @Test
-    void readmeScreenshot() throws Exception {
-        final var file = System.getProperty("screenshot");
-        assumeTrue(file != null && !file.isBlank(), "no -Dscreenshot=<file>");
-        render(() -> window(Theme.LIGHT), WIDTH, HEIGHT, Path.of(file));
-    }
 
     @Test
     void shots() throws Exception {
@@ -179,7 +169,7 @@ final class ScreenshotTest {
             Files.writeString(folder.resolve("src").resolve("notes").resolve("todo.txt"), "");
             Files.writeString(folder.resolve("README.txt"), "Albedo\n");
             highlighted = Files.writeString(folder.resolve("src").resolve("plan.one"),
-                    "/* Milestone 12: plugins at run time */\nLANGUAGE first\nTOKENS 11 types\nSTATE carried /* over\n"
+                    "/* Plugins at run time */\nLANGUAGE first\nTOKENS 11 types\nSTATE carried /* over\n"
                     + "two lines */ DONE\nMARKS a bad word and an odd one\n");
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
@@ -233,7 +223,7 @@ final class ScreenshotTest {
             final var folder = Path.of("target", "compare-" + theme.name().toLowerCase(Locale.ROOT)).toAbsolutePath();
             delete(folder);
             Files.createDirectories(folder);
-            file = Files.writeString(folder.resolve("plan.one"), "/* Milestone 14 */\nLANGUAGE first\nTOKENS 11 types\n"
+            file = Files.writeString(folder.resolve("plan.one"), "/* Comparison */\nLANGUAGE first\nTOKENS 11 types\n"
                     + "STATE carried over\nMARKS a bad word\nDONE\n");
         } catch (final IOException e) {
             throw new UncheckedIOException(e);
