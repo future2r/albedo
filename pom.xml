@@ -6,7 +6,7 @@
 
     <groupId>name.ulbricht</groupId>
     <artifactId>albedo</artifactId>
-    <version>1.0.0-SNAPSHOT</version>
+    <version>1.0.0</version>
     <packaging>pom</packaging>
 
     <name>Albedo</name>
@@ -49,7 +49,7 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <project.build.outputTimestamp>2026-12-01T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-15T10:58:10Z</project.build.outputTimestamp>
 
         <!-- Java -->
         <maven.compiler.release>27</maven.compiler.release>

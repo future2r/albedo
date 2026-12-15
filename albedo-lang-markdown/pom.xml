@@ -7,7 +7,7 @@
     <parent>
         <groupId>name.ulbricht</groupId>
         <artifactId>albedo</artifactId>
-        <version>1.0.0-SNAPSHOT</version>
+        <version>1.0.0</version>
     </parent>
 
     <artifactId>albedo-lang-markdown</artifactId>
