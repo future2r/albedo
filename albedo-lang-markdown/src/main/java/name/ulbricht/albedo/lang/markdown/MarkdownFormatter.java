@@ -3,7 +3,6 @@ package name.ulbricht.albedo.lang.markdown;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.TreeMap;
-import java.util.regex.Pattern;
 
 import name.ulbricht.albedo.lang.markdown.Document.Entry;
 import name.ulbricht.albedo.lang.markdown.LineScanner.Kind;
@@ -14,8 +13,8 @@ import name.ulbricht.albedo.spi.Formatter;
 /// Lays out a Markdown text without changing what it shows: white space at the end of lines goes (a hard line break
 /// keeps its two spaces), several blank lines become one, headings, fences and thematic breaks outside of lists and
 /// quotes get a blank line around them, headings that start with `#` get a single space and lose their closing
-/// `#`, and ordered lists are numbered on. Options write every bullet as `-`, write underlined headings with `#`
-/// and align the columns of tables. Code blocks, HTML and front matter stay as they are.
+/// `#`, and ordered lists are numbered on ([Numbering]). Options write every bullet as `-`, write underlined headings
+/// with `#` and align the columns of tables. Code blocks, HTML and front matter stay as they are.
 final class MarkdownFormatter implements Formatter {
 
     /// Write every bullet as `-`.
@@ -27,8 +26,6 @@ final class MarkdownFormatter implements Formatter {
     /// Align the columns of tables.
     static final FormatOption<Boolean> TABLES = FormatOption.flag("align-tables", Texts.get("option.tables"), true);
 
-    private static final Pattern ORDERED = Pattern.compile("(\\d{1,9})([.)])");
-
     @Override
     public List<FormatOption<?>> options() {
         return List.of(DASHES, ATX, TABLES);
@@ -36,7 +33,7 @@ final class MarkdownFormatter implements Formatter {
 
     @Override
     public String format(final String text, final FormatSettings settings) {
-        return new Run(Document.parse(text), settings).format();
+        return Numbering.apply(new Run(Document.parse(text), settings).format());
     }
 
     /// The work on one text.
@@ -54,9 +51,6 @@ final class MarkdownFormatter implements Formatter {
 
         /// The bullet of the current list at a column: the one written and the one it replaced.
         private final TreeMap<Integer, char[]> bullets = new TreeMap<>();
-
-        /// The next number of the current ordered list at a column, and its delimiter.
-        private final TreeMap<Integer, String[]> numbers = new TreeMap<>();
 
         private boolean blankAfter;
 
@@ -135,7 +129,7 @@ final class MarkdownFormatter implements Formatter {
                 }
                 default -> add(trailing(lines, index));
             }
-            if (line.kind() != Kind.BLANK && line.kind() != Kind.ITEM) {
+            if (!text.isBlank() && line.kind() != Kind.ITEM && !Document.continuesParagraph(lines, index)) {
                 forget(LineScanner.indentation(text));
             }
             return index + 1;
@@ -169,26 +163,17 @@ final class MarkdownFormatter implements Formatter {
             this.blankAfter = top;
         }
 
-        /// Writes a list item with its bullet or its number.
+        /// Writes a list item with its bullet; the numbers follow at the end.
         private String item(final Entry entry) {
             final var line = entry.line();
             final var text = trailing(this.document.lines(), entry.index());
             final var column = line.markerStart();
             this.bullets.tailMap(column, false).clear();
-            this.numbers.tailMap(column, false).clear();
-            final var marker = text.substring(line.markerStart(), line.markerEnd());
-            final var ordered = ORDERED.matcher(marker);
-            if (ordered.matches()) {
+            final var original = text.charAt(column);
+            if (Character.isDigit(original)) {
                 this.bullets.remove(column);
-                final var current = this.numbers.get(column);
-                final var own = ordered.group(1);
-                final var number = current != null && current[1].equals(ordered.group(2)) ? current[0] : own;
-                final var written = number.length() == own.length() ? number : own;
-                this.numbers.put(column, new String[] {Long.toString(Long.parseLong(written) + 1), ordered.group(2)});
-                return text.substring(0, column) + written + text.substring(column + own.length());
+                return text;
             }
-            this.numbers.remove(column);
-            final var original = marker.charAt(0);
             final var current = this.bullets.get(column);
             final char written;
             if (current != null && current[1] == original) {
@@ -205,7 +190,6 @@ final class MarkdownFormatter implements Formatter {
         /// Ends the lists whose items a line at an indentation does not continue.
         private void forget(final int indentation) {
             this.bullets.tailMap(indentation, true).clear();
-            this.numbers.tailMap(indentation, true).clear();
         }
 
         /// Writes a table from its header, which was written already, to its last row; returns the next index.

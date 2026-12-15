@@ -1,5 +1,7 @@
 package name.ulbricht.albedo.lang.markdown;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -13,7 +15,7 @@ import name.ulbricht.albedo.spi.Highlighter;
 final class LineScanner {
 
     /// The state at the start of the text.
-    static final State START = new State(true, '\0', 0, false, 0, false, 0, 0, -1);
+    static final State START = new State(true, '\0', 0, false, 0, false, 0, 0, List.of());
 
     private static final Pattern FENCE = Pattern.compile("(`{3,}|~{3,})(.*)");
 
@@ -57,10 +59,10 @@ final class LineScanner {
     static Result scan(final String text, final State state) {
         if (state.frontMatter()) {
             final var end = text.equals("---") || text.equals("...");
-            return result(Kind.FRONT_MATTER, 0, 0, 0, text.length(), 0, state.with(false, !end, -1));
+            return result(Kind.FRONT_MATTER, 0, 0, 0, text.length(), 0, state.with(false, !end, List.of()));
         }
         if (state.start() && text.equals("---")) {
-            return result(Kind.FRONT_MATTER, 0, 3, 3, 3, 0, state.with(false, true, -1));
+            return result(Kind.FRONT_MATTER, 0, 3, 3, 3, 0, state.with(false, true, List.of()));
         }
         if (state.fence() != '\0') {
             return inFence(text, state);
@@ -80,9 +82,9 @@ final class LineScanner {
         }
         final var at = indentation(text);
         final var indent = columns(text, at);
-        final var nested = state.list() >= 0 && indent >= state.list();
-        final var own = nested ? indent - state.list() : indent;
-        final var list = nested || state.paragraph() || startsItem(text, at) ? state.list() : -1;
+        // the items whose content the line stands in
+        final var list = around(state, indent);
+        final var own = list.isEmpty() ? indent : indent - list.getLast();
         if (state.table() > 0 && own < 4 && !startsBlock(text.substring(at))) {
             return result(Kind.TABLE_ROW, at, at, at, end(text), state.table(), new State(false, '\0', 0, false, 0,
                     false, 0, state.table(), list));
@@ -94,7 +96,8 @@ final class LineScanner {
     }
 
     /// Finds a block that starts with at most three spaces.
-    private static Result block(final String text, final int at, final int own, final int list, final State state) {
+    private static Result block(final String text, final int at, final int own, final List<Integer> list,
+            final State state) {
         final var rest = text.substring(at);
         if (own < 4) {
             final var fence = FENCE.matcher(rest);
@@ -131,7 +134,7 @@ final class LineScanner {
                 return result(Kind.TABLE_DELIMITER, at, end(text), end(text), end(text), state.cells(),
                         new State(false, '\0', 0, false, 0, false, 0, state.cells(), list));
             }
-            final var item = item(text, at, state);
+            final var item = item(text, at, list, state);
             if (item != null) {
                 return item;
             }
@@ -143,13 +146,16 @@ final class LineScanner {
             }
         }
         final var cells = Tables.hasPipe(rest) ? Tables.cells(rest).size() : 0;
-        return result(Kind.TEXT, at, at, at, end(text), 0, new State(false, '\0', 0, false, 0, true, cells, 0, list));
+        // text that goes on with a paragraph belongs to its item, however it is indented
+        return result(Kind.TEXT, at, at, at, end(text), 0, new State(false, '\0', 0, false, 0, true, cells, 0,
+                state.paragraph() || state.item() ? state.list() : list));
     }
 
     private static Result inFence(final String text, final State state) {
         final var at = indentation(text);
-        final var own = state.list() >= 0 && columns(text, at) >= state.list()
-                ? columns(text, at) - state.list() : columns(text, at);
+        final var indent = columns(text, at);
+        final var list = around(state, indent);
+        final var own = list.isEmpty() ? indent : indent - list.getLast();
         var run = at;
         while (run < text.length() && text.charAt(run) == state.fence()) {
             run++;
@@ -160,7 +166,7 @@ final class LineScanner {
         return result(Kind.FENCE_CODE, 0, 0, 0, text.length(), 0, state);
     }
 
-    private static Result heading(final String text, final int at, final int level, final int list,
+    private static Result heading(final String text, final int at, final int level, final List<Integer> list,
             final State state) {
         final var marker = at + level;
         var start = marker;
@@ -176,7 +182,7 @@ final class LineScanner {
         return result(Kind.HEADING, at, marker, start, Math.max(start, end), level, block(state, 0, list));
     }
 
-    private static Result item(final String text, final int at, final State state) {
+    private static Result item(final String text, final int at, final List<Integer> list, final State state) {
         final var rest = text.substring(at);
         if (BREAK.matcher(rest).matches()) {
             return null;
@@ -187,18 +193,27 @@ final class LineScanner {
         }
         final var number = matcher.group(2);
         final var empty = matcher.end() == rest.length() || rest.substring(matcher.end()).isBlank();
-        if (state.paragraph() && (empty || number != null && !number.equals("1"))) {
+        // a paragraph goes on with such a line, but not one in an item before, whose content stands further right
+        final var sibling = list.size() < state.list().size();
+        if (state.paragraph() && !sibling && (empty || number != null && !number.equals("1"))) {
             return null;
         }
         final var marker = at + matcher.group(1).length();
         final var spaces = matcher.group(3).length();
         final var content = spaces > 4 ? marker + 1 : marker + spaces;
         final var column = columns(text, marker) + (spaces > 4 || spaces == 0 ? 1 : spaces);
+        final var inner = new ArrayList<>(list);
+        inner.add(column);
         return result(Kind.ITEM, at, marker, Math.min(content, text.length()), end(text), column,
-                new State(false, '\0', 0, false, 0, false, 0, 0, column));
+                new State(false, '\0', 0, false, 0, false, 0, 0, inner, !empty));
     }
 
-    private static Result quote(final String text, final int at, final State state, final int list) {
+    /// Returns the columns of the list items in whose content a column is.
+    private static List<Integer> around(final State state, final int column) {
+        return state.list().stream().takeWhile(content -> content <= column).toList();
+    }
+
+    private static Result quote(final String text, final int at, final State state, final List<Integer> list) {
         var content = at;
         while (content < text.length() && text.charAt(content) == '>') {
             content++;
@@ -225,10 +240,6 @@ final class LineScanner {
         return RAW_END.matcher(text).find() ? 0 : 3;
     }
 
-    private static boolean startsItem(final String text, final int at) {
-        final var rest = text.substring(at);
-        return ITEM.matcher(rest).lookingAt() && !BREAK.matcher(rest).matches();
-    }
 
     private static boolean startsHtml(final String rest, final boolean paragraph) {
         final var tag = TAG.matcher(rest);
@@ -242,7 +253,7 @@ final class LineScanner {
     }
 
     /// Returns the state after a line that leaves no paragraph open.
-    private static State block(final State state, final int html, final int list) {
+    private static State block(final State state, final int html, final List<Integer> list) {
         return new State(false, '\0', 0, false, html, false, 0, 0, list);
     }
 
@@ -348,11 +359,23 @@ final class LineScanner {
     /// @param paragraph whether the line before is a line of a paragraph
     /// @param cells the number of cells of the line before, if it is a line of a paragraph with pipes
     /// @param table the number of columns of the table the line may continue, 0 outside of a table
-    /// @param list the column of the content of the innermost list item, -1 outside of a list
+    /// @param list the columns of the contents of the list items around the line, the innermost last
+    /// @param item whether the line before is the first one of a list item and has text
     record State(boolean start, char fence, int fenceLength, boolean frontMatter, int html, boolean paragraph,
-            int cells, int table, int list) implements Highlighter.State {
+            int cells, int table, List<Integer> list, boolean item) implements Highlighter.State {
 
-        private State with(final boolean newStart, final boolean newFrontMatter, final int newList) {
+        /// Copies the columns.
+        State {
+            list = List.copyOf(list);
+        }
+
+        /// Creates the state after any line but the first one of a list item.
+        State(final boolean start, final char fence, final int fenceLength, final boolean frontMatter, final int html,
+                final boolean paragraph, final int cells, final int table, final List<Integer> list) {
+            this(start, fence, fenceLength, frontMatter, html, paragraph, cells, table, list, false);
+        }
+
+        private State with(final boolean newStart, final boolean newFrontMatter, final List<Integer> newList) {
             return new State(newStart, this.fence, this.fenceLength, newFrontMatter, this.html, this.paragraph,
                     this.cells, this.table, newList);
         }

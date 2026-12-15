@@ -16,7 +16,8 @@ import name.ulbricht.albedo.spi.Validator;
 
 /// INI files (`.ini`, `.cfg`): sections in brackets with entries `key = value` or `key: value`, and comments that
 /// start with `;` or `#`. Keys and section names are compared without regard to case. A comment after a value is part
-/// of the value, and a line never goes on in the next one.
+/// of the value, and a value goes on in the lines indented deeper than its entry, as Python's `configparser` reads
+/// them, up to a blank line.
 ///
 /// Files that are not valid UTF-8 are read in the charset of the operating system, as most INI files on Windows are
 /// written.

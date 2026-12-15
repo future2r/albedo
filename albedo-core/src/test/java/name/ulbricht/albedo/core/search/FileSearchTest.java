@@ -70,6 +70,8 @@ final class FileSearchTest {
         final var windows = Charset.forName("windows-1252");
         write("fallback/windows.txt", "Grüße, €uro", windows);
         write("configured/latin.txt", "Grüße, €uro", windows);
+        // valid UTF-8 comes before the EditorConfig file
+        write("configured/utf8.txt", "€uro", StandardCharsets.UTF_8);
         Files.writeString(root().resolve("configured").resolve(EditorConfigLookup.FILE_NAME),
                 "[*.txt]\ncharset = latin1\n");
         final var withFallback = new FileSearch(new DocumentReader(windows, LineSeparator.LF), _ -> Optional.empty(),
@@ -77,7 +79,7 @@ final class FileSearchTest {
 
         withFallback.search(root(), EURO, FileFilter.ALL, Map.of(), this.results::add);
 
-        assertEquals(List.of("windows.txt", "utf16.txt", "utf8.txt"), names(),
+        assertEquals(List.of("utf8.txt", "windows.txt", "utf16.txt", "utf8.txt"), names(),
                 "the EditorConfig file itself is hidden");
     }
 

@@ -13,7 +13,8 @@ Ctrl+Shift+S, Ctrl+W); a window without documents shows the first shortcuts. Eac
 unsaved changes and asks before they are lost; undoing back to the saved text removes the mark. Save As onto a file
 that is open in another tab closes that tab, after asking if it has unsaved changes. The charset of a file comes from its byte
 order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language finds in the file, otherwise it is
-UTF-8 if the bytes are valid UTF-8, otherwise the fallback of the language or the charset of the system. The status
+UTF-8 if the bytes are valid UTF-8, otherwise the one of `.editorconfig`, the fallback of the language or the charset
+of the system, in this order. The status
 bar shows the caret position, the line separator, the charset and the language; their menus convert the line
 separators, switch the byte order mark, reopen or save the file in any charset of the JDK, and choose the language.
 A file saved in UTF-16 or UTF-32 gets a byte order mark, since nothing else would tell its charset when it is read
@@ -73,7 +74,8 @@ after an opening bracket or a start tag, Tab and Shift+Tab move the selected lin
 an empty line moves it back. The Edit menu offers Undo, Redo, Cut, Copy and Paste only when the selected document can
 do it, and works on whole lines too: Ctrl+D duplicates the selected lines below
 them, Alt+Up and Alt+Down move them past the line next to them, and Ctrl+Shift+K deletes them; each is one edit that
-can be undone, and the selection stays on the lines. Shift+Alt+Right grows the selection step by step: to the word,
+can be undone. The selection stays on the lines that move, and goes to the copy of those that are duplicated.
+Shift+Alt+Right grows the selection step by step: to the word,
 to the string or other token, to the content of the enclosing brackets, to the brackets with it and on outward, to
 whole lines and to all of the text; Shift+Alt+Left takes the steps back.
 
@@ -90,8 +92,8 @@ searches again; the switches and globs are kept in the settings.
 View > Structure (Ctrl+Shift+L), the third button of the bar on the left, shows the structure of the selected
 document on the side, also without an opened folder: the members and elements of JSON, the elements of XML with
 the value of their attribute `id`, `name` or `key`, the elements of HTML with their `id` and classes, the keys of
-Properties with the start of their values, the keys and items of YAML, and the warnings and errors of a log with
-their time. It
+Properties with the start of their values, the keys and items of YAML, the sections and keys of INI and EditorConfig
+files, the headings of Markdown, the columns of CSV and TSV, and the warnings and errors of a log with their time. It
 is found again in the background whenever typing pauses; an error does not empty it, the structure up to the error
 stays and a line below says that parts are missing, as it does when an object or element has more than 1000 parts
 or the document more than 20 000. The part at the caret is selected as the caret moves, a click or Enter goes to a
@@ -304,8 +306,8 @@ has (it links to the closest one) and a link to a file of the same folder that d
 text, such as `<name@example.org>`, is no file. Formatting removes
 white space at the end of lines but keeps a hard line break, joins blank lines, puts blank lines around headings,
 fences and breaks outside of lists, writes headings with a single space after their `#` and numbers ordered lists
-on; options write every bullet as `-` (a list that another bullet separates stays separate), write underlined
-headings with `#` and align the columns of tables, where cells beyond the header stay at the end of their row. Code,
+on, where the lines of an item move along with a number that gets wider; options write every bullet as `-` (a list
+that another bullet separates stays separate), write underlined headings with `#` and align the columns of tables, where cells beyond the header stay at the end of their row. Code,
 HTML (`<pre>`, `<script>`, `<style>` and `<textarea>` up to their end tag) and front matter stay as they are. Commands
 insert or update a table of contents between `<!-- toc -->` and `<!-- /toc -->`, align the table at the caret, copy the
 link to the heading at or above the caret and tick the tasks of the selected lines. Enter after a list item starts

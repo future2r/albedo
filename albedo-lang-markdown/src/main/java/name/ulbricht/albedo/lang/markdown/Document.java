@@ -60,6 +60,20 @@ final class Document {
         return this.lines;
     }
 
+    /// Tells whether a line goes on with the paragraph of the line before it; such a line belongs to the same list
+    /// item, however it is indented.
+    ///
+    /// @param lines the lines of a document
+    /// @param index the index of the line
+    /// @return `true` if it does
+    static boolean continuesParagraph(final List<Entry> lines, final int index) {
+        if (index == 0 || lines.get(index).line().kind() != Kind.TEXT) {
+            return false;
+        }
+        final var before = lines.get(index - 1).line();
+        return before.kind() == Kind.TEXT || before.kind() == Kind.ITEM && before.contentStart() < before.contentEnd();
+    }
+
     /// Returns the headings, those that start with `#` and those underlined by `=` or `-`.
     ///
     /// @return the headings, in their order

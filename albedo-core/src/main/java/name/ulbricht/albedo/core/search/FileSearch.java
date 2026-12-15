@@ -26,12 +26,11 @@ import name.ulbricht.albedo.spi.Language;
 /// Finds text in the files of a folder.
 ///
 /// The folder is walked first with [FolderWalk]: hidden files and folders (whose name starts with `.` or that the
-/// system hides) and what the [FileFilter] leaves out are skipped, a folder that is left out is not entered. Then
-/// the files are
-/// searched one after the other, in the order of their paths. Each file is read with the same rules for its charset
-/// as when it is opened: its byte order mark, the charset its language finds declared, its EditorConfig files, then
-/// UTF-8 and the fallback. Binary files, files larger than [#MAX_FILE_SIZE] and files that cannot be read are skipped
-/// and counted. An open document is searched in the text of its editor instead of its file.
+/// system hides) and what the [FileFilter] leaves out are skipped, a folder that is left out is not entered. Then the
+/// files are searched one after the other, in the order of their paths. Each file is read with the same rules for its
+/// charset as when it is opened, those of [DocumentReader] with the EditorConfig files. Binary files, files larger
+/// than [#MAX_FILE_SIZE] and files that cannot be read are skipped and counted. An open document is searched in the
+/// text of its editor instead of its file.
 ///
 /// Inside a task the search reports how many files are done and stops when the task is cancelled. It stops after
 /// [#MAX_MATCHES] matches.
