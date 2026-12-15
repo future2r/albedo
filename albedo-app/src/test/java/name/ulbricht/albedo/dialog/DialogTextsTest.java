@@ -38,10 +38,18 @@ final class DialogTextsTest {
 
     @Test
     void commonCharsetsComeFirstAndNoneIsMissing() {
-        final var names = EncodingDialog.names();
+        final var names = EncodingDialog.names(false);
         assertEquals("UTF-8", names.getFirst());
         assertEquals(names.size(), new HashSet<>(names).size(), "no duplicates");
         assertTrue(names.containsAll(Charset.availableCharsets().keySet()));
+    }
+
+    @Test
+    void forWritingOnlyCharsetsThatCanEncodeAreOffered() {
+        final var names = EncodingDialog.names(true);
+        assertEquals("UTF-8", names.getFirst());
+        assertEquals(List.of(), names.stream().filter(name -> !Charset.forName(name).canEncode()).toList());
+        assertEquals(Charset.availableCharsets().values().stream().filter(Charset::canEncode).count(), names.size());
     }
 
     @Test

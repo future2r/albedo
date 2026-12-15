@@ -202,19 +202,8 @@ final class HtmlHighlighter implements Highlighter {
             final var c = this.text.charAt(start);
             if (Markup.isSpace(c)) {
                 this.index++;
-            } else if (c == '>' || this.text.startsWith("/>", start)) {
-                final var end = c == '>' ? start + 1 : start + 2;
-                add(start, end, TokenType.PUNCTUATION);
-                this.index = end;
-                // `/>` ends an element only in SVG and MathML
-                if (c == '>' || !this.foreign.inside() && !Elements.FOREIGN.contains(this.element)) {
-                    opened();
-                } else {
-                    this.mode = Mode.CONTENT;
-                }
-            } else if (c == '/') {
-                this.index++;
-            } else if (this.equals) {
+            } else if (this.equals && c != '>') {
+                // a value without quotes may start with a `/`
                 this.equals = false;
                 if (c == '"' || c == '\'') {
                     this.valueAt = start;
@@ -230,6 +219,18 @@ final class HtmlHighlighter implements Highlighter {
                     add(start, end, TokenType.STRING);
                     this.index = end;
                 }
+            } else if (c == '>' || this.text.startsWith("/>", start)) {
+                final var end = c == '>' ? start + 1 : start + 2;
+                add(start, end, TokenType.PUNCTUATION);
+                this.index = end;
+                // `/>` ends an element only in SVG and MathML
+                if (c == '>' || !this.foreign.inside() && !Elements.FOREIGN.contains(this.element)) {
+                    opened();
+                } else {
+                    this.mode = Mode.CONTENT;
+                }
+            } else if (c == '/') {
+                this.index++;
             } else if (c == '=') {
                 add(start, start + 1, TokenType.OPERATOR);
                 this.equals = true;

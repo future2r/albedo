@@ -60,6 +60,8 @@ final class SearchTest {
         final var pattern = new Query("two", false, false, false).pattern().orElseThrow();
         assertEquals(List.of(new Match(0, 4, 7), new Match(1, 0, 3), new Match(2, 2, 5), new Match(2, 8, 11)),
                 Search.all(LINES, pattern));
+        assertEquals(List.of(new Match(0, 4, 7), new Match(1, 0, 3), new Match(2, 2, 5)),
+                Search.all(LINES, pattern, 3), "no more than asked for");
         assertEquals(List.of(), Search.all(LINES, new Query("x*", false, false, true).pattern().orElseThrow()));
     }
 

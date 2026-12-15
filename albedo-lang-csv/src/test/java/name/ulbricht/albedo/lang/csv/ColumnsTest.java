@@ -80,6 +80,8 @@ final class ColumnsTest {
                 "a field over two lines ends in its last line, an emoji takes two columns");
         assertEquals("a\tb,1\nc" + " ".repeat(8) + ",2", this.csv.align("a\tb,1\nc,2", true),
                 "a tab reaches the next multiple of eight");
+        assertEquals("a       ,b\tc,1\nlong one,d" + " ".repeat(7) + ",2",
+                this.csv.align("a,b\tc,1\nlong one,d,2", true), "also in a later column");
     }
 
     @Test

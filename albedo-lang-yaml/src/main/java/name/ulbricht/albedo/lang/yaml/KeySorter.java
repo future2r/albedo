@@ -177,6 +177,12 @@ final class KeySorter {
     // uses too in the order of the text, so every alias keeps its meaning
     private static void flush(final List<Unit> group, final List<String> output) {
         final var waiting = new ArrayList<>(group);
+        if (waiting.stream().allMatch(unit -> unit.anchors().isEmpty())) {
+            // without an anchor no entry depends on another one
+            waiting.stream().sorted(Comparator.comparing(Unit::key, NAMES))
+                    .forEach(unit -> output.addAll(unit.lines()));
+            waiting.clear();
+        }
         while (!waiting.isEmpty()) {
             var next = 0;
             for (var index = 1; index < waiting.size(); index++) {

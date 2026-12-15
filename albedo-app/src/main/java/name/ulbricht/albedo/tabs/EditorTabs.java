@@ -291,7 +291,7 @@ public final class EditorTabs {
 
     /// Asks for files and opens them.
     public void open() {
-        open(this.dialogs.open(window()));
+        this.dialogs.open(window()).thenAccept(this::open);
     }
 
     /// Opens files in the background; a file that is already open is selected.
@@ -671,8 +671,8 @@ public final class EditorTabs {
     /// @return `true` once it is saved, `false` if the user cancelled or saving failed
     public CompletableFuture<Boolean> saveAs(final EditorTab tab) {
         return this.dialogs.save(window(), tab.document().path(), tab.name())
-                .map(file -> saveAs(tab, file))
-                .orElseGet(() -> CompletableFuture.completedFuture(false));
+                .thenCompose(chosen -> chosen.map(file -> saveAs(tab, file))
+                        .orElseGet(() -> CompletableFuture.completedFuture(false)));
     }
 
     /// Saves a document in a chosen file; the method behind [#saveAs(EditorTab)] after its dialog.
@@ -825,7 +825,7 @@ public final class EditorTabs {
             return;
         }
         final var charset = EncodingDialog.choose(window(), this.themes, Messages.get("encoding.reopen.title"),
-                tab.document().encoding().charset());
+                tab.document().encoding().charset(), false);
         if (charset.isEmpty() || tab.editor().isModified() && !ConfirmDialog.ask(window(), this.themes,
                 Messages.format("reopen.header", tab.name()), Messages.get("reopen.text"),
                 Messages.get("reopen.confirm"))) {
@@ -861,7 +861,7 @@ public final class EditorTabs {
         final var document = tab.document();
         final var previous = document.encoding();
         final var charset = EncodingDialog.choose(window(), this.themes, Messages.get("encoding.save.title"),
-                previous.charset());
+                previous.charset(), true);
         if (charset.isEmpty()) {
             return CompletableFuture.completedFuture(false);
         }

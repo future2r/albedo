@@ -24,9 +24,13 @@ final class PropertiesValidator implements Validator {
 
     @Override
     public List<Diagnostic> validate(final String text) {
+        return validate(text, Entries.parse(text));
+    }
+
+    private static List<Diagnostic> validate(final String text, final List<Entries.Entry> entries) {
         final var diagnostics = new ArrayList<Diagnostic>();
         final var keys = new HashMap<String, Entries.Property>();
-        for (final var entry : Entries.parse(text)) {
+        for (final var entry : entries) {
             if (!(entry instanceof final Entries.Property property)) {
                 continue;
             }
@@ -63,7 +67,8 @@ final class PropertiesValidator implements Validator {
     /// one although both have keys, is left out.
     @Override
     public List<Diagnostic> validate(final String text, final ValidationContext context) {
-        final var own = validate(text);
+        final var entries = Entries.parse(text);
+        final var own = validate(text, entries);
         final var fileName = context.fileName();
         if (fileName.isEmpty() || Bundles.baseName(fileName.get()).isEmpty()) {
             return own;
@@ -72,7 +77,6 @@ final class PropertiesValidator implements Validator {
         if (others.isEmpty()) {
             return own;
         }
-        final var entries = Entries.parse(text);
         final var properties = properties(entries);
         final var diagnostics = new ArrayList<>(own);
         final var missingIn = new LinkedHashMap<String, List<String>>();
@@ -147,27 +151,14 @@ final class PropertiesValidator implements Validator {
         if (lines > 1 && pieces.getLast().text().isEmpty() && !pieces.getLast().joined()) {
             lines--;
         }
-        var start = lineStart(text, property.firstLine());
-        var end = lineStart(text, property.firstLine() + lines);
-        if (end > text.length()) {
+        final var start = text.lastIndexOf('\n', pieces.getFirst().offset() - 1) + 1;
+        final var separator = text.indexOf('\n', pieces.get(lines - 1).offset());
+        if (separator < 0) {
             // the last line of the text: the line separator before it goes with it
-            end = text.length();
-            start = Math.max(0, start - 1);
+            final var before = Math.max(0, start - 1);
+            return Fix.delete(title, before, text.length() - before);
         }
-        return Fix.delete(title, start, end - start);
-    }
-
-    // the offset of the start of a line, one after the end of the text for the line after the last one
-    private static int lineStart(final String text, final int line) {
-        var offset = 0;
-        for (var index = 0; index < line; index++) {
-            final var next = text.indexOf('\n', offset);
-            if (next < 0) {
-                return text.length() + 1;
-            }
-            offset = next + 1;
-        }
-        return offset;
+        return Fix.delete(title, start, separator + 1 - start);
     }
 
     // adds properties of another file at the end of the text, with their values, as `key = value`; a backslash at the

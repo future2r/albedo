@@ -15,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -32,7 +33,8 @@ public final class DiskWatcher implements AutoCloseable {
 
     private final WatchService service;
     private final Consumer<Set<Path>> listener;
-    private final Map<Path, Watch> watched = new HashMap<>();
+    // changed only under the lock of this object; read without it, since an operation may hold it for long
+    private final Map<Path, Watch> watched = new ConcurrentHashMap<>();
     private final Thread thread;
 
     /// Starts a watcher.
@@ -101,7 +103,6 @@ public final class DiskWatcher implements AutoCloseable {
                 released.put(path, watch);
             }
         });
-        this.watched.keySet().removeAll(released.keySet());
         try {
             return operation.call();
         } finally {
@@ -111,16 +112,18 @@ public final class DiskWatcher implements AutoCloseable {
                             ENTRY_MODIFY), watch.count()));
                 } catch (IOException | ClosedWatchServiceException _) {
                     // gone: renamed, moved or deleted
+                    this.watched.remove(path);
                 }
             });
         }
     }
 
-    /// Tells whether a folder is watched.
+    /// Tells whether a folder is watched, without waiting for an operation that runs. A folder that is released for
+    /// an operation counts as watched until the operation has ended.
     ///
     /// @param directory the folder
     /// @return `true` if changes in the folder are reported
-    public synchronized boolean isWatched(final Path directory) {
+    public boolean isWatched(final Path directory) {
         return this.watched.containsKey(normalize(directory));
     }
 

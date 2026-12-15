@@ -155,7 +155,7 @@ final class JsonOutliner implements Outliner {
         private void scalar(final Frame frame, final Lexeme lexeme) {
             final var value = lexeme.text(this.text);
             if (lexeme.kind() == Lexeme.Kind.WORD || lexeme.kind() == Lexeme.Kind.UNEXPECTED
-                    || lexeme.kind() == Lexeme.Kind.STRING && (value.length() < 2 || !value.endsWith("\""))) {
+                    || lexeme.kind() == Lexeme.Kind.STRING && !Strings.isClosed(value)) {
                 // something JSON does not know may hide a part
                 this.complete = false;
             }

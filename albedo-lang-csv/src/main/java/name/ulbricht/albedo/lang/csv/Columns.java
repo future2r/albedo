@@ -197,6 +197,8 @@ final class Columns {
         final var trimmed = table.rows().stream()
                 .map(row -> row.fields().stream().map(field -> field.trimmed(text)).toList()).toList();
         final var lines = trimmed.stream().map(_ -> new StringBuilder()).toList();
+        // the column where each line ends so far
+        final var ends = new int[trimmed.size()];
         final var columns = trimmed.stream().mapToInt(List::size).max().orElse(0);
         final var delimiter = table.dialect().delimiter();
         for (var index = 0; index < columns; index++) {
@@ -205,8 +207,9 @@ final class Columns {
                 final var fields = trimmed.get(row);
                 if (index < fields.size()) {
                     lines.get(row).append(fields.get(index));
+                    ends[row] = advance(ends[row], fields.get(index));
                     if (index < fields.size() - 1) {
-                        target = Math.max(target, column(lines.get(row)));
+                        target = Math.max(target, ends[row]);
                     }
                 }
             }
@@ -215,9 +218,11 @@ final class Columns {
                 if (index < trimmed.get(row).size() - 1) {
                     final var line = lines.get(row);
                     if (pad) {
-                        line.append(" ".repeat(target - column(line)));
+                        line.append(" ".repeat(target - ends[row]));
+                        ends[row] = target;
                     }
                     line.append(delimiter);
+                    ends[row] = advance(ends[row], String.valueOf(delimiter));
                 }
             }
         }
@@ -225,15 +230,13 @@ final class Columns {
         return text.endsWith("\n") ? result + "\n" : result;
     }
 
-    // the column of the end of a text in the editor, counted from its last line break
-    private static int column(final CharSequence text) {
-        var start = text.length();
-        while (start > 0 && text.charAt(start - 1) != '\n') {
-            start--;
-        }
-        var column = 0;
-        for (final var c : text.subSequence(start, text.length()).codePoints().toArray()) {
-            if (c == '\t') {
+    // the column in the editor where a text ends that starts at a column
+    private static int advance(final int start, final String text) {
+        var column = start;
+        for (final var c : text.codePoints().toArray()) {
+            if (c == '\n') {
+                column = 0;
+            } else if (c == '\t') {
                 column = (column / TAB_WIDTH + 1) * TAB_WIDTH;
             } else {
                 column += wide(c) ? 2 : 1;

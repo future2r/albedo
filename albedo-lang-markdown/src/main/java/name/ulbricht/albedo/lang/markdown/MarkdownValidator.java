@@ -223,7 +223,8 @@ final class MarkdownValidator implements Validator {
         if (path.startsWith("./")) {
             path = path.substring(2);
         }
-        if (path.isEmpty() || path.indexOf('/') >= 0 || path.indexOf('\\') >= 0 || path.equals(".")) {
+        if (path.isEmpty() || path.indexOf('/') >= 0 || path.indexOf('\\') >= 0 || path.equals(".")
+                || path.equals("..")) {
             return;
         }
         final var name = decode(path);

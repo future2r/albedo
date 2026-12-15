@@ -176,7 +176,8 @@ final class EditorTabsTest {
         final var reader = new DocumentReader(StandardCharsets.ISO_8859_1, LineSeparator.LF);
         final var resolver = new LanguageResolver(new LanguageRegistry(List.of(ALPHA, BETA, GAMMA, DELTA,
                 EPSILON)));
-        final var dialogs = new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories());
+        final var dialogs = new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories(),
+                this.tasks);
         this.tabs = onFx(() -> new EditorTabs(this.tasks, reader, resolver, dialogs, new ThemeManager(Theme.LIGHT),
                 this.watcher));
     }
@@ -946,6 +947,26 @@ final class EditorTabsTest {
             return null;
         });
         assertTrue(onFx(() -> tab.findBar().isEmpty()));
+    }
+
+    @Test
+    void aSearchThatFailsIsShownInTheFindBar() throws Exception {
+        // the alternatives in the group need more stack than there is for so long a line
+        final var tab = open(Files.writeString(this.directory.resolve("long.alpha"), "ab".repeat(500_000)));
+        final var bar = onFx(() -> {
+            this.tabs.find(tab, false);
+            final var shown = tab.findBar().orElseThrow();
+            shown.query(new Search.Query("ab", true, false, false), "");
+            return shown;
+        });
+        eventually("the matches are counted", () -> bar.status().equals("1 of 500000"));
+        onFx(() -> {
+            bar.query(new Search.Query("(a|b)*c", true, false, true), "");
+            return null;
+        });
+        eventually("the failure is shown", () -> bar.status().equals("Search failed"));
+        await(onFx(() -> bar.next(true)));
+        assertEquals("Search failed", onFx(() -> bar.status()));
     }
 
     @Test

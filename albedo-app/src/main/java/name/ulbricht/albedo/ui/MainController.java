@@ -522,7 +522,7 @@ final class MainController {
     /// Asks for a folder and opens it in the tree.
     @FXML
     private void openFolder() {
-        this.model.dialogs().openFolder(window()).ifPresent(this.model::openFolder);
+        this.model.dialogs().openFolder(window()).thenAccept(folder -> folder.ifPresent(this.model::openFolder));
     }
 
     @FXML

@@ -50,10 +50,20 @@ public final class Search {
     /// @param pattern what to look for
     /// @return the matches
     public static List<Match> all(final List<String> lines, final Pattern pattern) {
+        return all(lines, pattern, Integer.MAX_VALUE);
+    }
+
+    /// Finds the first matches in the text, in its order; matches of no characters are left out.
+    ///
+    /// @param lines the lines of the text
+    /// @param pattern what to look for
+    /// @param most the number of matches after which the search ends
+    /// @return the matches
+    public static List<Match> all(final List<String> lines, final Pattern pattern, final int most) {
         final var matches = new ArrayList<Match>();
-        for (var index = 0; index < lines.size(); index++) {
+        for (var index = 0; index < lines.size() && matches.size() < most; index++) {
             final var matcher = pattern.matcher(lines.get(index));
-            while (matcher.find()) {
+            while (matches.size() < most && matcher.find()) {
                 if (matcher.end() > matcher.start()) {
                     matches.add(new Match(index, matcher.start(), matcher.end()));
                 }

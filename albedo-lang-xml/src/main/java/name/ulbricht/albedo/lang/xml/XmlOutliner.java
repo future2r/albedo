@@ -55,7 +55,7 @@ final class XmlOutliner implements Outliner {
         open.addLast(top);
         final var items = Markup.items(text);
         // a tag, comment or section that is cut off at the end of the text hides what follows
-        var complete = items.stream().allMatch(item -> ended(text, item));
+        var complete = items.stream().allMatch(Markup.Item::ended);
         // how many elements are shown
         var count = 0;
         for (final var item : items) {
@@ -105,25 +105,6 @@ final class XmlOutliner implements Outliner {
     // whether the element shows another element in it, with so many shown in all
     private static boolean room(final Open element, final int count) {
         return element.children.size() < MAX_CHILDREN && count < Outline.MAX_SYMBOLS;
-    }
-
-    // whether an item has its end: a tag its `>`, a comment, a section or an instruction its closing characters
-    private static boolean ended(final String text, final Markup.Item item) {
-        final var opening = switch (item.kind()) {
-            case COMMENT -> 4;
-            case CDATA -> 9;
-            case INSTRUCTION -> 2;
-            default -> 1;
-        };
-        final var closing = switch (item.kind()) {
-            case COMMENT -> "-->";
-            case CDATA -> "]]>";
-            case INSTRUCTION -> "?>";
-            case TEXT -> "";
-            default -> ">";
-        };
-        return item.kind() == Markup.Kind.TEXT || item.end() - item.start() >= opening + closing.length()
-                && text.startsWith(closing, item.end() - closing.length());
     }
 
     // ends the innermost open element and adds it to the one around if it is shown

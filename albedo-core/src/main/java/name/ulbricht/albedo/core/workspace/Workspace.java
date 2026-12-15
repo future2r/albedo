@@ -39,9 +39,8 @@ public record Workspace(Path root) {
     /// @throws IOException if the folder cannot be read
     public static List<Entry> list(final Path directory) throws IOException {
         Blocking.check("Listing " + directory);
-        try (var paths = Files.list(directory)) {
-            return paths.map(path -> new Entry(path, Files.isDirectory(path))).sorted(ORDER).toList();
-        }
+        return Folders.children(directory).stream().map(path -> new Entry(path, Files.isDirectory(path)))
+                .sorted(ORDER).toList();
     }
 
     private static String name(final Path path) {

@@ -57,7 +57,7 @@ final class Repairs {
 
     // an ampersand in characters that starts no reference; null if there is one, but away from the error
     private static List<Fix> ampersand(final String text, final int start, final int end, final int error) {
-        for (var index = text.indexOf('&', start); index >= 0 && index < end; index = text.indexOf('&', index + 1)) {
+        for (var index = text.indexOf('&', start, end); index >= 0; index = text.indexOf('&', index + 1, end)) {
             if (Names.referenceLength(text, index) < 0) {
                 return near(text, index, error)
                         ? List.of(Fix.replace(Texts.get("fix.escapeAmp"), index, 1, "&amp;"))

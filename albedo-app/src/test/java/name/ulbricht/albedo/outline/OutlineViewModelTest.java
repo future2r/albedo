@@ -51,7 +51,8 @@ final class OutlineViewModelTest {
     void createModel() throws Exception {
         this.watcher = new DiskWatcher(_ -> { });
         final var resolver = new LanguageResolver(new LanguageRegistry(List.of(TestLanguage.of("alpha"))));
-        final var dialogs = new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories());
+        final var dialogs = new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories(),
+                this.tasks);
         this.tabs = onFx(() -> new EditorTabs(this.tasks, new DocumentReader(StandardCharsets.UTF_8,
                 LineSeparator.LF), resolver, dialogs, new ThemeManager(Theme.LIGHT), this.watcher));
         this.model = onFx(() -> new OutlineViewModel(this.tabs.selectedProperty()));

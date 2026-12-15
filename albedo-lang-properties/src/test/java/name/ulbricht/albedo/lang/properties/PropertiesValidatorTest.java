@@ -146,6 +146,10 @@ final class PropertiesValidatorTest {
         final var last = new PropertiesValidator().validate("a = 1\na = 2").getFirst().fixes();
         assertEquals("a = 1", apply("a = 1\na = 2", last.get(0)), "the last line takes the separator before it");
         assertEquals("a = 2", apply("a = 1\na = 2", last.get(1)));
+        final var indented = "\n  a = 1\n\t a = 2\nb = 3";
+        final var white = new PropertiesValidator().validate(indented).getFirst().fixes();
+        assertEquals("\n  a = 1\nb = 3", apply(indented, white.get(0)), "with the white space before it");
+        assertEquals("\n\t a = 2\nb = 3", apply(indented, white.get(1)));
         final var ended = new PropertiesValidator().validate("a = 1\na = 2 \\\n\nb = 3").getFirst().fixes();
         assertEquals("a = 1\n\nb = 3", apply("a = 1\na = 2 \\\n\nb = 3", ended.getFirst()),
                 "the empty line that ends the entry stays");

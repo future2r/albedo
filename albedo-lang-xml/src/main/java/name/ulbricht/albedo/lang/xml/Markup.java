@@ -43,7 +43,9 @@ final class Markup {
     /// @param kind what it is
     /// @param start the index of its first character
     /// @param end the index after its last character
-    record Item(Kind kind, int start, int end) {
+    /// @param ended whether it has its closing characters, such as the `>` of a tag; only the last item can be cut off
+    ///     by the end of the text
+    record Item(Kind kind, int start, int end, boolean ended) {
 
         /// Returns the characters of the item.
         ///
@@ -63,32 +65,35 @@ final class Markup {
         var index = 0;
         while (index < text.length()) {
             final var start = index;
+            // -1 if the item is cut off by the end of the text
+            final int end;
             final Kind kind;
             if (text.charAt(start) != '<') {
                 final var next = text.indexOf('<', start);
-                index = next < 0 ? text.length() : next;
+                end = next < 0 ? text.length() : next;
                 kind = Kind.TEXT;
             } else if (text.startsWith("<!--", start)) {
-                index = after(text, "-->", start + 4);
+                end = after(text, "-->", start + 4);
                 kind = Kind.COMMENT;
             } else if (text.startsWith("<![CDATA[", start)) {
-                index = after(text, "]]>", start + 9);
+                end = after(text, "]]>", start + 9);
                 kind = Kind.CDATA;
             } else if (text.startsWith("<?", start)) {
-                index = after(text, "?>", start + 2);
+                end = after(text, "?>", start + 2);
                 kind = Kind.INSTRUCTION;
             } else if (text.startsWith("<!", start)) {
-                index = declarationEnd(text, start + 2);
+                end = declarationEnd(text, start + 2);
                 kind = Kind.DOCTYPE;
             } else {
-                index = tagEnd(text, start + 1);
+                end = tagEnd(text, start + 1);
                 if (text.startsWith("</", start)) {
                     kind = Kind.END;
                 } else {
-                    kind = text.startsWith("/>", index - 2) ? Kind.EMPTY : Kind.START;
+                    kind = end >= 0 && text.startsWith("/>", end - 2) ? Kind.EMPTY : Kind.START;
                 }
             }
-            items.add(new Item(kind, start, index));
+            index = end < 0 ? text.length() : end;
+            items.add(new Item(kind, start, index, end >= 0));
         }
         return items;
     }
@@ -196,12 +201,13 @@ final class Markup {
         return c == ' ' || c == '\t' || c == '\r' || c == '\n';
     }
 
+    // the index after the closing characters, -1 if they are missing
     private static int after(final String text, final String end, final int from) {
         final var found = text.indexOf(end, from);
-        return found < 0 ? text.length() : found + end.length();
+        return found < 0 ? -1 : found + end.length();
     }
 
-    // the end of a tag, whose quoted values may hold a ">"
+    // the end of a tag, whose quoted values may hold a ">"; -1 if it has none
     private static int tagEnd(final String text, final int from) {
         var quote = (char) 0;
         for (var i = from; i < text.length(); i++) {
@@ -216,11 +222,11 @@ final class Markup {
                 return i + 1;
             }
         }
-        return text.length();
+        return -1;
     }
 
     // the end of the document type, whose internal subset in square brackets holds declarations with ">", comments
-    // and instructions
+    // and instructions; -1 if it has none
     private static int declarationEnd(final String text, final int from) {
         var quote = (char) 0;
         var subset = false;
@@ -230,11 +236,13 @@ final class Markup {
                 if (c == quote) {
                     quote = 0;
                 }
-            } else if (subset && text.startsWith("<!--", i)) {
-                i = after(text, "-->", i + 4) - 1;
-            } else if (subset && text.startsWith("<?", i)) {
-                // an instruction, whose quotes and brackets mean nothing
-                i = after(text, "?>", i + 2) - 1;
+            } else if (subset && (text.startsWith("<!--", i) || text.startsWith("<?", i))) {
+                // the quotes and brackets in a comment or an instruction mean nothing
+                final var end = text.startsWith("<?", i) ? after(text, "?>", i + 2) : after(text, "-->", i + 4);
+                if (end < 0) {
+                    return -1;
+                }
+                i = end - 1;
             } else if (c == '"' || c == '\'') {
                 quote = c;
             } else if (c == '[') {
@@ -245,6 +253,6 @@ final class Markup {
                 return i + 1;
             }
         }
-        return text.length();
+        return -1;
     }
 }

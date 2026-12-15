@@ -36,7 +36,8 @@ final class EndTags implements Completer {
     private static Optional<Open> openElement(final String text) {
         final var open = new ArrayDeque<Open>();
         final var items = Markup.items(text);
-        if (!items.isEmpty() && !complete(items.getLast().text(text), items.getLast().kind())) {
+        if (!items.isEmpty() && !items.getLast().ended()) {
+            // the caret is in a tag, a comment or the like, not in the content of an element
             return Optional.empty();
         }
         for (final var item : items) {
@@ -63,17 +64,6 @@ final class EndTags implements Completer {
             }
         }
         return Optional.ofNullable(open.peek());
-    }
-
-    /// Tells whether an item is complete, so the caret after it is in the content of an element.
-    private static boolean complete(final String item, final Markup.Kind kind) {
-        return switch (kind) {
-            case TEXT -> true;
-            case COMMENT -> item.length() >= "<!---->".length() && item.endsWith("-->");
-            case CDATA -> item.endsWith("]]>");
-            case INSTRUCTION -> item.length() >= "<??>".length() && item.endsWith("?>");
-            default -> item.endsWith(">");
-        };
     }
 
     private static String name(final String text, final int start) {

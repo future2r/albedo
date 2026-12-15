@@ -85,7 +85,8 @@ public final class CompareView {
         return this.model.currentProperty().map(index -> index.intValue() < 0);
     }
 
-    /// Returns how many blocks differ, as a line for the user, empty until the texts are compared.
+    /// Returns how many blocks differ or that the comparison failed, as a line for the user, empty until the texts are
+    /// compared.
     ///
     /// @return the property
     public ReadOnlyStringProperty statusProperty() {

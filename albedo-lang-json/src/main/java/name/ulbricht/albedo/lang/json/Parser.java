@@ -1,10 +1,12 @@
 package name.ulbricht.albedo.lang.json;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.Severity;
@@ -29,6 +31,8 @@ final class Parser {
     private Lexeme last;
     private int lastComment = -1;
     private int lastStart = -1;
+    // where the line breaks are, once a line number was needed
+    private int[] lineBreaks;
 
     private Parser(final String text, final boolean comments) {
         this.text = text;
@@ -224,8 +228,7 @@ final class Parser {
     private Problem duplicate(final List<Member> members, final int index) {
         final var name = members.get(index).name();
         final var first = members.get(index).first();
-        final var line = String.valueOf(this.text.substring(0, members.get(first).name().start()).chars()
-                .filter(c -> c == '\n').count() + 1);
+        final var line = String.valueOf(line(members.get(first).name().start()));
         // the message has quotes of its own
         final var warning = Problem.warning(name.start(), name.end() - name.start(), "warning.duplicate",
                 this.text.substring(name.start() + 1, name.end() - 1), line);
@@ -233,6 +236,16 @@ final class Parser {
         removal(members, index, Texts.get("fix.removeMember")).ifPresent(fixes::add);
         removal(members, first, Texts.format("fix.removeFirstMember", line)).ifPresent(fixes::add);
         return warning.withFixes(fixes.toArray(Fix[]::new));
+    }
+
+    // the number of the line that holds a position, 1 for the first
+    private int line(final int position) {
+        if (this.lineBreaks == null) {
+            this.lineBreaks = IntStream.range(0, this.text.length()).filter(i -> this.text.charAt(i) == '\n')
+                    .toArray();
+        }
+        // the position is no line break, so the search tells how many are before it
+        return -Arrays.binarySearch(this.lineBreaks, position);
     }
 
     // removes a member with its comma and the comments that end its line, but not the comments of other members; the

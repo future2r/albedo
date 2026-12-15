@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import name.ulbricht.albedo.core.language.PluginProblem.Kind;
+import name.ulbricht.albedo.core.workspace.Folders;
 import name.ulbricht.albedo.spi.Language;
 
 /// Loads the languages of a plugin folder. Every entry of the folder is one plugin: a modular JAR, an exploded
@@ -81,8 +82,8 @@ final class PluginLoader {
     static Result load(final Path folder, final Collection<? extends Language> builtIn,
             final Set<String> disabled) {
         final List<Path> entries;
-        try (var list = Files.list(folder)) {
-            entries = list.filter(PluginLoader::isPlugin).sorted().toList();
+        try {
+            entries = Folders.children(folder).stream().filter(PluginLoader::isPlugin).sorted().toList();
         } catch (final IOException e) {
             if (!Files.exists(folder)) {
                 return new Result(List.of());

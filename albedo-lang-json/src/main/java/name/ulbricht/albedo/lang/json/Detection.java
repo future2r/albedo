@@ -19,7 +19,8 @@ final class Detection {
         var index = skip(text, 0);
         var commented = false;
         while (text.startsWith("//", index) || text.startsWith("/*", index)) {
-            final var end = text.startsWith("//", index) ? text.indexOf('\n', index) : text.indexOf("*/", index);
+            // the `*` that opens a comment does not close it
+            final var end = text.startsWith("//", index) ? text.indexOf('\n', index) : text.indexOf("*/", index + 2);
             if (end < 0) {
                 return Match.NONE;
             }

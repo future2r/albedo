@@ -95,7 +95,7 @@ final class StatusBarViewModelTest {
         try (var tasks = new TaskService(); var watcher = new DiskWatcher(_ -> { })) {
             final var tabs = onFx(() -> new EditorTabs(tasks, new DocumentReader(StandardCharsets.UTF_8,
                     LineSeparator.LF), new LanguageResolver(new LanguageRegistry(List.of())),
-                    new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories()),
+                    new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories(), tasks),
                     new ThemeManager(Theme.LIGHT), watcher));
             final var model = onFx(() -> new StatusBarViewModel(tabs, tasks));
             await(onFx(() -> tabs.open(List.of(file))));
@@ -125,7 +125,7 @@ final class StatusBarViewModelTest {
         try (var tasks = new TaskService(); var watcher = new DiskWatcher(_ -> { })) {
             final var tabs = onFx(() -> new EditorTabs(tasks, new DocumentReader(StandardCharsets.UTF_8,
                     LineSeparator.LF), new LanguageResolver(new LanguageRegistry(List.of(fixed))),
-                    new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories()),
+                    new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories(), tasks),
                     new ThemeManager(Theme.LIGHT), watcher));
             final var model = onFx(() -> new StatusBarViewModel(tabs, tasks));
             await(onFx(() -> tabs.open(List.of(file))));

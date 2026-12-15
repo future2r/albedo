@@ -7,6 +7,8 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.prefs.Preferences;
 
+import name.ulbricht.albedo.core.task.Blocking;
+
 /// The directories the file dialogs showed last, one for each kind of dialog.
 ///
 /// A directory is offered only while it still exists.
@@ -28,11 +30,13 @@ public final class LastDirectories {
         this.node = node;
     }
 
-    /// Returns the directory a dialog showed last.
+    /// Returns the directory a dialog showed last. It looks for the directory on the disk, so it is called in the
+    /// background.
     ///
     /// @param kind the kind of dialog
     /// @return the directory, or empty if none is known or it no longer exists
     public Optional<Path> get(final Kind kind) {
+        Blocking.check("Looking for the last directory");
         final var value = this.node.get(key(kind), null);
         if (value == null) {
             return Optional.empty();

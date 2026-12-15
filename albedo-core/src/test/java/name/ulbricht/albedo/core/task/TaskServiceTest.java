@@ -80,6 +80,21 @@ final class TaskServiceTest {
     }
 
     @Test
+    void aFailingListenerLeavesNoResultOpen() throws Exception {
+        try (var tasks = new TaskService()) {
+            final var changes = new AtomicInteger();
+            tasks.addListener(() -> {
+                throw new IllegalStateException("broken listener (expected by the test)");
+            });
+            tasks.addListener(changes::incrementAndGet);
+            final var task = tasks.run("Counting", () -> "done");
+            assertEquals("done", task.result().get(5, TimeUnit.SECONDS));
+            assertTrue(tasks.running().isEmpty());
+            assertEquals(2, changes.get(), "the other listener hears of start and end");
+        }
+    }
+
+    @Test
     void aCancelledTaskStopsEvenWhileItWaits() throws Exception {
         try (var tasks = new TaskService()) {
             final var started = new CountDownLatch(1);

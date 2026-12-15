@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.compare;
 
 import java.util.List;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 
 import javafx.animation.PauseTransition;
@@ -77,7 +78,7 @@ final class CompareViewModel {
         return this.current.getReadOnlyProperty();
     }
 
-    /// Returns a line that counts the blocks, empty until the texts are compared.
+    /// Returns a line that counts the blocks or says that the comparison failed, empty until the texts are compared.
     ///
     /// @return the property
     ReadOnlyStringProperty statusProperty() {
@@ -107,7 +108,7 @@ final class CompareViewModel {
         final var lines = this.document.lines();
         final var onDisk = this.diskLines;
         this.tasks.run(Messages.get("task.compare"), () -> Comparison.of(onDisk, lines)).result()
-                .whenCompleteAsync((result, _) -> {
+                .whenCompleteAsync((result, error) -> {
                     this.comparing = false;
                     if (this.closed) {
                         return;
@@ -119,8 +120,17 @@ final class CompareViewModel {
                         // the text changed meanwhile
                         this.again = false;
                         compare();
+                    } else if (!(error instanceof CancellationException)) {
+                        failed();
                     }
                 }, Platform::runLater);
+    }
+
+    /// Takes the blocks of the last comparison away, which no longer fit the texts, and says that it failed.
+    private void failed() {
+        this.comparison.set(Comparison.NONE);
+        this.current.set(-1);
+        this.status.set(Messages.get("compare.failed"));
     }
 
     private void show(final Comparison result, final long version, final List<String> onDisk) {

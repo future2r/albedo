@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import name.ulbricht.albedo.core.task.Blocking;
+import name.ulbricht.albedo.core.workspace.Folders;
 import name.ulbricht.albedo.spi.ValidationContext;
 
 /// The folder of a file, as a validator sees it: the other files there, and their texts, taken from an open editor if
@@ -68,8 +69,9 @@ public final class FolderContext implements ValidationContext {
         this.listed.set(true);
         Blocking.check("Listing " + this.folder);
         final var names = new TreeSet<>(this.open.keySet());
-        try (var paths = Files.list(this.folder)) {
-            paths.filter(Files::isRegularFile).map(path -> path.getFileName().toString()).forEach(names::add);
+        try {
+            Folders.children(this.folder).stream().filter(Files::isRegularFile)
+                    .map(path -> path.getFileName().toString()).forEach(names::add);
         } catch (IOException _) {
             // a folder that cannot be listed has only the open documents
         }

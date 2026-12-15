@@ -106,7 +106,8 @@ public final class FileSearch {
                 }
                 lines = read.get();
             }
-            var matches = Search.all(lines, pattern);
+            // one more than is taken tells that there are more
+            var matches = Search.all(lines, pattern, this.maxMatches - found + 1);
             if (matches.isEmpty()) {
                 continue;
             }

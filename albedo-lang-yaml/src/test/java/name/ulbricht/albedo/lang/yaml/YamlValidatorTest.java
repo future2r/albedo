@@ -176,6 +176,13 @@ final class YamlValidatorTest {
         assertEquals("{a: 1, b: 2}", apply(flow, flowProblem.fixes().get(0)));
         assertEquals("{b: 2, a: 3}", apply(flow, flowProblem.fixes().get(1)));
 
+        final var remarks = "{a: 1, # note\n a: 2}";
+        final var remarked = only(this.validator.validate(remarks));
+        assertEquals("{a: 1 # note\n }", apply(remarks, remarked.fixes().get(0)), "the comment stays");
+        assertEquals("{ # note\n a: 2}", apply(remarks, remarked.fixes().get(1)), "and is still a comment");
+        final var before = "{a: 1 # one\n , a: 2}";
+        assertEquals("{ # one\n a: 2}", apply(before, only(this.validator.validate(before)).fixes().get(1)));
+
         assertEquals(List.of(), this.validator.validate("1: a\n'1': b\n"), "a number and a string");
         assertEquals(1, this.validator.validate("'x': a\n\"x\": b\n").size());
         for (final var same : List.of("true: a\nTrue: b", "~: a\nnull: b", "0x10: a\n16: b",

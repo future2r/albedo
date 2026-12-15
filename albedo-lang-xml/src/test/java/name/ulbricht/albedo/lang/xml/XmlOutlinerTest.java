@@ -85,6 +85,8 @@ final class XmlOutlinerTest {
         assertFalse(this.outliner.outline("<a></a><!-- <b/>").complete(), "the element is in the comment");
         assertFalse(this.outliner.outline("<a><![CDATA[ <b/>").complete());
         assertFalse(this.outliner.outline("<a></a><?pi <b/>").complete());
+        assertFalse(this.outliner.outline("<a></a><b x=\"1/>").complete(), "the > is in the value");
+        assertFalse(this.outliner.outline("<!DOCTYPE a [<!-- ]>").complete(), "the comment has no end");
         assertTrue(this.outliner.outline("<a><!-- c --><![CDATA[d]]><?e?></a>").complete());
     }
 

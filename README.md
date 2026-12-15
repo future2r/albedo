@@ -17,7 +17,8 @@ order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language
 UTF-8 if the bytes are valid UTF-8, otherwise the one of `.editorconfig`, the fallback of the language or the encoding
 of the system, in this order. The status
 bar shows the caret position, the line ending, the encoding and the language; their menus convert the line
-endings, switch the byte order mark, reopen or save the file in any encoding of the JDK, and choose the language.
+endings, switch the byte order mark, reopen the file in any encoding of the JDK or save it in any the JDK can write, and choose
+the language.
 A file saved in UTF-16 or UTF-32 gets a byte order mark, since nothing else would tell its encoding when it is read
 again; the menu can take it away.
 Characters an encoding cannot hold are listed before saving.

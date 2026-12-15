@@ -93,12 +93,14 @@ public final class Glob {
     private static void translate(final String glob, final StringBuilder regex, final List<BigInteger[]> ranges) {
         var i = 0;
         while (i < glob.length()) {
-            final var c = glob.charAt(i);
+            // a character such as an emoji takes two places in the text, which must not be torn apart
+            final var c = glob.codePointAt(i);
             switch (c) {
                 case '\\' -> {
                     if (i + 1 < glob.length()) {
-                        regex.append(Pattern.quote(String.valueOf(glob.charAt(i + 1))));
-                        i += 2;
+                        final var escaped = Character.toString(glob.codePointAt(i + 1));
+                        regex.append(Pattern.quote(escaped));
+                        i += 1 + escaped.length();
                     } else {
                         regex.append("\\\\");
                         i++;
@@ -120,8 +122,8 @@ public final class Glob {
                 case '[' -> i = bracket(glob, i, regex);
                 case '{' -> i = braces(glob, i, regex, ranges);
                 default -> {
-                    regex.append(Pattern.quote(String.valueOf(c)));
-                    i++;
+                    regex.append(Pattern.quote(Character.toString(c)));
+                    i += Character.charCount(c);
                 }
             }
         }
@@ -140,22 +142,16 @@ public final class Glob {
             regex.append('^');
             start++;
         }
-        for (var i = start; i < close; i++) {
-            final var c = glob.charAt(i);
-            if (c == '\\' && i + 1 < close) {
-                // an escaped character stands for itself; a regular expression would read a letter as a class
-                i++;
-                final var escaped = glob.charAt(i);
-                if (Character.isLetterOrDigit(escaped)) {
-                    regex.append(escaped);
-                } else {
-                    regex.append('\\').append(escaped);
-                }
-            } else if (c == '-' || Character.isLetterOrDigit(c)) {
-                regex.append(c);
-            } else {
-                regex.append('\\').append(c);
+        var i = start;
+        while (i < close) {
+            // an escaped character stands for itself; a regular expression would read a letter as a class
+            final var escaped = glob.charAt(i) == '\\' && i + 1 < close;
+            final var c = glob.codePointAt(escaped ? i + 1 : i);
+            if (!Character.isLetterOrDigit(c) && (escaped || c != '-')) {
+                regex.append('\\');
             }
+            regex.appendCodePoint(c);
+            i += (escaped ? 1 : 0) + Character.charCount(c);
         }
         regex.append(']');
         return close + 1;
@@ -167,11 +163,13 @@ public final class Glob {
         if (i < glob.length() && (glob.charAt(i) == '!' || glob.charAt(i) == '^')) {
             i++;
         }
+        // a `]` that comes first is one of the characters
+        final var first = i;
         while (i < glob.length()) {
             final var c = glob.charAt(i);
             if (c == '\\') {
                 i += 2;
-            } else if (c == ']' && i > open + 1) {
+            } else if (c == ']' && i > first) {
                 return i;
             } else {
                 i++;

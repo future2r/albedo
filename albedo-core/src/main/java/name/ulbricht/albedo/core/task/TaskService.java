@@ -77,7 +77,8 @@ public final class TaskService implements AutoCloseable {
         return List.copyOf(this.running);
     }
 
-    /// Adds a listener that is called when a task starts or ends, on the thread of the task or of its caller.
+    /// Adds a listener that is called when a task starts or ends, on the thread of the task or of its caller. One that
+    /// fails is reported to the handler of uncaught exceptions; the task and the other listeners go on.
     ///
     /// @param listener the listener
     public void addListener(final Runnable listener) {
@@ -142,7 +143,15 @@ public final class TaskService implements AutoCloseable {
     }
 
     private void changed() {
-        this.listeners.forEach(Runnable::run);
+        for (final var listener : this.listeners) {
+            try {
+                listener.run();
+            } catch (final Throwable e) {
+                // errors too: whoever waits for the result of the task must not wait forever
+                final var thread = Thread.currentThread();
+                thread.getUncaughtExceptionHandler().uncaughtException(thread, e);
+            }
+        }
     }
 
     private static void checkCancelled(final Task<?> task) {

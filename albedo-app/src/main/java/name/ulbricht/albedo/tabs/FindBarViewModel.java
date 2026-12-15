@@ -265,11 +265,22 @@ final class FindBarViewModel {
         final var call = ++this.searches;
         final var lines = this.editor.lines();
         final var version = this.editor.version();
-        this.tasks.submit(() -> Search.all(lines, pattern.get())).thenAcceptAsync(all -> {
+        this.tasks.submit(() -> Search.all(lines, pattern.get())).handleAsync((all, error) -> {
             if (call == this.searches && version == this.editor.version()) {
-                this.editor.showMatches(all);
+                if (error == null) {
+                    this.editor.showMatches(all);
+                } else {
+                    failed();
+                }
             }
+            return null;
         }, FX);
+    }
+
+    /// Shows that a search failed: an expression may need more memory than there is for a long line.
+    private void failed() {
+        this.editor.showMatches(List.of());
+        this.count.set(Messages.get("find.failed"));
     }
 
     /// Marks a replacement that refers to a group the expression does not have, and says so in the count.
@@ -307,15 +318,20 @@ final class FindBarViewModel {
             final var all = Search.all(lines, pattern.get());
             final var position = match.map(found -> Collections.binarySearch(all, found, ORDER) + 1).orElse(0);
             return new Result(match, all, new Count(all.size(), Math.max(position, 0)));
-        }).thenAcceptAsync(result -> {
+        }).handleAsync((result, error) -> {
             if (call != this.searches || version != this.editor.version()) {
-                return;
+                return null;
+            }
+            if (error != null) {
+                failed();
+                return null;
             }
             this.editor.showMatches(result.all());
             result.match().ifPresent(match -> this.editor.select(match.line(), match.start(), match.end()));
             this.count.set(result.count().total() == 0 ? Messages.get("find.none")
                     : Messages.format("find.count", String.valueOf(result.count().position()),
                             String.valueOf(result.count().total())));
+            return null;
         }, FX);
     }
 

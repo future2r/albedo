@@ -2,6 +2,10 @@ package name.ulbricht.albedo.lang.yaml;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
+
+import java.time.Duration;
+import java.util.stream.IntStream;
 
 import name.ulbricht.albedo.spi.FormatException;
 
@@ -70,6 +74,13 @@ final class KeySorterTest {
                 () -> KeySorter.sortAt(dash, dash.indexOf('x'))).getMessage());
         assertEquals(Texts.get("error.noMapping"), assertThrows(FormatException.class,
                 () -> KeySorter.sortAt("- 1\n- 2", 1)).getMessage());
+    }
+
+    @Test
+    void manyKeysAreSortedQuickly() {
+        final var descending = IntStream.range(0, 20_000).mapToObj(key -> "k" + (99_999 - key) + ": 1\n").toList();
+        assertEquals(String.join("", descending.reversed()), assertTimeoutPreemptively(Duration.ofSeconds(20),
+                () -> KeySorter.sortAll(String.join("", descending))));
     }
 
     @Test

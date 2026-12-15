@@ -125,6 +125,20 @@ final class CompareViewModelTest {
     }
 
     @Test
+    void aComparisonThatFailsTakesTheBlocksAwayAndSaysSo() throws Exception {
+        // a closed service refuses the work, so the comparison fails
+        this.tasks.close();
+        onFx(() -> {
+            this.model.select(0);
+            this.model.compare();
+            return null;
+        });
+        eventually("the failure is shown", () -> this.model.statusProperty().get().equals("comparison failed"));
+        assertTrue(onFx(() -> this.model.comparisonProperty().get().hunks().isEmpty()));
+        assertEquals(-1, onFx(() -> this.model.currentProperty().get()));
+    }
+
+    @Test
     void editsAreComparedAgainWhenTypingPauses() throws Exception {
         onFx(() -> this.document.area().insertText(TextPos.ofLeading(3, 0), "new\n", StyleAttributeMap.EMPTY));
         eventually("the new line is a block", () -> this.model.comparisonProperty().get().hunks().size() == 3);

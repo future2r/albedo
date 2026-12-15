@@ -8,7 +8,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -88,6 +90,16 @@ final class DiskWatcherTest {
         assertFalse(this.watcher.isWatched(folder));
         assertEquals(this.directory.resolve("renamed"), renamed);
         this.watcher.unwatch(folder);
+    }
+
+    @Test
+    void askingForAFolderDoesNotWaitForAnOperation() throws Exception {
+        final var other = Files.createDirectory(this.directory.resolve("other"));
+        this.watcher.watch(this.directory);
+        final var watched = this.watcher.released(this.directory, () -> CompletableFuture.supplyAsync(
+                () -> List.of(this.watcher.isWatched(this.directory), this.watcher.isWatched(other)))
+                .get(TIMEOUT, TimeUnit.SECONDS));
+        assertEquals(List.of(true, false), watched, "a released folder is not lost");
     }
 
     @Test

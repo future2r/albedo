@@ -28,6 +28,8 @@ final class EndTagsTest {
         assertEquals(Optional.empty(), complete("<a><!-- </"), "inside a comment");
         assertEquals(Optional.empty(), complete("<a><![CDATA[</"), "inside a CDATA section");
         assertEquals(Optional.empty(), complete("<a x=\"</"), "inside a tag");
+        assertEquals(Optional.empty(), complete("<a><b title=\"x></"), "inside a value with a >");
+        assertEquals(Optional.empty(), complete("<a><!--></"), "a comment does not end in its start");
     }
 
     @Test

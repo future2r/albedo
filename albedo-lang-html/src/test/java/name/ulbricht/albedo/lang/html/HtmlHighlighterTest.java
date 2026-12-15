@@ -23,6 +23,14 @@ final class HtmlHighlighterTest {
     }
 
     @Test
+    void aValueWithoutQuotesMayStartWithASlash() {
+        assertEquals(List.of("< PUNCTUATION", "a NAME", "href ATTRIBUTE", "= OPERATOR", "/foo/ STRING",
+                "> PUNCTUATION"), pieces("<a href=/foo/>", HtmlHighlighter.Start.TEXT));
+        assertEquals(List.of("< PUNCTUATION", "a NAME", "href ATTRIBUTE", "= OPERATOR", "> PUNCTUATION"),
+                pieces("<a href=>", HtmlHighlighter.Start.TEXT));
+    }
+
+    @Test
     void theDocumentType() {
         assertEquals(List.of("<!DOCTYPE KEYWORD", "html NAME", "> PUNCTUATION"),
                 pieces("<!DOCTYPE html>", HtmlHighlighter.Start.TEXT));

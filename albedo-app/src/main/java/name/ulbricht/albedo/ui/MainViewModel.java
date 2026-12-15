@@ -117,7 +117,7 @@ final class MainViewModel {
         this.settings = settings;
         this.languages = languages;
         this.tasks = tasks;
-        this.dialogs = new FileDialogs(settings.lastDirectories());
+        this.dialogs = new FileDialogs(settings.lastDirectories(), tasks);
         this.themes = new ThemeManager(settings.get(THEME, Theme.SYSTEM));
         this.themes.themeProperty().subscribe((_, theme) -> settings.put(THEME, theme));
         final var resolver = new LanguageResolver(languages);

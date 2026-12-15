@@ -121,6 +121,8 @@ final class MarkdownValidatorTest {
         assertEquals(List.of(), this.validator.validate(
                 "Mail <foo@example.org>, see www.example.com or <https://example.org>.\n", context),
                 "addresses in the text are no files");
+        assertEquals(List.of(), this.validator.validate("[up](..) [here](.) [top](../)\n", context),
+                "folders that are always there");
         assertEquals(1, this.validator.validate("[x](www.example.com)\n", context).size(),
                 "without a scheme a link leads to a file");
     }

@@ -15,6 +15,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
 import name.ulbricht.albedo.core.task.Blocking;
+import name.ulbricht.albedo.core.workspace.Folders;
 
 /// The files of the opened folder, to find one by its name quickly. They are found with [FolderWalk], so hidden
 /// files and what the [FileFilter] leaves out are not in the index.
@@ -291,8 +292,8 @@ public final class FileIndex {
         // new folders are walked only up to the first file that does not fit into the index; the folders that a
         // truncated index left out stay left out
         final var most = now.truncated() ? 0 : this.limit - now.entries().size() + 1;
-        try (var children = Files.list(folder)) {
-            for (final var child : (Iterable<Path>) children::iterator) {
+        try {
+            for (final var child : Folders.children(folder)) {
                 final var relative = FolderWalk.relative(root, child);
                 if (FolderWalk.isHidden(child)) {
                     continue;

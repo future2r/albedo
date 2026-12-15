@@ -330,7 +330,7 @@ final class Parser {
     private Node.Mapping mapping(final int column, final Properties properties) {
         final var start = properties != null ? properties.start() : peek().start();
         final var entries = new ArrayList<Node.Entry>();
-        final var removals = new ArrayList<int[]>();
+        final var removals = new ArrayList<List<Fix.Replacement>>();
         var first = true;
         while (inDocument()) {
             final var head = peek();
@@ -564,7 +564,7 @@ final class Parser {
         final var mapping = this.text.charAt(open.start()) == '{';
         final var closing = mapping ? '}' : ']';
         final var entries = new ArrayList<Node.Entry>();
-        final var removals = new ArrayList<int[]>();
+        final var removals = new ArrayList<List<Fix.Replacement>>();
         final var items = new ArrayList<Node.Item>();
         var end = open.end();
         var comma = -1;
@@ -620,7 +620,8 @@ final class Parser {
                 final var entry = new Node.Entry(name, value, start, entryEnd, false);
                 if (mapping) {
                     entries.add(entry);
-                    removals.add(comma >= 0 ? new int[] {comma, entryEnd} : new int[] {start, entryEnd});
+                    removals.add(comma >= 0 ? removal(comma, comma + 1, start, entryEnd)
+                            : List.of(deletion(start, entryEnd)));
                 } else {
                     items.add(new Node.Item(new Node.Mapping(start, entryEnd, "", true, List.of(entry)), start,
                             entryEnd));
@@ -635,12 +636,15 @@ final class Parser {
                 end = separator.end();
                 comma = separator.start();
                 if (mapping) {
-                    // the comma goes with the entry before it, and the space after it
+                    // the comma goes with the entry before it, and the space after it unless a comment needs it
                     var after = separator.end();
                     while (after < this.text.length() && this.text.charAt(after) == ' ') {
                         after++;
                     }
-                    removals.set(removals.size() - 1, new int[] {start, after});
+                    if (this.text.startsWith("#", after)) {
+                        after = separator.end();
+                    }
+                    removals.set(removals.size() - 1, removal(start, entryEnd, separator.start(), after));
                 }
             } else if (separator != null && separator.kind() != Lexeme.Kind.CLOSE && !separator.kind().marker()
                     && separator.kind() != Lexeme.Kind.DIRECTIVE) {
@@ -674,8 +678,18 @@ final class Parser {
         };
     }
 
-    // reports the keys of a mapping that appear twice; a removal is the range of the text that removes an entry
-    private void duplicates(final List<Node.Entry> entries, final List<int[]> removals) {
+    // removes two ranges of the text and what is between them, but comments there stay
+    private List<Fix.Replacement> removal(final int start, final int end, final int nextStart, final int nextEnd) {
+        return this.text.substring(end, nextStart).isBlank() ? List.of(deletion(start, nextEnd))
+                : List.of(deletion(start, end), deletion(nextStart, nextEnd));
+    }
+
+    private static Fix.Replacement deletion(final int start, final int end) {
+        return new Fix.Replacement(start, end - start, "");
+    }
+
+    // reports the keys of a mapping that appear twice; a removal is what removes an entry from the text
+    private void duplicates(final List<Node.Entry> entries, final List<List<Fix.Replacement>> removals) {
         final var seen = new LinkedHashMap<String, Integer>();
         for (var at = 0; at < entries.size(); at++) {
             final var key = entries.get(at).key();
@@ -689,18 +703,14 @@ final class Parser {
             final var line = String.valueOf(line(entries.get(earlier).start()) + 1);
             final var fixes = new ArrayList<Fix>();
             if (removals.get(at) != null) {
-                fixes.add(removal(Texts.get("fix.removeEntry"), removals.get(at)));
+                fixes.add(new Fix(Texts.get("fix.removeEntry"), removals.get(at)));
             }
             if (removals.get(earlier) != null) {
-                fixes.add(removal(Texts.format("fix.removeFirst", line), removals.get(earlier)));
+                fixes.add(new Fix(Texts.format("fix.removeFirst", line), removals.get(earlier)));
             }
             error(key.start(), Math.max(1, key.end() - key.start()),
                     Texts.format("error.duplicate", shorten(written), line), fixes.toArray(Fix[]::new));
         }
-    }
-
-    private static Fix removal(final String title, final int[] range) {
-        return Fix.delete(title, range[0], range[1] - range[0]);
     }
 
     // what makes two keys the same: their value and what a plain one stands for
@@ -714,13 +724,13 @@ final class Parser {
         };
     }
 
-    // the range of whole lines, with their line separator
-    private int[] lines(final int first, final int last) {
+    // removes whole lines, with their line separator
+    private List<Fix.Replacement> lines(final int first, final int last) {
         final var start = this.lineStarts[first];
         if (last + 1 < this.lineStarts.length) {
-            return new int[] {start, this.lineStarts[last + 1]};
+            return List.of(deletion(start, this.lineStarts[last + 1]));
         }
-        return new int[] {Math.max(0, start - 1), this.text.length()};
+        return List.of(deletion(Math.max(0, start - 1), this.text.length()));
     }
 
     private void badIndentation(final Lex head, final int column, final int sibling) {

@@ -28,7 +28,7 @@ final class Strings {
     /// @param quoted the string with its quotes, the closing one may be missing
     /// @return the characters
     static String decode(final String quoted) {
-        final var end = quoted.length() > 1 && quoted.endsWith("\"") ? quoted.length() - 1 : quoted.length();
+        final var end = contentEnd(quoted);
         final var result = new StringBuilder(end);
         var index = 1;
         while (index < end) {
@@ -52,6 +52,23 @@ final class Strings {
             index += length;
         }
         return result.toString();
+    }
+
+    /// Tells whether a string has its closing quote; an escaped quote at its end is none.
+    ///
+    /// @param quoted the string from its opening quote on
+    /// @return `true` if the string is closed
+    static boolean isClosed(final String quoted) {
+        return contentEnd(quoted) < quoted.length();
+    }
+
+    // the index of the closing quote, the length if it is missing
+    private static int contentEnd(final String quoted) {
+        var index = 1;
+        while (index < quoted.length() && quoted.charAt(index) != '"') {
+            index += quoted.charAt(index) == '\\' ? Math.max(1, escapeLength(quoted, index)) : 1;
+        }
+        return index;
     }
 
     private static boolean hex(final String text, final int start, final int end) {

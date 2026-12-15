@@ -58,7 +58,8 @@ final class TreeActionsTest {
         this.watcher = new DiskWatcher(_ -> { });
         final var reader = new DocumentReader(StandardCharsets.UTF_8, LineSeparator.LF);
         final var resolver = new LanguageResolver(new LanguageRegistry(List.of(ALPHA, BETA)));
-        final var dialogs = new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories());
+        final var dialogs = new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories(),
+                this.tasks);
         final var files = new FileManager() {
 
             @Override

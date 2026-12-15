@@ -59,6 +59,13 @@ public final class FolderWalk {
                 unreadable.accept(path);
                 return FileVisitResult.CONTINUE;
             }
+
+            @Override
+            public FileVisitResult postVisitDirectory(final Path directory, final IOException error)
+                    throws IOException {
+                // the folder could not be read to its end
+                return error == null ? FileVisitResult.CONTINUE : visitFileFailed(directory, error);
+            }
         });
     }
 

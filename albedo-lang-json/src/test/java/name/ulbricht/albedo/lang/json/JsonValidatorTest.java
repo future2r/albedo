@@ -93,6 +93,9 @@ final class JsonValidatorTest {
                 plain(this.json.validate("{\"a\": 1, \"a\": {\"a\": 2}}")));
         assertEquals(List.of(new Diagnostic(9, 8, Severity.WARNING, "Duplicate key \"\\u0061\", already in line 1")),
                 plain(this.json.validate("{\"a\": 1, \"\\u0061\": 2}")), "the same name, written with an escape");
+        assertEquals(List.of("Duplicate key \"b\", already in line 3", "Duplicate key \"a\", already in line 2"),
+                this.json.validate("{\n\"a\": 1,\n\"b\": 2,\n\"b\": 3,\n\"a\": 4}").stream().map(Diagnostic::message)
+                        .toList(), "the line of the first one");
         final var many = "{" + "\"a\": 1, ".repeat(3 * Lexer.MAX_PROBLEMS) + "\"b\": 2}";
         assertEquals(Lexer.MAX_PROBLEMS, this.json.validate(many).size(), "a limited number");
     }

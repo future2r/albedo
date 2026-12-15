@@ -45,6 +45,16 @@ final class GlobTest {
             a\\*b        | axb            | false
             [ab          | [ab            | true
             a.b          | axb            | false
+            a😀.txt      | a😀.txt        | true
+            a?.txt       | a😀.txt        | true
+            a\\😀        | a😀            | true
+            [x😀].txt    | 😀.txt         | true
+            [x\\😀].txt  | 😀.txt         | true
+            [!😀].txt    | 😁.txt         | true
+            [!😀].txt    | 😀.txt         | false
+            []a].txt     | ].txt          | true
+            [!]].txt     | a.txt          | true
+            [!]].txt     | ].txt          | false
             """)
     void matches(final String glob, final String path, final boolean expected) {
         assertEquals(expected, Glob.of(glob).matches(path), glob + " on " + path);

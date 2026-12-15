@@ -106,6 +106,9 @@ final class JsonOutlinerTest {
                 "{\"a\": 1]")) {
             assertFalse(this.outliner.outline(text).complete(), text);
         }
+        assertFalse(this.outliner.outline("{\"a\": \"x\\\"\n}").complete(), "an escaped quote closes no string");
+        assertTrue(this.outliner.outline("{\"a\": \"x\\\\\"\n}").complete(), "an escaped backslash before the quote");
+        assertTrue(this.outliner.outline("{\"a\": \"\"}").complete());
     }
 
     @Test
