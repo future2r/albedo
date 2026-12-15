@@ -7,7 +7,7 @@
     <parent>
         <groupId>name.ulbricht</groupId>
         <artifactId>albedo</artifactId>
-        <version>1.0.0</version>
+        <version>1.0.1-SNAPSHOT</version>
     </parent>
 
     <artifactId>albedo-dist</artifactId>
