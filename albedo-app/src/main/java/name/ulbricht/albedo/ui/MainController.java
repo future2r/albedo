@@ -100,6 +100,16 @@ final class MainController {
     @FXML
     private Menu edit;
     @FXML
+    private MenuItem undo;
+    @FXML
+    private MenuItem redo;
+    @FXML
+    private MenuItem cut;
+    @FXML
+    private MenuItem copy;
+    @FXML
+    private MenuItem paste;
+    @FXML
     private MenuItem toggleComment;
     @FXML
     private MenuItem duplicateLines;
@@ -206,6 +216,12 @@ final class MainController {
         this.close.disableProperty().bind(noDocument);
         // every item of the Edit menu acts on the selected document
         this.edit.getItems().forEach(item -> item.disableProperty().bind(noDocument));
+        // these only when its editor can do something now, as in the menu of the editor
+        rebind(this.undo, this.model.undoDisabledProperty());
+        rebind(this.redo, this.model.redoDisabledProperty());
+        rebind(this.cut, this.model.cutDisabledProperty());
+        rebind(this.copy, this.model.copyDisabledProperty());
+        rebind(this.paste, this.model.pasteDisabledProperty());
         // but the search acts on the opened folder
         final var search = this.model.search();
         rebind(this.findInFiles, this.model.noFolderProperty());

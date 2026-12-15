@@ -56,6 +56,20 @@ final class YamlLanguageTest {
     }
 
     @Test
+    void frontMatterAboveOtherTextIsOnlyPossible() {
+        assertEquals(Match.POSSIBLE,
+                this.yaml.detect("---\ntitle: x\n---\n# Title\n\nSome text with a [link](a.md).\n"));
+        assertEquals(Match.POSSIBLE, this.yaml.detect("---\r\ntitle: x\r\n---\r\n\r\nSome text.\r\n"));
+        assertEquals(Match.LIKELY, this.yaml.detect("---\n- a\n- b\n"), "one document");
+        assertEquals(Match.LIKELY, this.yaml.detect("---\na: 1\n---\n# second\nb: 2\n"), "two documents");
+        assertEquals(Match.LIKELY, this.yaml.detect("---\na: 1\n---\n- item\n"));
+        assertEquals(Match.LIKELY, this.yaml.detect("---\na: 1\n---\n{b: 2}\n"));
+        assertEquals(Match.LIKELY, this.yaml.detect("---\na: 1\n---\n\"b c\": 2\n"));
+        assertEquals(Match.LIKELY, this.yaml.detect("---\na: 1\n---\n"), "nothing follows");
+        assertEquals(Match.CERTAIN, this.yaml.detect("%YAML 1.2\n---\na: 1\n---\ntext\n"));
+    }
+
+    @Test
     void editingRules() {
         final var rules = this.yaml.editingRules();
         assertEquals(Optional.of("#"), rules.lineComment());

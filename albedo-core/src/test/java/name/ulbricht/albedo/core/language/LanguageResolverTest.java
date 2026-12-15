@@ -65,6 +65,12 @@ final class LanguageResolverTest {
     }
 
     @Test
+    void aLanguageWhoseFileNamesFailKnowsNone() {
+        final var resolver = new LanguageResolver(new LanguageRegistry(List.of(new Failing(), this.beta)));
+        assertEquals(Optional.of(this.beta), resolver.byFileName(Path.of("x.b")));
+    }
+
+    @Test
     void onlyTheStartOfTheTextIsRated() {
         final var text = "x".repeat(LanguageResolver.HEAD) + "\n!beta";
         assertTrue(this.resolver.byContent(text).isEmpty());
@@ -143,6 +149,11 @@ final class LanguageResolverTest {
         @Override
         public Set<String> extensions() {
             return Set.of();
+        }
+
+        @Override
+        public Set<String> fileNames() {
+            throw new IllegalStateException("broken file names (expected by the test)");
         }
 
         @Override

@@ -24,6 +24,12 @@ public final class YamlLanguage implements Language {
     // the first line that is neither blank nor a comment is a key with a colon, as in "name: value"
     private static final Pattern KEY = Pattern.compile("(?:- )?[A-Za-z_][A-Za-z0-9_.-]*:(?:[ \\t].*)?");
 
+    // the start of a document after another one: a key, an item, a collection in brackets, a value in quotes, a block
+    // scalar, or something about the value or the document
+    private static final Pattern DOCUMENT = Pattern.compile(
+            "[^\\s\\[\\]{}<>*_`|#!][^\\s:<>`]*:(?:\\s|$)|-(?:\\s|$)|\\?\\s|[\\[{](?!.*\\]\\()|[\"'&%]|!(?!\\[)"
+                    + "|[|>][-+0-9]*$|---|\\.\\.\\.");
+
     // the end of a line up to the caret where a quote starts a value: at its start, after ": ", "- ", "[", "{" or ","
     private static final Pattern QUOTE = Pattern.compile("(?:^[ \\t]*|[:,-][ \\t]+|[\\[{,][ \\t]*)$");
 
@@ -50,22 +56,26 @@ public final class YamlLanguage implements Language {
     }
 
     /// Rates the first characters: a `%YAML` directive is certain, a first line `---` is likely, and a key with a
-    /// colon only possible, as other formats have such lines too. A text that starts with a bracket is never more than
-    /// nothing, although JSON is YAML, so that JSON is not taken for YAML.
+    /// colon only possible, as other formats have such lines too. A text between two lines `---` with other text than
+    /// YAML after it is only possible too: YAML is then the front matter of another format. A text that starts with a
+    /// bracket is never more than nothing, although JSON is YAML, so that JSON is not taken for YAML.
     @Override
     public Match detect(final CharSequence head) {
-        final var first = head.toString().lines()
+        final var lines = head.toString().lines()
                 .filter(line -> !line.isBlank() && !line.stripLeading().startsWith("#"))
-                .findFirst();
-        if (first.isEmpty()) {
+                .map(String::stripTrailing)
+                .toList();
+        if (lines.isEmpty()) {
             return Match.NONE;
         }
-        final var line = first.get().stripTrailing();
+        final var line = lines.getFirst();
         if (line.startsWith("%YAML")) {
             return Match.CERTAIN;
         }
         if (line.equals("---") || line.startsWith("--- ")) {
-            return Match.LIKELY;
+            final var second = lines.subList(1, lines.size()).indexOf("---") + 1;
+            return second > 0 && second + 1 < lines.size() && !DOCUMENT.matcher(lines.get(second + 1)).lookingAt()
+                    ? Match.POSSIBLE : Match.LIKELY;
         }
         return KEY.matcher(line).matches() ? Match.POSSIBLE : Match.NONE;
     }

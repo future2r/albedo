@@ -176,7 +176,10 @@ final class MarkdownValidator implements Validator {
                 final var offset = entry.offset() + link.targetStart();
                 final var length = link.targetEnd() - link.targetStart();
                 final var target = link.target(entry.text());
-                if (link.reference()) {
+                if (link.kind() == Inlines.Link.Kind.ADDRESS) {
+                    continue;
+                }
+                if (link.kind() == Inlines.Link.Kind.REFERENCE) {
                     if (!labels.contains(Document.normalize(target))) {
                         diagnostics.add(undefined(document, target, offset, length));
                     }

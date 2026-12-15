@@ -48,7 +48,8 @@ final class KeySorter {
         return checked(new KeySorter(result, true).splice(mappings));
     }
 
-    /// Sorts the keys of the innermost block mapping that holds a position, but not of the mappings in it.
+    /// Sorts the keys of the innermost mapping that holds a position, but not of the mappings in it. One that keeps
+    /// its order is refused: sorting a mapping around it instead would change what the user did not mean.
     ///
     /// @param text the text; lines are separated by `\n`
     /// @param caret the index of the position
@@ -60,7 +61,7 @@ final class KeySorter {
         for (final var document : result.documents()) {
             var node = document.root();
             while (node != null) {
-                if (node instanceof final Node.Mapping mapping && sortable(mapping) && mapping.start() <= caret
+                if (node instanceof final Node.Mapping mapping && mapping.start() <= caret
                         && caret <= mapping.end()) {
                     innermost = mapping;
                 }
@@ -69,6 +70,9 @@ final class KeySorter {
         }
         if (innermost == null) {
             throw new FormatException(Texts.get("error.noMapping"), -1);
+        }
+        if (!sortable(innermost)) {
+            throw new FormatException(Texts.get("error.keepsOrder"), -1);
         }
         return checked(new KeySorter(result, false).splice(List.of(innermost)));
     }

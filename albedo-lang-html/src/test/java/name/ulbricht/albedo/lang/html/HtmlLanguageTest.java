@@ -48,6 +48,7 @@ final class HtmlLanguageTest {
         assertEquals(Match.LIKELY, this.language.detect("<HTML>"));
         assertEquals(Match.NONE, this.language.detect("<?xml version=\"1.0\"?><html>"));
         assertEquals(Match.NONE, this.language.detect("<!DOCTYPE note>"));
+        assertEquals(Match.NONE, this.language.detect("<!DOCTYPE htmlReport>"));
         assertEquals(Match.NONE, this.language.detect("<htmlish>"));
         assertEquals(Match.NONE, this.language.detect("<div>"));
         assertEquals(Match.NONE, this.language.detect("<!-- open"));

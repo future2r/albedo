@@ -74,8 +74,14 @@ final class Scalars {
         if (lower.matches("[-+]?[0-9]+")) {
             return "int:" + new BigInteger(value);
         }
-        final var decimal = new BigDecimal(value).stripTrailingZeros();
-        return "float:" + (decimal.signum() == 0 ? "0" : decimal.toPlainString());
+        try {
+            final var decimal = new BigDecimal(value).stripTrailingZeros();
+            // not written out: an exponent may stand for more digits than fit into the memory
+            return "float:" + (decimal.signum() == 0 ? "0" : decimal.unscaledValue() + "e" + -(long) decimal.scale());
+        } catch (ArithmeticException | NumberFormatException _) {
+            // an exponent beyond every number: it stands for what is written
+            return "float:" + lower;
+        }
     }
 
     /// Returns the value of a scalar on one line: a plain one as written, a quoted one without its quotes and with

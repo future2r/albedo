@@ -61,6 +61,10 @@ import name.ulbricht.albedo.dialog.SettingsDialog;
 import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel;
 import name.ulbricht.albedo.spi.FormatSettings;
+import name.ulbricht.albedo.spi.Formatter;
+import name.ulbricht.albedo.spi.Language;
+import name.ulbricht.albedo.spi.LanguageCommand;
+import name.ulbricht.albedo.spi.Validator;
 import name.ulbricht.albedo.theme.Theme;
 
 import org.junit.jupiter.api.AfterEach;
@@ -70,6 +74,8 @@ import org.junit.jupiter.api.condition.DisabledIfSystemProperty;
 import org.junit.jupiter.api.io.TempDir;
 
 import jfx.incubator.scene.control.richtext.CodeArea;
+import jfx.incubator.scene.control.richtext.TextPos;
+import jfx.incubator.scene.control.richtext.model.StyleAttributeMap;
 
 final class MainViewTest {
 
@@ -506,6 +512,92 @@ final class MainViewTest {
         click(structureButton);
         click(structureButton);
         assertEquals(List.of(false, false, false, 1), onFx(() -> side(window)), "a second click hides the side");
+    }
+
+    @Test
+    void theEditMenuOffersWhatTheEditorCanDoNow() throws Exception {
+        assertEquals(List.of(false, false, false, false, false), editItems(), "no document");
+        final var editor = onFx(() -> {
+            final var created = this.window.tabs().newFile().editor();
+            // without a skin the area selects and undoes nothing
+            new Scene(this.window.root());
+            this.window.root().applyCss();
+            return created;
+        });
+        assertEquals(List.of(false, false, false, false, true), editItems(), "nothing to undo, nothing selected");
+        onFx(() -> editor.area().insertText(TextPos.ZERO, "text", StyleAttributeMap.EMPTY));
+        onFx(() -> {
+            editor.area().selectAll();
+            return null;
+        });
+        assertEquals(List.of(true, false, true, true, true), editItems());
+        onFx(() -> {
+            item("menu.edit", "menu.edit.undo").fire();
+            return null;
+        });
+        assertEquals(List.of(false, true), editItems().subList(0, 2), "undone");
+        onFx(() -> {
+            item("menu.edit", "menu.edit.redo").fire();
+            editor.area().selectAll();
+            editor.area().setEditable(false);
+            return null;
+        });
+        assertEquals(List.of(false, true, false), editItems().subList(2, 5), "a text that cannot be edited");
+        onFx(() -> this.window.tabs().newFile());
+        assertEquals(List.of(false, false, false, false, true), editItems(), "another document");
+    }
+
+    /// Returns whether undo, redo, cut, copy and paste are enabled in the Edit menu.
+    private List<Boolean> editItems() throws Exception {
+        return onFx(() -> List.of("undo", "redo", "cut", "copy", "paste").stream()
+                .map(name -> !item("menu.edit", "menu.edit." + name).isDisable()).toList());
+    }
+
+    @Test
+    void aLanguageThatFailsLeavesTheMenusWithoutItsFeatures() throws Exception {
+        final var broken = new Language() {
+
+            @Override
+            public String id() {
+                return "broken";
+            }
+
+            @Override
+            public String displayName() {
+                return "Broken";
+            }
+
+            @Override
+            public Set<String> extensions() {
+                return Set.of("broken");
+            }
+
+            @Override
+            public Optional<Validator> validator() {
+                throw new IllegalStateException("broken (expected by the test)");
+            }
+
+            @Override
+            public Optional<Formatter> formatter() {
+                throw new IllegalStateException("broken (expected by the test)");
+            }
+
+            @Override
+            public List<LanguageCommand> commands() {
+                throw new IllegalStateException("broken (expected by the test)");
+            }
+        };
+        final var window = onFx(() -> MainView.load(new SettingsStore(InMemoryPreferences.root()),
+                new LanguageRegistry(List.of(broken)), this.tasks, this.watcher));
+        final var file = Files.writeString(this.directory.resolve("a.broken"), "text");
+        await(onFx(() -> window.tabs().open(List.of(file))));
+        assertEquals(1, onFx(() -> window.tabs().tabs().size()));
+        final var items = onFx(() -> {
+            final var code = menu(window, "menu.code");
+            code.getOnShowing().handle(new Event(Menu.ON_SHOWING));
+            return List.copyOf(code.getItems());
+        });
+        assertEquals(List.of(true, true, true), items.stream().map(MenuItem::isDisable).toList());
     }
 
     @Test

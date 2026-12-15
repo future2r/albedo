@@ -152,6 +152,7 @@ final class IniValidatorTest {
         assertEquals("Unknown property \"indnet_style\"; did you mean indent_style?", problem.message());
         assertEquals("[*]\nindent_style = tab", apply(text, only(problem.fixes())));
         assertEquals(List.of(), this.editorConfig.validate("[*]\nmy_own_setting = x\nab = 1"));
+        assertEquals(List.of(), this.editorConfig.validate("[*]\nroots = true"), "root has no meaning in a section");
     }
 
     @Test

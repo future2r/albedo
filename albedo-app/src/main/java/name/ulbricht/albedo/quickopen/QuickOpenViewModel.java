@@ -38,9 +38,10 @@ import name.ulbricht.albedo.core.task.TaskService;
 /// what the footer says.
 ///
 /// Without a query the open documents and the files used last are listed. A name finds files of the opened folder,
-/// open documents and files used last, whose characters it has in its order ([FuzzyMatch]); open documents and files
-/// used last rank higher. `name:line:column` opens the file at a position, `:line:column` alone goes there in the
-/// selected document. Many files are rated in the background; only the result for the latest query is shown.
+/// open documents and files used last, whose characters it has in its order ([FuzzyMatch]); the better match comes
+/// first, and among equal ones open documents and files used last. `name:line:column` opens the file at a position,
+/// `:line:column` alone goes there in the selected document. Many files are rated in the background; only the result
+/// for the latest query is shown.
 /// `@name` finds the parts of the structure of the selected document by their names, the same way, and goes to one.
 public final class QuickOpenViewModel {
 
@@ -52,7 +53,7 @@ public final class QuickOpenViewModel {
     static final int AT_ONCE = 2_000;
 
     private static final Executor FX = Platform::runLater;
-    // how much higher an open document and a file used last rank
+    // how much higher an open document and a file used last rank among equal matches
     private static final int OPEN = 40;
     private static final int RECENT = 4;
     // how many rows a page up or down moves
@@ -394,9 +395,10 @@ public final class QuickOpenViewModel {
             }
             final var candidate = candidates.get(i);
             FuzzyMatch.match(name, candidate.text())
-                    .ifPresent(match -> rated.add(new Rated(candidate, match, match.score() + candidate.bonus())));
+                    .ifPresent(match -> rated.add(new Rated(candidate, match)));
         }
-        rated.sort(Comparator.comparingInt(Rated::rating).reversed()
+        rated.sort(Comparator.comparingInt((final Rated found) -> found.match().score())
+                .thenComparingInt(found -> found.candidate().bonus()).reversed()
                 .thenComparingInt(found -> found.candidate().text().length())
                 .thenComparing(found -> found.candidate().text().toLowerCase(Locale.ROOT)));
         final var rows = rated.stream().limit(SHOWN)
@@ -404,7 +406,8 @@ public final class QuickOpenViewModel {
         return new Found(rows, rated.size(), candidates.size());
     }
 
-    /// The files of the index, the open documents and the files used last, each once, with how much higher it ranks.
+    /// The files of the index, the open documents and the files used last, each once, with how much higher it ranks
+    /// among equal matches.
     private static List<Candidate> candidates(final FileIndex.Snapshot index, final List<OpenDocument> documents,
             final List<Path> recent) {
         final var bonus = new HashMap<Path, Integer>();
@@ -468,7 +471,7 @@ public final class QuickOpenViewModel {
     /// @param outside whether the text is the whole path of a file outside the folder
     /// @param file the file; empty for a document without one
     /// @param document the open document of the file
-    /// @param bonus how much higher it ranks
+    /// @param bonus how much higher it ranks among equal matches
     private record Candidate(String text, int nameStart, boolean outside, Optional<Path> file,
             Optional<OpenDocument> document, int bonus) {
 
@@ -487,7 +490,7 @@ public final class QuickOpenViewModel {
         }
     }
 
-    private record Rated(Candidate candidate, FuzzyMatch.Match match, int rating) {
+    private record Rated(Candidate candidate, FuzzyMatch.Match match) {
     }
 
     /// The best files for a query.

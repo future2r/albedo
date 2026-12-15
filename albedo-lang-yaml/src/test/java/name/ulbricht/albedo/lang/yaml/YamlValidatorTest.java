@@ -279,6 +279,15 @@ final class YamlValidatorTest {
         }
     }
 
+    @Test
+    void aNumberWithAHugeExponentIsAKeyLikeAnyOther() {
+        assertEquals(List.of(), this.validator.validate("1e9999999999: a\n1e-9999999999: b\n"));
+        assertEquals(List.of(), this.validator.validate("1e999999999: a\n1e999999998: b\n"));
+        assertEquals(1, this.validator.validate("1e999999999: a\n10e999999998: b\n").size(), "the same number");
+        assertEquals(1, this.validator.validate("1e9999999999: a\n1E9999999999: b\n").size());
+        assertEquals(1, this.validator.validate("1e3: a\n1000.0: b\n").size());
+    }
+
     static <T> T only(final List<T> list) {
         assertEquals(1, list.size(), list::toString);
         return list.getFirst();

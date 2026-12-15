@@ -839,9 +839,10 @@ public final class EditorTabs {
     }
 
     /// Saves a document in a charset. Its language first adjusts the text to the charset, such as a declaration of
-    /// the charset in the text, as one edit; it can be undone unless it changes more than a million characters. If
-    /// the document is not saved, it keeps its encoding,
-    /// and the adjustment is taken back unless the text was edited since.
+    /// the charset in the text, as one edit; it can be undone unless it changes more than a million characters. A
+    /// file in UTF-16 or UTF-32 gets a byte order mark; otherwise the mark is kept where the charset allows it. If the
+    /// document is not saved, it keeps its encoding, and the adjustment is taken back unless the text was edited
+    /// since.
     ///
     /// @param tab the tab of the document
     /// @param charset the charset
@@ -861,7 +862,7 @@ public final class EditorTabs {
                 return CompletableFuture.completedFuture(false);
             }
             final var declared = editor.version();
-            document.encoding(new Encoding(charset, previous.bom() && Bom.supports(charset)));
+            document.encoding(Encoding.converted(charset, previous.bom()));
             tab.update();
             return save(tab).thenApply(saved -> {
                 if (!saved) {
@@ -974,9 +975,11 @@ public final class EditorTabs {
             }
             if (cause(error) instanceof final UnmappableException unmappable) {
                 final var escaper = escaped ? Optional.<CharacterEscaper>empty()
-                        : document.language().language().flatMap(Language::escaper);
+                        : document.language().language().flatMap(language -> PluginCalls.call(language, "escaper",
+                                language::escaper, Optional.empty()));
                 return switch (UnmappableDialog.ask(window(), this.themes, tab.name(), unmappable,
-                        escaper.map(CharacterEscaper::actionName))) {
+                        escaper.flatMap(found -> PluginCalls.call(found, "actionName",
+                                () -> Optional.of(found.actionName()), Optional.empty())))) {
                     case SUBSTITUTE -> write(tab, file, true, escaped);
                     case ESCAPE -> escape(tab, escaper.orElseThrow(), unmappable.charset())
                             .thenCompose(done -> done ? write(tab, file, false, true)
@@ -1163,7 +1166,16 @@ public final class EditorTabs {
         return prescribedIndent(tab).isPresent();
     }
 
-    /// Makes an indentation the user's choice for a document: Tab, Enter and formatting use it.
+    /// Tells whether the language of a document fixes its indentation, so nothing the user chooses changes it.
+    ///
+    /// @param tab the document
+    /// @return `true` if the indentation is fixed
+    public boolean indentFixed(final EditorTab tab) {
+        return tab.languageRules().indent().fixed();
+    }
+
+    /// Makes an indentation the user's choice for a document: Tab, Enter and formatting use it, unless the language
+    /// fixes it ([#indentFixed(EditorTab)]).
     ///
     /// @param tab the document
     /// @param unit the text of one level, such as a tab or four spaces; empty to follow the EditorConfig files and
@@ -1263,7 +1275,7 @@ public final class EditorTabs {
     }
 
     /// Checks the text of a document in the background with the validator of its language and marks the
-    /// problems, unless the text was edited meanwhile.
+    /// problems, unless the text was edited meanwhile. A validator that fails finds none.
     private void validate(final EditorTab tab) {
         validate(tab, new Lines(tab.editor()));
     }
@@ -1272,7 +1284,8 @@ public final class EditorTabs {
     private void validate(final EditorTab tab, final Lines text) {
         final var editor = tab.editor();
         final var language = tab.document().language();
-        final var validator = language.language().flatMap(Language::validator);
+        final var validator = language.language().flatMap(module -> PluginCalls.call(module, "validator",
+                module::validator, Optional.empty()));
         if (validator.isEmpty()) {
             editor.marks(List.of());
             runChecked(tab);
@@ -1286,8 +1299,10 @@ public final class EditorTabs {
         final var version = editor.version();
         final var lines = text.get();
         final var context = tab.document().path().map(this::folderContext);
-        this.tasks.submit(() -> Mark.of(validator.get().validate(String.join("\n", lines),
-                context.map(ValidationContext.class::cast).orElse(ValidationContext.NONE)), lines))
+        this.tasks.submit(() -> PluginCalls.call(validator.get(), "validate",
+                () -> Mark.of(validator.get().validate(String.join("\n", lines),
+                        context.map(ValidationContext.class::cast).orElse(ValidationContext.NONE)), lines),
+                List.<Mark>of()))
                 .whenCompleteAsync((marks, error) -> {
                     this.validating.remove(tab);
                     if (marks != null && editor.version() == version && language.equals(tab.document().language())
@@ -1426,7 +1441,8 @@ public final class EditorTabs {
     /// @return completes with `true` once the text is formatted, `false` if the language has no formatter or
     ///     the text could not be formatted
     public CompletableFuture<Boolean> format(final EditorTab tab, final FormatSettings settings) {
-        final var formatter = tab.document().language().language().flatMap(Language::formatter);
+        final var formatter = tab.document().language().language().flatMap(language -> PluginCalls.call(language,
+                "formatter", language::formatter, Optional.empty()));
         if (formatter.isEmpty()) {
             return CompletableFuture.completedFuture(false);
         }

@@ -288,10 +288,13 @@ final class EditorViewTest {
             note.run();
             editor.area().undo();
             note.run();
+            editor.area().redo();
+            editor.apply(new TextEdit(0, 0, "two", Optional.of(EditorView.model("two"))));
+            note.run();
             return result;
         });
-        assertEquals(List.of(List.of(true, true), List.of(false, true), List.of(true, false)), states,
-                "disabled undo and redo: after loading, after an edit and after its undo");
+        assertEquals(List.of(List.of(true, true), List.of(false, true), List.of(true, false), List.of(true, true)),
+                states, "disabled undo and redo: after loading, after an edit, after its undo, and after a large edit");
     }
 
     // the labels of menu items, "-" for a separator

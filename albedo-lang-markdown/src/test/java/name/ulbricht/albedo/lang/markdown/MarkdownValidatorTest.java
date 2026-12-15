@@ -118,6 +118,11 @@ final class MarkdownValidatorTest {
         assertEquals(1, problems.size(), problems.toString());
         assertEquals(text.indexOf("missing.md"), problems.get(0).offset());
         assertEquals(List.of(), this.validator.validate(text), "a text without a file checks no files");
+        assertEquals(List.of(), this.validator.validate(
+                "Mail <foo@example.org>, see www.example.com or <https://example.org>.\n", context),
+                "addresses in the text are no files");
+        assertEquals(1, this.validator.validate("[x](www.example.com)\n", context).size(),
+                "without a scheme a link leads to a file");
     }
 
     private Diagnostic single(final String text) {

@@ -111,6 +111,11 @@ public final class FileSearch {
             if (matches.isEmpty()) {
                 continue;
             }
+            if (found == this.maxMatches) {
+                // the file has matches, but none of them is taken any more
+                truncated = true;
+                break;
+            }
             if (matches.size() > this.maxMatches - found) {
                 matches = matches.subList(0, this.maxMatches - found);
                 truncated = true;

@@ -46,7 +46,8 @@ public final class LanguageResolver {
     public Optional<Language> byFileName(final Path file) {
         final var name = String.valueOf(file.getFileName()).toLowerCase(Locale.ROOT);
         final var exact = this.registry.languages().stream()
-                .filter(language -> language.fileNames().stream().anyMatch(known -> known.equalsIgnoreCase(name)))
+                .filter(language -> PluginCalls.call(language, "fileNames", () -> language.fileNames().stream()
+                        .anyMatch(known -> known.equalsIgnoreCase(name)), false))
                 .findFirst();
         if (exact.isPresent()) {
             return exact;
@@ -57,7 +58,8 @@ public final class LanguageResolver {
         }
         final var extension = name.substring(dot + 1);
         return this.registry.languages().stream()
-                .filter(language -> language.extensions().contains(extension))
+                .filter(language -> PluginCalls.call(language, "extensions",
+                        () -> language.extensions().contains(extension), false))
                 .findFirst();
     }
 

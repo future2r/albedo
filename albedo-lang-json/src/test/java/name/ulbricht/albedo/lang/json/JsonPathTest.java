@@ -25,7 +25,13 @@ final class JsonPathTest {
         assertEquals("$.servers[0].name", at("\"name\"", 2));
         assertEquals("$.servers[0].ports[1]", at("443", 1));
         assertEquals("$.servers[0].ports[0]", at("80", 1));
-        assertEquals("$.servers[0].ports", at("80", 0), "before the first element");
+        assertEquals("$.servers[0].ports[0]", at("80", 0), "at the start of the element");
+        assertEquals("$.servers[0].name", at("\"name\"", 0), "at the start of the name");
+        assertEquals("$.servers[1]", at("{\"two", 0), "at the start of an object");
+        assertEquals("$.servers[0].ports", at("[80", 0));
+        assertEquals("$[1]", JsonPath.at("[1, 2]", false, 4));
+        assertEquals("$[1]", JsonPath.at("[1,2]", false, 3));
+        assertEquals("$[0]", JsonPath.at("[1]", false, 2), "right after the element");
     }
 
     @Test

@@ -2,6 +2,7 @@ package name.ulbricht.albedo.core.search;
 
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -11,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntConsumer;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 import name.ulbricht.albedo.core.task.Blocking;
 
@@ -21,7 +23,8 @@ import name.ulbricht.albedo.core.task.Blocking;
 /// first build for a folder runs, the files found so far are in the index already; a later build keeps the files of
 /// the one before until it is done. Changes on the disk are taken over without walking the whole folder again:
 /// folders that changed are listed again ([#refresh]), files and folders that were renamed or deleted follow at once
-/// ([#moved], [#deleted]); a build that is running takes them over too. The index holds at most [#LIMIT] files.
+/// ([#moved], [#deleted]); a build that is running takes them over too. The index holds at most [#LIMIT] files, also
+/// after a change: the files it knows stay, and new ones that do not fit are left out.
 ///
 /// Every method may be called from any thread; those that read the disk must not be called on the thread of the
 /// user interface.
@@ -41,7 +44,7 @@ public final class FileIndex {
     // counts the builds: only the latest one puts its files into the index
     private long builds;
     // the changes made while a build runs, to make them to its files too; null while none runs
-    private List<UnaryOperator<List<Entry>>> pending;
+    private List<UnaryOperator<Content>> pending;
 
     /// Creates an empty index.
     public FileIndex() {
@@ -155,7 +158,7 @@ public final class FileIndex {
                 continue;
             }
             final var listing = list(folder, changed, current);
-            change(folder, current, entries -> listing.apply(changed, entries));
+            change(folder, current, content -> listing.apply(changed, content, this.limit));
         }
     }
 
@@ -174,9 +177,9 @@ public final class FileIndex {
             folder = this.root.get();
             current = this.filter;
         }
-        change(folder, current, entries -> {
-            final var changed = new ArrayList<Entry>(entries.size());
-            for (final var entry : entries) {
+        change(folder, current, content -> {
+            final var changed = new ArrayList<Entry>(content.entries().size());
+            for (final var entry : content.entries()) {
                 if (!entry.path().startsWith(from)) {
                     changed.add(entry);
                     continue;
@@ -186,7 +189,7 @@ public final class FileIndex {
                     changed.add(entry(folder, path));
                 }
             }
-            return changed;
+            return new Content(changed, content.truncated());
         });
     }
 
@@ -194,11 +197,12 @@ public final class FileIndex {
     ///
     /// @param path the file or folder, absolute and normalized
     public void deleted(final Path path) {
-        change(entries -> entries.stream().filter(entry -> !entry.path().startsWith(path)).toList());
+        change(content -> new Content(content.entries().stream()
+                .filter(entry -> !entry.path().startsWith(path)).toList(), content.truncated()));
     }
 
     /// Makes a change to the files of the index, and to those of a build that is running.
-    private synchronized void change(final UnaryOperator<List<Entry>> change) {
+    private synchronized void change(final UnaryOperator<Content> change) {
         if (this.root.isEmpty()) {
             return;
         }
@@ -207,7 +211,7 @@ public final class FileIndex {
 
     /// Makes a change that was worked out for a folder and a filter, unless the index has another one by now.
     private synchronized void change(final Path folder, final FileFilter filter,
-            final UnaryOperator<List<Entry>> change) {
+            final UnaryOperator<Content> change) {
         if (!this.root.equals(Optional.of(folder)) || !this.filter.equals(filter)) {
             return;
         }
@@ -215,8 +219,9 @@ public final class FileIndex {
     }
 
     // called with the lock held
-    private void apply(final UnaryOperator<List<Entry>> change) {
-        this.snapshot = this.snapshot.with(List.copyOf(change.apply(this.snapshot.entries())));
+    private void apply(final UnaryOperator<Content> change) {
+        final var changed = change.apply(new Content(this.snapshot.entries(), this.snapshot.truncated()));
+        this.snapshot = new Snapshot(this.root, changed.entries(), changed.truncated(), this.snapshot.complete());
         if (this.pending != null) {
             this.pending.add(change);
         }
@@ -232,21 +237,22 @@ public final class FileIndex {
         if (build != this.builds) {
             return;
         }
-        var entries = List.copyOf(found);
+        var content = new Content(found, truncated);
         if (complete) {
             for (final var change : this.pending) {
-                entries = change.apply(entries);
+                content = change.apply(content);
             }
             this.pending = null;
         }
-        this.snapshot = new Snapshot(this.root, List.copyOf(entries), truncated, complete);
+        this.snapshot = new Snapshot(this.root, content.entries(), content.truncated(), complete);
     }
 
-    /// Tells whether a folder is in the index: neither it nor a folder above it below the root is hidden or left
-    /// out.
+    /// Tells whether a folder is in the index: neither it nor a folder above it below the root is hidden, left out
+    /// or a symbolic link.
     private static boolean taken(final Path root, final Path folder, final FileFilter filter) {
         for (var current = folder; current != null && !current.equals(root); current = current.getParent()) {
-            if (FolderWalk.isHidden(current) || !filter.acceptsFolder(FolderWalk.relative(root, current))) {
+            if (FolderWalk.isHidden(current) || Files.isSymbolicLink(current)
+                    || !filter.acceptsFolder(FolderWalk.relative(root, current))) {
                 return false;
             }
         }
@@ -282,24 +288,25 @@ public final class FileIndex {
                 known.add(folder.resolve(path.getName(folder.getNameCount())));
             }
         }
-        // a new folder is walked only while there is room in the index; a truncated one does not grow
-        final var room = now.truncated() ? 0 : this.limit - now.entries().size();
+        // new folders are walked only up to the first file that does not fit into the index; the folders that a
+        // truncated index left out stay left out
+        final var most = now.truncated() ? 0 : this.limit - now.entries().size() + 1;
         try (var children = Files.list(folder)) {
             for (final var child : (Iterable<Path>) children::iterator) {
                 final var relative = FolderWalk.relative(root, child);
                 if (FolderWalk.isHidden(child)) {
                     continue;
                 }
-                if (Files.isDirectory(child)) {
+                if (Files.isDirectory(child, LinkOption.NOFOLLOW_LINKS)) {
                     if (!filter.acceptsFolder(relative)) {
                         continue;
                     }
                     folders.add(child);
-                    if (!known.contains(child) && newFiles.size() < room) {
+                    if (!known.contains(child) && newFiles.size() < most) {
                         FolderWalk.walk(root, child, filter, file -> newFiles.add(entry(root, file))
-                                && newFiles.size() < room, _ -> { });
+                                && newFiles.size() < most, _ -> { });
                     }
-                } else if (Files.isRegularFile(child) && filter.acceptsFile(relative)) {
+                } else if (Files.isRegularFile(child, LinkOption.NOFOLLOW_LINKS) && filter.acceptsFile(relative)) {
                     files.add(entry(root, child));
                 }
             }
@@ -314,6 +321,13 @@ public final class FileIndex {
         return new Entry(file, FolderWalk.relative(root, file));
     }
 
+    /// The files of the index while it changes.
+    ///
+    /// @param entries the files
+    /// @param truncated `true` if the folder has more files
+    private record Content(List<Entry> entries, boolean truncated) {
+    }
+
     /// What a folder holds now.
     ///
     /// @param exists whether the folder exists
@@ -322,15 +336,16 @@ public final class FileIndex {
     /// @param newFiles the files in those of its folders the index did not know
     private record Listing(boolean exists, List<Entry> files, Set<Path> folders, List<Entry> newFiles) {
 
-        /// Makes the files of the index fit the folder.
-        List<Entry> apply(final Path folder, final List<Entry> entries) {
+        /// Makes the files of the index fit the folder: those it knows first, then new ones up to the limit.
+        Content apply(final Path folder, final Content content, final int limit) {
             if (this.exists && this.files == null) {
-                return entries;
+                return content;
             }
-            final var changed = new ArrayList<Entry>(entries.size());
-            for (final var entry : entries) {
+            final var present = this.exists ? Set.copyOf(this.files) : Set.<Entry>of();
+            final var changed = new ArrayList<Entry>(content.entries().size());
+            for (final var entry : content.entries()) {
                 final var path = entry.path();
-                if (!path.startsWith(folder)) {
+                if (!path.startsWith(folder) || present.contains(entry)) {
                     changed.add(entry);
                 } else if (this.exists && !path.getParent().equals(folder)
                         && this.folders.contains(folder.resolve(folder.relativize(path).getName(0)))) {
@@ -338,13 +353,15 @@ public final class FileIndex {
                     changed.add(entry);
                 }
             }
-            if (this.exists) {
-                changed.addAll(this.files);
-                final var known = new HashSet<Path>();
-                changed.forEach(entry -> known.add(entry.path()));
-                this.newFiles.stream().filter(entry -> known.add(entry.path())).forEach(changed::add);
+            if (!this.exists) {
+                return new Content(changed, content.truncated());
             }
-            return changed;
+            final var known = new HashSet<>(changed);
+            final var added = Stream.concat(this.files.stream(), this.newFiles.stream())
+                    .filter(known::add).toList();
+            final var room = Math.clamp(limit - (long) changed.size(), 0, added.size());
+            changed.addAll(added.subList(0, room));
+            return new Content(changed, content.truncated() || room < added.size());
         }
     }
 
@@ -384,8 +401,5 @@ public final class FileIndex {
             entries = List.copyOf(entries);
         }
 
-        Snapshot with(final List<Entry> changed) {
-            return new Snapshot(this.root, changed, this.truncated, this.complete);
-        }
     }
 }

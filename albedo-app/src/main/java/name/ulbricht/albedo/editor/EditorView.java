@@ -18,6 +18,7 @@ import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
+import javafx.beans.value.ObservableValue;
 import javafx.geometry.Point2D;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
@@ -82,6 +83,8 @@ public final class EditorView {
     private final CodeArea area = new CodeArea();
     private final int defaultTabSize = this.area.getTabSize();
     private final ReadOnlyBooleanWrapper modified = new ReadOnlyBooleanWrapper(this, "modified");
+    private final ReadOnlyBooleanWrapper undoable = new ReadOnlyBooleanWrapper(this, "undoable");
+    private final ReadOnlyBooleanWrapper redoable = new ReadOnlyBooleanWrapper(this, "redoable");
     private final StyledTextModel.Listener edits = change -> {
         if (change.isEdit()) {
             this.version++;
@@ -387,10 +390,56 @@ public final class EditorView {
         this.states.clear();
         this.states.add(this.version);
         this.position = 0;
+        updateHistory();
     }
 
+    // tells whether there is something to undo or redo
+    private void updateHistory() {
+        this.undoable.set(this.position > 0);
+        this.redoable.set(this.position < this.states.size() - 1);
+    }
+
+    // called whenever the position in the history or the saved state changed
     private void updateModified() {
         this.modified.set(state() != this.savedState);
+        updateHistory();
+    }
+
+    /// Whether there is an edit to undo. The history of the editor decides, since the area may still offer a redo
+    /// after its history was cleared.
+    ///
+    /// @return `true` while there is one
+    public ObservableValue<Boolean> undoableProperty() {
+        return this.undoable.getReadOnlyProperty();
+    }
+
+    /// Whether there is an undone edit to redo.
+    ///
+    /// @return `true` while there is one
+    public ObservableValue<Boolean> redoableProperty() {
+        return this.redoable.getReadOnlyProperty();
+    }
+
+    /// Whether a text is selected that can be cut.
+    ///
+    /// @return `true` while a text is selected and the text can be edited
+    public ObservableValue<Boolean> cuttableProperty() {
+        return this.area.editableProperty()
+                .flatMap(editable -> editable ? copyableProperty() : new SimpleBooleanProperty());
+    }
+
+    /// Whether a text is selected that can be copied.
+    ///
+    /// @return `true` while a text is selected
+    public ObservableValue<Boolean> copyableProperty() {
+        return this.area.selectionProperty().map(selection -> !selection.isCollapsed()).orElse(false);
+    }
+
+    /// Whether a text can be pasted.
+    ///
+    /// @return `true` while the text can be edited
+    public ObservableValue<Boolean> pasteableProperty() {
+        return this.area.editableProperty();
     }
 
     /// Marks problems in the text, replacing the marks before.
@@ -486,8 +535,7 @@ public final class EditorView {
             items.addAll(fixItems(fixes));
             items.add(new SeparatorMenuItem());
         }
-        // the history of the editor, since the area may still offer a redo after its history was cleared
-        this.menuController.enable(this.position > 0, this.position < this.states.size() - 1);
+        this.menuController.enable(this);
         items.addAll(this.editItems);
         this.contextMenu.getItems().setAll(items);
     }

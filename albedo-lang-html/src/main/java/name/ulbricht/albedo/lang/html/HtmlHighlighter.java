@@ -48,11 +48,14 @@ final class HtmlHighlighter implements Highlighter {
     /// @param quote the quote that ends a value; a space in the other modes
     /// @param assigned in a tag whether its last part is the `=` of an attribute, so the value follows
     /// @param element in a tag and its values the name of a script, style, title or text area whose start tag it is,
-    ///     in the content of one of them its name; empty otherwise
-    record Start(Mode mode, char quote, String element, boolean assigned) implements Highlighter.State {
+    ///     or of an element that starts or ends SVG or MathML; in the content of a script, style, title or text area
+    ///     its name; empty otherwise
+    /// @param foreign where in SVG or MathML the line starts
+    record Start(Mode mode, char quote, String element, boolean assigned, Foreign foreign)
+            implements Highlighter.State {
 
         /// The start of a text.
-        static final Start TEXT = new Start(Mode.CONTENT, ' ', "", false);
+        static final Start TEXT = new Start(Mode.CONTENT, ' ', "", false, Foreign.NONE);
     }
 
     @Override
@@ -73,6 +76,7 @@ final class HtmlHighlighter implements Highlighter {
         private Mode mode;
         private char quote;
         private String element;
+        private Foreign foreign;
         private int index;
         // where a value that is still open started in this line, with its quote
         private int valueAt = -1;
@@ -84,6 +88,7 @@ final class HtmlHighlighter implements Highlighter {
             this.mode = start.mode();
             this.quote = start.quote();
             this.element = start.element();
+            this.foreign = start.foreign();
             this.equals = start.assigned();
         }
 
@@ -105,7 +110,7 @@ final class HtmlHighlighter implements Highlighter {
             final var value = this.mode == Mode.VALUE;
             final var named = value || this.mode == Mode.TAG || this.mode == Mode.RAW || this.mode == Mode.RCDATA;
             return new LineResult(this.tokens, new Start(this.mode, value ? this.quote : ' ',
-                    named ? this.element : "", this.mode == Mode.TAG && this.equals));
+                    named ? this.element : "", this.mode == Mode.TAG && this.equals, this.foreign));
         }
 
         private void content() {
@@ -149,7 +154,10 @@ final class HtmlHighlighter implements Highlighter {
                 add(start + open, end, TokenType.NAME);
                 final var name = Elements.key(this.text.substring(start + open, end));
                 this.element = open == 1 && (Elements.RAW_TEXT.contains(name)
-                        || Elements.ESCAPABLE_RAW_TEXT.contains(name)) ? name : "";
+                        || Elements.ESCAPABLE_RAW_TEXT.contains(name) || this.foreign.changes(name)) ? name : "";
+                if (open == 2) {
+                    this.foreign = this.foreign.leave(name);
+                }
                 this.equals = false;
                 this.index = end;
                 this.mode = Mode.TAG;
@@ -198,10 +206,11 @@ final class HtmlHighlighter implements Highlighter {
                 final var end = c == '>' ? start + 1 : start + 2;
                 add(start, end, TokenType.PUNCTUATION);
                 this.index = end;
-                if (c != '>' || this.element.isEmpty()) {
-                    this.mode = Mode.CONTENT;
+                // `/>` ends an element only in SVG and MathML
+                if (c == '>' || !this.foreign.inside() && !Elements.FOREIGN.contains(this.element)) {
+                    opened();
                 } else {
-                    this.mode = Elements.RAW_TEXT.contains(this.element) ? Mode.RAW : Mode.RCDATA;
+                    this.mode = Mode.CONTENT;
                 }
             } else if (c == '/') {
                 this.index++;
@@ -236,6 +245,18 @@ final class HtmlHighlighter implements Highlighter {
                 }
                 add(start, end, TokenType.ATTRIBUTE);
                 this.index = end;
+            }
+        }
+
+        // after the start tag of an element that is still open: its content follows
+        private void opened() {
+            if (Elements.RAW_TEXT.contains(this.element)) {
+                this.mode = Mode.RAW;
+            } else if (Elements.ESCAPABLE_RAW_TEXT.contains(this.element)) {
+                this.mode = Mode.RCDATA;
+            } else {
+                this.mode = Mode.CONTENT;
+                this.foreign = this.foreign.enter(this.element);
             }
         }
 

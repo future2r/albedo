@@ -26,6 +26,22 @@ final class EncodingTest {
     }
 
     @Test
+    void aFileConvertedToUtf16Or32GetsAByteOrderMark() {
+        assertEquals(new Encoding(StandardCharsets.UTF_16BE, true),
+                Encoding.converted(StandardCharsets.UTF_16BE, false));
+        assertEquals(new Encoding(Charset.forName("UTF-32LE"), true),
+                Encoding.converted(Charset.forName("UTF-32LE"), false));
+        assertEquals(new Encoding(Charset.forName("UTF-32BE"), true),
+                Encoding.converted(Charset.forName("UTF-32"), false), "UTF-32 itself writes no mark");
+        assertEquals(new Encoding(StandardCharsets.UTF_16, false), Encoding.converted(StandardCharsets.UTF_16, true),
+                "UTF-16 writes the mark itself");
+        assertEquals(Encoding.UTF_8, Encoding.converted(StandardCharsets.UTF_8, false));
+        assertEquals(new Encoding(StandardCharsets.UTF_8, true), Encoding.converted(StandardCharsets.UTF_8, true));
+        assertEquals(new Encoding(StandardCharsets.ISO_8859_1, false),
+                Encoding.converted(StandardCharsets.ISO_8859_1, true));
+    }
+
+    @Test
     void utf32LittleEndianIsNotMistakenForUtf16() {
         assertEquals(Optional.of(Charset.forName("UTF-32LE")),
                 Bom.detect(new byte[] {(byte) 0xFF, (byte) 0xFE, 0, 0, 'a', 0, 0, 0}));

@@ -1,7 +1,6 @@
 package name.ulbricht.albedo.lang.xml;
 
 import java.nio.charset.Charset;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -24,6 +23,8 @@ public final class XmlLanguage implements Language {
     private static final Pattern OPENS = Pattern.compile("<[A-Za-z_:][-\\w.:]*(?:\\s[^<>]*)?(?<!/)>\\s*$");
     // the end of a line up to the caret where a quote starts a value: after the = of an attribute
     private static final Pattern VALUE = Pattern.compile("=\\s*$");
+    // the document type or the root element of HTML, not an element whose name only starts with html
+    private static final Pattern HTML = Pattern.compile("(?i)<(?:!doctype\\s*)?html(?:[\\s>]|$)");
 
     /// Created by [java.util.ServiceLoader].
     public XmlLanguage() {
@@ -44,21 +45,28 @@ public final class XmlLanguage implements Language {
         return Set.of("xml", "xsd", "xsl", "xslt", "svg", "pom");
     }
 
-    /// Rates the first characters: an XML declaration says that the text is XML; a tag, a comment or a document type
-    /// at the start makes it likely, unless it is HTML.
+    /// Rates the first characters: an XML declaration says that the text is XML; a tag or a document type at the
+    /// start or after comments makes it likely, unless it is HTML, and so do comments alone.
     @Override
     public Match detect(final CharSequence head) {
         final var text = head.toString().stripLeading();
         if (text.startsWith("<?xml") && text.length() > 5 && Character.isWhitespace(text.charAt(5))) {
             return Match.CERTAIN;
         }
-        final var lower = text.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("<!doctype html") || lower.startsWith("<html")) {
+        var content = text;
+        while (content.startsWith("<!--")) {
+            final var end = content.indexOf("-->");
+            if (end < 0) {
+                return Match.LIKELY;
+            }
+            content = content.substring(end + 3).stripLeading();
+        }
+        if (HTML.matcher(content).lookingAt()) {
             // HTML, which is no XML unless it says so with a declaration
             return Match.NONE;
         }
-        if (text.startsWith("<!--") || text.startsWith("<!DOCTYPE")
-                || text.length() > 1 && text.charAt(0) == '<' && Names.isStart(text.charAt(1))) {
+        if (content.isEmpty() && !text.isEmpty() || content.startsWith("<!DOCTYPE")
+                || content.length() > 1 && content.charAt(0) == '<' && Names.isStart(content.charAt(1))) {
             return Match.LIKELY;
         }
         return Match.NONE;

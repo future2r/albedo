@@ -59,6 +59,20 @@ final class KeySorterTest {
     }
 
     @Test
+    void aMappingAtTheCaretThatCannotBeSortedIsRefusedInsteadOfTheOneAroundIt() throws FormatException {
+        final var braces = "b: {y: 1, x: 2}\na: 3\n";
+        final var refused = assertThrows(FormatException.class, () -> KeySorter.sortAt(braces, braces.indexOf('y')));
+        assertEquals(Texts.get("error.keepsOrder"), refused.getMessage());
+        assertEquals("a: 3\nb: {y: 1, x: 2}\n", KeySorter.sortAt(braces, 0), "the key belongs to the outer mapping");
+
+        final var dash = "b:\n  - y: 1\n    x: 2\na: 3\n";
+        assertEquals(Texts.get("error.keepsOrder"), assertThrows(FormatException.class,
+                () -> KeySorter.sortAt(dash, dash.indexOf('x'))).getMessage());
+        assertEquals(Texts.get("error.noMapping"), assertThrows(FormatException.class,
+                () -> KeySorter.sortAt("- 1\n- 2", 1)).getMessage());
+    }
+
+    @Test
     void anAliasStaysBelowItsAnchor() throws FormatException {
         assertEquals("b: 2\nc: 3\nd: &x 4\na: *x\n", KeySorter.sortAll("d: &x 4\nc: 3\nb: 2\na: *x\n"));
         assertEquals("base: &b\n  y: 1\nuse:\n  <<: *b\n  z: 2\n",

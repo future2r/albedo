@@ -30,15 +30,13 @@ final class EditorController {
 
     /// Enables the items that can do something now.
     ///
-    /// @param undoable whether the history has an edit to undo
-    /// @param redoable whether the history has an edit to redo
-    void enable(final boolean undoable, final boolean redoable) {
-        final var nothingSelected = this.area.getSelection() == null || this.area.getSelection().isCollapsed();
-        this.undo.setDisable(!undoable);
-        this.redo.setDisable(!redoable);
-        this.cut.setDisable(nothingSelected || !this.area.isEditable());
-        this.copy.setDisable(nothingSelected);
-        this.paste.setDisable(!this.area.isEditable());
+    /// @param editor the editor of the area, which knows what it can do
+    void enable(final EditorView editor) {
+        this.undo.setDisable(!editor.undoableProperty().getValue());
+        this.redo.setDisable(!editor.redoableProperty().getValue());
+        this.cut.setDisable(!editor.cuttableProperty().getValue());
+        this.copy.setDisable(!editor.copyableProperty().getValue());
+        this.paste.setDisable(!editor.pasteableProperty().getValue());
     }
 
     @FXML

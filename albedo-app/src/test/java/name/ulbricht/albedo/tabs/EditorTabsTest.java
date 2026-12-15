@@ -3,11 +3,13 @@ package name.ulbricht.albedo.tabs;
 import static name.ulbricht.albedo.FxTesting.await;
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -50,13 +52,16 @@ import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.editor.Mark;
 import name.ulbricht.albedo.spi.CommandResult;
+import name.ulbricht.albedo.spi.Diagnostic;
 import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.FormatSettings;
+import name.ulbricht.albedo.spi.Formatter;
 import name.ulbricht.albedo.spi.IndentRule;
 import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Severity;
+import name.ulbricht.albedo.spi.Validator;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
 
@@ -96,6 +101,63 @@ final class EditorTabsTest {
         }
     };
 
+    // a language whose validator marks every text, but fails at "boom"
+    private static final Language DELTA = new Language() {
+
+        @Override
+        public String id() {
+            return "delta";
+        }
+
+        @Override
+        public String displayName() {
+            return "Delta";
+        }
+
+        @Override
+        public Set<String> extensions() {
+            return Set.of("delta");
+        }
+
+        @Override
+        public Optional<Validator> validator() {
+            return Optional.of(text -> {
+                if (text.contains("boom")) {
+                    throw new IllegalStateException("boom (expected by the test)");
+                }
+                return List.of(new Diagnostic(0, 1, Severity.ERROR, "Marked"));
+            });
+        }
+    };
+    // a language that fails at everything it may bring
+    private static final Language EPSILON = new Language() {
+
+        @Override
+        public String id() {
+            return "epsilon";
+        }
+
+        @Override
+        public String displayName() {
+            return "Epsilon";
+        }
+
+        @Override
+        public Set<String> extensions() {
+            return Set.of("epsilon");
+        }
+
+        @Override
+        public Optional<Validator> validator() {
+            throw new IllegalStateException("broken (expected by the test)");
+        }
+
+        @Override
+        public Optional<Formatter> formatter() {
+            throw new IllegalStateException("broken (expected by the test)");
+        }
+    };
+
     private final TaskService tasks = new TaskService();
     private DiskWatcher watcher;
     private Locale locale;
@@ -111,7 +173,8 @@ final class EditorTabsTest {
         // the tests pass changes on the disk themselves
         this.watcher = new DiskWatcher(_ -> { });
         final var reader = new DocumentReader(StandardCharsets.ISO_8859_1, LineSeparator.LF);
-        final var resolver = new LanguageResolver(new LanguageRegistry(List.of(ALPHA, BETA, GAMMA)));
+        final var resolver = new LanguageResolver(new LanguageRegistry(List.of(ALPHA, BETA, GAMMA, DELTA,
+                EPSILON)));
         final var dialogs = new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories());
         this.tabs = onFx(() -> new EditorTabs(this.tasks, reader, resolver, dialogs, new ThemeManager(Theme.LIGHT),
                 this.watcher));
@@ -550,6 +613,24 @@ final class EditorTabsTest {
     }
 
     @Test
+    void aValidatorThatFailsTakesTheOldMarksAway() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("a.delta"), "text\n"));
+        eventually("marked after opening", () -> tab.editor().marksProperty().get().size() == 1);
+        onFx(() -> tab.editor().area().insertText(TextPos.ofLeading(1, 0), "boom", StyleAttributeMap.EMPTY));
+        assertEquals(1, onFx(() -> tab.editor().marksProperty().get().size()), "the first line keeps its mark");
+        eventually("no marks of a text that was not checked", () -> tab.editor().marksProperty().get().isEmpty());
+        onFx(() -> tab.editor().area().replaceText(TextPos.ofLeading(1, 0), TextPos.ofLeading(1, 4), "fine"));
+        eventually("marked again", () -> tab.editor().marksProperty().get().size() == 1);
+    }
+
+    @Test
+    void aFileOpensEvenIfItsLanguageFails() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("a.epsilon"), "text"));
+        assertEquals("text", onFx(() -> tab.editor().text()));
+        assertFalse(await(onFx(() -> this.tabs.format(tab, FormatSettings.defaults()))), "it cannot format");
+    }
+
+    @Test
     void anOpenNeighbourCountsWithTheTextThatIsNotSaved() throws Exception {
         final var other = Files.writeString(this.directory.resolve("b.alpha"), "nothing");
         final var lonely = open(Files.writeString(this.directory.resolve("a.alpha"), "a lonely word"));
@@ -736,6 +817,22 @@ final class EditorTabsTest {
         assertTrue(await(onFx(() -> this.tabs.saveWithEncoding(tab, StandardCharsets.ISO_8859_1))));
         assertEquals("CHARSET ISO-8859-1\n\u00e4\n", Files.readString(file, StandardCharsets.ISO_8859_1));
         assertEquals(StandardCharsets.ISO_8859_1, onFx(() -> tab.document().encoding().charset()));
+    }
+
+    @Test
+    void savingInUtf16Or32WritesAByteOrderMark() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("wide.txt"), "ä");
+        final var tab = open(file);
+        assertTrue(await(onFx(() -> this.tabs.saveWithEncoding(tab, StandardCharsets.UTF_16LE))));
+        assertEquals(new Encoding(StandardCharsets.UTF_16LE, true), onFx(() -> tab.document().encoding()));
+        assertArrayEquals(new byte[] {(byte) 0xFF, (byte) 0xFE, (byte) 0xE4, 0}, Files.readAllBytes(file));
+        assertTrue(await(onFx(() -> this.tabs.saveWithEncoding(tab, Charset.forName("UTF-32BE")))));
+        assertArrayEquals(new byte[] {0, 0, (byte) 0xFE, (byte) 0xFF, 0, 0, 0, (byte) 0xE4},
+                Files.readAllBytes(file));
+        assertTrue(await(onFx(() -> this.tabs.saveWithEncoding(tab, StandardCharsets.ISO_8859_1))));
+        assertArrayEquals(new byte[] {(byte) 0xE4}, Files.readAllBytes(file));
+        assertTrue(await(onFx(() -> this.tabs.saveWithEncoding(tab, StandardCharsets.UTF_8))));
+        assertEquals(Encoding.UTF_8, onFx(() -> tab.document().encoding()), "UTF-8 gets none by itself");
     }
 
     @Test

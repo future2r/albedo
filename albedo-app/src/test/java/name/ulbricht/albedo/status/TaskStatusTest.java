@@ -45,7 +45,7 @@ final class TaskStatusTest {
         assertFalse(onFx(() -> status.shownProperty().get()), "nothing runs");
 
         final var started = new CountDownLatch(1);
-        final var task = this.tasks.run("Opening big.txt", () -> {
+        final var task = this.tasks.run("Opening my_big.txt", () -> {
             TaskService.progress(1, 4);
             started.countDown();
             new CountDownLatch(1).await();
@@ -53,16 +53,17 @@ final class TaskStatusTest {
         });
         started.await(5, TimeUnit.SECONDS);
         eventually("the task is shown", () -> status.shownProperty().get());
-        assertEquals("Opening big.txt", onFx(() -> status.textProperty().get()));
+        assertEquals("Opening my_big.txt", onFx(() -> status.textProperty().get()));
         assertEquals(0.25, onFx(() -> status.progressProperty().get()));
 
         final var entries = onFx(status::entries);
         assertEquals(1, entries.size());
-        assertEquals("Cancel: Opening big.txt", entries.getFirst().text());
-        onFx(() -> {
-            StatusBarController.item(entries.getFirst(), new ToggleGroup()).fire();
-            return null;
-        });
+        assertEquals("Cancel: Opening my_big.txt", entries.getFirst().text());
+        assertFalse(onFx(() -> {
+            final var item = StatusBarController.item(entries.getFirst(), new ToggleGroup());
+            item.fire();
+            return item.isMnemonicParsing();
+        }), "an underscore in the name of the file is shown");
         assertThrows(CancellationException.class, () -> task.result().get(5, TimeUnit.SECONDS));
         eventually("a finished task is hidden", () -> !status.shownProperty().get());
     }

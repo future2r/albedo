@@ -98,6 +98,7 @@ final class Markup {
         final var items = new ArrayList<Item>();
         final var length = text.length();
         var index = 0;
+        var foreign = Foreign.NONE;
         while (index < length) {
             final var start = index;
             if (!opensMarkup(text, start)) {
@@ -120,8 +121,15 @@ final class Markup {
             items.add(item);
             index = item.end();
             final var key = Elements.key(item.name());
-            if (item.kind() == Kind.START && item.ended() && !item.selfClosing()
-                    && (Elements.RAW_TEXT.contains(key) || Elements.ESCAPABLE_RAW_TEXT.contains(key))) {
+            // `/>` ends an element only in SVG and MathML; a script in HTML goes on up to its end tag
+            final var opens = item.kind() == Kind.START && item.ended() && !(item.selfClosing() && (foreign.inside()
+                    || Elements.FOREIGN.contains(key)));
+            if (item.kind() == Kind.END) {
+                foreign = foreign.leave(key);
+            } else if (opens) {
+                foreign = foreign.enter(key);
+            }
+            if (opens && (Elements.RAW_TEXT.contains(key) || Elements.ESCAPABLE_RAW_TEXT.contains(key))) {
                 final var end = rawEnd(text, index, key);
                 if (end > index) {
                     items.add(plain(Elements.RAW_TEXT.contains(key) ? Kind.RAW : Kind.RCDATA, index, end, true));

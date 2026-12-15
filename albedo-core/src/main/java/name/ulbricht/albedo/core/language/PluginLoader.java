@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
@@ -103,6 +104,11 @@ final class PluginLoader {
                         .map(ModuleReference::descriptor)
                         .sorted(Comparator.comparing(ModuleDescriptor::name))
                         .toList();
+                final var automatic = found.stream().filter(ModuleDescriptor::isAutomatic).findFirst();
+                if (automatic.isPresent()) {
+                    // a plain JAR, of which Java would make a module by its file name and its services
+                    throw new FindException("No module-info.class for " + automatic.get().name());
+                }
                 descriptors.put(entry, found);
                 if (!off) {
                     modules.put(entry, found.stream().map(ModuleDescriptor::name).collect(Collectors.toSet()));
@@ -209,6 +215,9 @@ final class PluginLoader {
         final var name = language.getClass().getName();
         if (language.id() == null || language.displayName() == null || language.extensions() == null) {
             throw new IllegalStateException(name + " has no identifier, name or extensions");
+        }
+        if (language.fileNames() == null || language.fileNames().stream().anyMatch(Objects::isNull)) {
+            throw new IllegalStateException(name + " has no file names");
         }
         if (!IDENTIFIER.matcher(language.id()).matches()) {
             throw new IllegalStateException(name + " has an invalid identifier: " + language.id());

@@ -14,7 +14,7 @@ import name.ulbricht.albedo.core.task.TaskService;
 
 /// Walks the files of a folder the way a search and the index of the files see them: hidden files and folders
 /// (whose name starts with `.` or that the system hides) and what a [FileFilter] leaves out are skipped, and a folder
-/// that is left out is not entered.
+/// that is left out is not entered. Symbolic links are not followed: a link is neither a file nor a folder.
 public final class FolderWalk {
 
     private FolderWalk() {

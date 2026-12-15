@@ -22,6 +22,9 @@ public final class MarkdownLanguage implements Language {
 
     private static final Pattern HEADING = Pattern.compile("#{1,6}[ \\t]+\\S.*");
 
+    // the line that ends the front matter
+    private static final Pattern FRONT_MATTER_END = Pattern.compile("(?m)^(?:---|\\.\\.\\.)[ \\t]*$");
+
     private static final Pattern MARKUP = Pattern.compile(
             "(?m)\\]\\([^)\\s]*\\)|^```|^~~~|^[ ]{0,3}[-*+][ \\t]+\\S|^[ ]{0,3}\\d{1,9}\\.[ \\t]+\\S"
                     + "|^[ ]{0,3}>|`[^`\\n]+`"
@@ -52,8 +55,13 @@ public final class MarkdownLanguage implements Language {
     public Match detect(final CharSequence head) {
         final var text = head.toString();
         final var first = text.lines().map(String::strip).filter(line -> !line.isEmpty()).findFirst().orElse("");
-        final var start = HEADING.matcher(first).matches() || text.startsWith("---\n") || text.startsWith("---\r\n");
-        if (!start) {
+        if (text.startsWith("---\n") || text.startsWith("---\r\n")) {
+            // the front matter is YAML, so only what comes after it can tell that this is Markdown
+            final var end = FRONT_MATTER_END.matcher(text);
+            return end.find(3) && MARKUP.matcher(text).region(end.end(), text.length()).find() ? Match.LIKELY
+                    : Match.POSSIBLE;
+        }
+        if (!HEADING.matcher(first).matches()) {
             return Match.NONE;
         }
         return MARKUP.matcher(text).find() ? Match.LIKELY : Match.POSSIBLE;

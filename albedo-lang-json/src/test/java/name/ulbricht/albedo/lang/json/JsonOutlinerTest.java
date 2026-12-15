@@ -66,7 +66,7 @@ final class JsonOutlinerTest {
             final var outline = this.outliner.outline(text);
             for (final var chain : chains(outline.roots(), List.of())) {
                 final var symbol = chain.getLast();
-                assertEquals(JsonPath.at(text, false, symbol.offset() + 1), this.outliner.path(chain), symbol.name());
+                assertEquals(JsonPath.at(text, false, symbol.offset()), this.outliner.path(chain), symbol.name());
             }
         }
     }

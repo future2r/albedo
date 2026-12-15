@@ -98,6 +98,21 @@ final class QuickOpenViewModelTest {
     }
 
     @Test
+    void openDocumentsAndFilesUsedLastComeFirstOnlyAmongEqualMatches() throws Exception {
+        this.context.indexed("a/main.txt", "b/main.txt", "c/main.txt", "d/main.txt", "e/domain.txt");
+        this.context.open("e/domain.txt");
+        this.context.recent.addAll(List.of(ROOT.resolve("e/domain.txt"), ROOT.resolve("d/main.txt"),
+                ROOT.resolve("c/main.txt")));
+        this.context.open("b/main.txt");
+        final var rows = onFx(() -> {
+            this.model.open("main");
+            return describe(this.model.rows());
+        });
+        assertEquals(List.of("main.txt b open", "main.txt d", "main.txt c", "main.txt a", "domain.txt e open"),
+                rows, "the better match wins, also over an open document that was used last");
+    }
+
+    @Test
     void aFileIsOpenedAtTheLineAfterItsName() throws Exception {
         this.context.indexed("src/Main.java");
         onFx(() -> {

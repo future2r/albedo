@@ -48,6 +48,13 @@ final class XmlLanguageTest {
         assertEquals(Match.NONE, this.language.detect("<?xmlish?>"));
         assertEquals(Match.NONE, this.language.detect("<!DOCTYPE html>\n<html><br>"));
         assertEquals(Match.NONE, this.language.detect("<HTML>"));
+        assertEquals(Match.NONE, this.language.detect("<!-- note -->\n<html>"), "HTML after a comment");
+        assertEquals(Match.NONE, this.language.detect("<!-- a -->\n<!-- b -->\n<!doctype html>"));
+        assertEquals(Match.LIKELY, this.language.detect("<htmlReport>"), "another element");
+        assertEquals(Match.LIKELY, this.language.detect("<!DOCTYPE htmlReport>"));
+        assertEquals(Match.LIKELY, this.language.detect("<!-- open"));
+        assertEquals(Match.LIKELY, this.language.detect("<!-- alone -->"));
+        assertEquals(Match.NONE, this.language.detect("<!-- note -->\ntext"));
         assertEquals(Match.CERTAIN, this.language.detect("<?xml version=\"1.0\"?>\n"
                 + "<html xmlns=\"http://www.w3.org/1999/xhtml\"/>"));
     }

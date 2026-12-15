@@ -8,12 +8,15 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.jar.JarOutputStream;
 import java.util.spi.ToolProvider;
+import java.util.zip.ZipEntry;
 
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.spi.Language;
@@ -125,11 +128,43 @@ final class PluginLoaderTest {
     }
 
 
+    @Test
+    void aJarThatIsNoModuleIsRefused() throws IOException {
+        plugin("good", "plugin.good", "good");
+        // Java would make an automatic module of this JAR, whose language would work
+        plugin("plain", "plugin.plain", "plain");
+        final var module = Files.move(this.folder.resolve("plain"), this.work.resolve("plain"));
+        try (var jar = new JarOutputStream(Files.newOutputStream(this.folder.resolve("plain.jar")))) {
+            jar.putNextEntry(new ZipEntry("plugin_plain/Lang.class"));
+            jar.write(Files.readAllBytes(module.resolve("plugin_plain/Lang.class")));
+            jar.putNextEntry(new ZipEntry("META-INF/services/" + Language.class.getName()));
+            jar.write("plugin_plain.Lang".getBytes(StandardCharsets.UTF_8));
+        }
+
+        final var registry = LanguageRegistry.load(this.folder, Set.of());
+
+        assertEquals(List.of("good:Loaded", "plain.jar:Failed"),
+                registry.plugins().stream().map(PluginLoaderTest::describe).toList());
+        assertEquals("plain.jar:UNREADABLE", describe(registry.problems().getFirst()));
+        assertEquals(List.of(), registry.plugins().getLast().modules());
+    }
+
+    @Test
+    void aLanguageWithoutFileNamesIsRefused() throws IOException {
+        plugin("names", "plugin.names", "NAMES");
+
+        final var problem = LanguageRegistry.load(this.folder).problems().getFirst();
+
+        assertEquals("names:FAILED", describe(problem));
+        assertTrue(problem.detail().contains("file names"), problem.detail());
+    }
+
     // "THROW" makes a language whose identifier fails, "NULL" one without an identifier
     private static String id(final String language) {
         return switch (String.valueOf(language)) {
             case "THROW" -> "throw new IllegalStateException(\"broken\");";
             case "NULL" -> "return null;";
+            case "NAMES" -> "return \"names\";";
             default -> "return \"" + language + "\";";
         };
     }
@@ -165,6 +200,7 @@ final class PluginLoaderTest {
                 "package " + pkg + "; public final class Lang implements name.ulbricht.albedo.spi.Language {"
                 + " public String id() { " + id(language) + " }"
                 + " public String displayName() { return \"" + language + "\"; }"
+                + ("NAMES".equals(language) ? " public java.util.Set<String> fileNames() { return null; }" : "")
                 + " public java.util.Set<String> extensions() { return java.util.Set.of(); } }");
         final var spi = ModuleLayer.boot().configuration().findModule("name.ulbricht.albedo.spi").orElseThrow()
                 .reference().location().map(Path::of).orElseThrow();

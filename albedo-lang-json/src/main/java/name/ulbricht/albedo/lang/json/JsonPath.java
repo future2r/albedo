@@ -10,9 +10,10 @@ import name.ulbricht.albedo.spi.Severity;
 /// Finds the path of the member or element at a position of a JSON text, such as `$.servers[2].name`.
 ///
 /// The root is `$`; a name that looks like an identifier follows a dot, any other name stands in brackets and single
-/// quotes, as in `$['two words']`, and an index of an array stands in brackets. On a name or a value, the path leads
-/// to its member or element; between them, or on a bracket, it leads to the object or array around. Only the text
-/// before the position matters: an error there ends the search, an error after it does not.
+/// quotes, as in `$['two words']`, and an index of an array stands in brackets. On a name or a value, also right
+/// before its first character, the path leads to its member or element; between them, or after a bracket, it leads to
+/// the object or array around. Only the text before the position matters: an error there ends the search, an error
+/// after it does not.
 final class JsonPath {
 
     private static final Pattern IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
@@ -53,13 +54,18 @@ final class JsonPath {
         final var lexer = new Lexer(text, false);
         while (lexer.hasNext()) {
             final var lexeme = lexer.next();
-            if (lexeme.start() >= caret) {
+            if (lexeme.start() > caret) {
                 break;
             }
             if (lexeme.kind().comment()) {
                 continue;
             }
             final var frame = frames.peekLast();
+            if (lexeme.start() == caret) {
+                // a name or a value that starts at the position holds it; a container is not entered yet
+                atStart(text, lexeme, frame);
+                break;
+            }
             switch (lexeme.kind()) {
                 case OPEN_OBJECT, OPEN_ARRAY -> {
                     started(frame);
@@ -90,6 +96,23 @@ final class JsonPath {
             }
         }
         return path.toString();
+    }
+
+    // a lexeme starts at the position: a name or a value counts, but not a comma or a bracket that ends a container
+    private static void atStart(final String text, final Lexeme lexeme, final Frame frame) {
+        switch (lexeme.kind()) {
+            case COMMA, COLON, CLOSE_OBJECT, CLOSE_ARRAY -> {
+                // the position is still before it
+            }
+            case STRING -> {
+                if (frame != null && frame.object && frame.name == null) {
+                    frame.name = Strings.decode(lexeme.text(text));
+                } else {
+                    started(frame);
+                }
+            }
+            default -> started(frame);
+        }
     }
 
     // a value starts in an array

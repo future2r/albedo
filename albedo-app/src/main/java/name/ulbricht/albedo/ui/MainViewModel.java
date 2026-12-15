@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 
@@ -46,6 +47,7 @@ import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.core.workspace.Workspace;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.outline.OutlineViewModel;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel;
 import name.ulbricht.albedo.search.SearchViewModel;
@@ -390,7 +392,48 @@ final class MainViewModel {
     /// @return `true` while the selected document has no formatter
     ObservableValue<Boolean> formatDisabledProperty() {
         return this.tabs.selectedProperty().flatMap(EditorTab::languageProperty)
-                .map(choice -> choice.language().flatMap(Language::formatter).isEmpty()).orElse(true);
+                .map(choice -> choice.language().flatMap(MainViewModel::formatter).isEmpty()).orElse(true);
+    }
+
+    /// Whether the selected document has no edit to undo.
+    ///
+    /// @return `true` while there is none
+    ObservableValue<Boolean> undoDisabledProperty() {
+        return disabled(EditorView::undoableProperty);
+    }
+
+    /// Whether the selected document has no undone edit to redo.
+    ///
+    /// @return `true` while there is none
+    ObservableValue<Boolean> redoDisabledProperty() {
+        return disabled(EditorView::redoableProperty);
+    }
+
+    /// Whether nothing can be cut from the selected document.
+    ///
+    /// @return `true` while nothing is selected or the text cannot be edited
+    ObservableValue<Boolean> cutDisabledProperty() {
+        return disabled(EditorView::cuttableProperty);
+    }
+
+    /// Whether nothing can be copied from the selected document.
+    ///
+    /// @return `true` while nothing is selected
+    ObservableValue<Boolean> copyDisabledProperty() {
+        return disabled(EditorView::copyableProperty);
+    }
+
+    /// Whether nothing can be pasted into the selected document.
+    ///
+    /// @return `true` while the text cannot be edited
+    ObservableValue<Boolean> pasteDisabledProperty() {
+        return disabled(EditorView::pasteableProperty);
+    }
+
+    /// Returns the opposite of what the editor of the selected document can do; without a document it can do nothing.
+    private ObservableValue<Boolean> disabled(final Function<EditorView, ObservableValue<Boolean>> possible) {
+        return this.tabs.selectedProperty().flatMap(tab -> possible.apply(tab.editor())).map(can -> !can)
+                .orElse(true);
     }
 
     /// Whether the selected document cannot be compared with its file: it has none, or no unsaved changes.
@@ -406,8 +449,7 @@ final class MainViewModel {
     /// @return `true` while there are none to choose
     ObservableValue<Boolean> formatOptionsDisabledProperty() {
         return this.tabs.selectedProperty().flatMap(EditorTab::languageProperty)
-                .map(choice -> choice.language().flatMap(Language::formatter)
-                        .map(found -> found.options().isEmpty()).orElse(true))
+                .map(choice -> choice.language().map(language -> formatOptions(language).isEmpty()).orElse(true))
                 .orElse(true);
     }
 
@@ -430,7 +472,8 @@ final class MainViewModel {
     ///
     /// @return the commands
     List<LanguageCommand> commands() {
-        return selectedLanguage().map(Language::commands).orElse(List.of());
+        return selectedLanguage().map(language -> PluginCalls.call(language, "commands", language::commands,
+                List.<LanguageCommand>of())).orElse(List.of());
     }
 
     /// Runs a command of a language on the selected document.
@@ -445,7 +488,8 @@ final class MainViewModel {
     /// @return `true` while the selected document has no validator
     ObservableValue<Boolean> quickFixDisabledProperty() {
         return this.tabs.selectedProperty().flatMap(EditorTab::languageProperty)
-                .map(choice -> choice.language().flatMap(Language::validator).isEmpty()).orElse(true);
+                .map(choice -> choice.language().flatMap(language -> PluginCalls.call(language, "validator",
+                        language::validator, Optional.empty())).isEmpty()).orElse(true);
     }
 
     /// Shows the corrections offered at the caret of the selected document in a menu there; if its text was
@@ -463,9 +507,8 @@ final class MainViewModel {
     void formatSelected() {
         final var tab = this.tabs.selectedProperty().get();
         final var language = selectedLanguage();
-        final var formatter = language.flatMap(Language::formatter);
-        if (tab != null && formatter.isPresent()) {
-            this.tabs.format(tab, this.settings.formatSettings(language.get().id(), formatter.get().options()));
+        if (tab != null && language.flatMap(MainViewModel::formatter).isPresent()) {
+            this.tabs.format(tab, this.settings.formatSettings(language.get().id(), formatOptions(language.get())));
         }
     }
 
@@ -518,11 +561,14 @@ final class MainViewModel {
                 this.settings.formatSettings(id, formatOptions(language), chosen)));
     }
 
+    /// Returns the formatter of a language; a language module that fails here has none.
+    private static Optional<Formatter> formatter(final Language language) {
+        return PluginCalls.call(language, "formatter", language::formatter, Optional.empty());
+    }
+
     /// Returns the options of the formatter of a language; a language module that fails here has none.
     private static List<FormatOption<?>> formatOptions(final Language language) {
-        final Optional<Formatter> formatter = PluginCalls.call(language, "formatter", language::formatter,
-                Optional.empty());
-        return formatter.map(found -> PluginCalls.call(language, "options", found::options,
+        return formatter(language).map(found -> PluginCalls.call(language, "options", found::options,
                 List.<FormatOption<?>>of())).orElse(List.of());
     }
 

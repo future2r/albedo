@@ -50,6 +50,11 @@ final class MarkdownLanguageTest {
         assertEquals(Match.LIKELY, this.markdown.detect("\n# Title\n\n- item\n"));
         assertEquals(Match.LIKELY, this.markdown.detect("# Title\nSee [x](y)."));
         assertEquals(Match.POSSIBLE, this.markdown.detect("---\ntitle: x\n---\n"));
+        assertEquals(Match.LIKELY, this.markdown.detect("---\ntitle: x\n---\n# Title\n\nSee [x](y)."));
+        assertEquals(Match.LIKELY, this.markdown.detect("---\r\ntitle: x\r\n...\r\n\r\n> quote\r\n"));
+        assertEquals(Match.POSSIBLE, this.markdown.detect("---\n- a\n- b\n"), "YAML: the front matter has no end");
+        assertEquals(Match.POSSIBLE, this.markdown.detect("---\ntags:\n  - a\n---\n"),
+                "a list in the front matter is no Markdown");
         assertEquals(Match.NONE, this.markdown.detect("#comment\nkey=value"));
         assertEquals(Match.NONE, this.markdown.detect("text"));
         assertEquals(Match.NONE, this.markdown.detect(""));

@@ -67,8 +67,22 @@ final class Inlines {
     /// @param textEnd the index of the closing bracket
     /// @param targetStart the index of the first character of the destination or the label it refers to
     /// @param targetEnd the index after it
-    /// @param reference `true` if it refers to a link reference definition by a label
-    record Link(int textStart, int textEnd, int targetStart, int targetEnd, boolean reference) {
+    /// @param kind what its target is
+    record Link(int textStart, int textEnd, int targetStart, int targetEnd, Kind kind) {
+
+        /// What the target of a link is.
+        enum Kind {
+
+            /// A destination, such as a file or an address with its scheme.
+            DESTINATION,
+
+            /// The label of a link reference definition.
+            REFERENCE,
+
+            /// An address that stands in the text itself, which never leads to a file: `<https://example.org>`,
+            /// `<name@example.org>` or `www.example.org`.
+            ADDRESS
+        }
 
         /// Returns the destination or the label.
         ///
@@ -126,7 +140,7 @@ final class Inlines {
                     at = markMatch(ENTITY, at, TokenType.ESCAPE);
                 } else if (character == '<' && matchAt(AUTOLINK, at)) {
                     final var end = markMatch(AUTOLINK, at, TokenType.LINK);
-                    this.links.add(new Link(at + 1, at + 1, at + 1, end - 1, false));
+                    this.links.add(new Link(at + 1, at + 1, at + 1, end - 1, Link.Kind.ADDRESS));
                     at = end;
                 } else if (character == '<' && matchAt(HTML, at)) {
                     final var comment = this.line.startsWith("<!--", at);
@@ -191,8 +205,8 @@ final class Inlines {
                         mark(after + 1, end, TokenType.LINK);
                         mark(end, end + 1, TokenType.PUNCTUATION);
                         base(at + 1, close, TokenType.NAME);
-                        this.links.add(collapsed ? new Link(at + 1, close, at + 1, close, true)
-                                : new Link(at + 1, close, after + 1, end, true));
+                        this.links.add(collapsed ? new Link(at + 1, close, at + 1, close, Link.Kind.REFERENCE)
+                                : new Link(at + 1, close, after + 1, end, Link.Kind.REFERENCE));
                         at = end;
                     }
                 }
@@ -234,8 +248,9 @@ final class Inlines {
                 mark(title, titleEnd, TokenType.STRING);
             }
             final var bare = destination < stop && this.line.charAt(destination) == '<'
-                    ? new Link(open + 1, close, destination + 1, Math.max(destination + 1, stop - 1), false)
-                    : new Link(open + 1, close, destination, stop, false);
+                    ? new Link(open + 1, close, destination + 1, Math.max(destination + 1, stop - 1),
+                            Link.Kind.DESTINATION)
+                    : new Link(open + 1, close, destination, stop, Link.Kind.DESTINATION);
             this.links.add(bare);
         }
 
@@ -264,7 +279,7 @@ final class Inlines {
                 final var free = start == this.from || !Character.isLetterOrDigit(this.line.charAt(start - 1));
                 if (free && none(start, matcher.end())) {
                     mark(start, matcher.end(), TokenType.LINK);
-                    this.links.add(new Link(start, start, start, matcher.end(), false));
+                    this.links.add(new Link(start, start, start, matcher.end(), Link.Kind.ADDRESS));
                 }
             }
         }

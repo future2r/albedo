@@ -144,6 +144,27 @@ final class FileSearchTest {
     }
 
     @Test
+    void theMostMatchesMayBeReachedAtTheEndOfAFile() throws IOException {
+        write("a.txt", "€uro €uro", StandardCharsets.UTF_8);
+        write("b.txt", "nothing", StandardCharsets.UTF_8);
+        final var limited = new FileSearch(this.reader, _ -> Optional.empty(), new EditorConfigLookup(),
+                FileSearch.MAX_FILE_SIZE, 2);
+
+        final var all = limited.search(root(), EURO, FileFilter.ALL, Map.of(), this.results::add);
+        assertFalse(all.truncated(), "there are no more matches");
+        assertEquals(2, all.matches());
+
+        write("c.txt", "€uro", StandardCharsets.UTF_8);
+        write("d.txt", "€uro", StandardCharsets.UTF_8);
+        this.results.clear();
+        final var some = limited.search(root(), EURO, FileFilter.ALL, Map.of(), this.results::add);
+        assertTrue(some.truncated());
+        assertEquals(2, some.matches());
+        assertEquals(1, some.filesWithMatches());
+        assertEquals(List.of(2), this.results.stream().map(FileResult::count).toList(), "no file without a match");
+    }
+
+    @Test
     void aTaskReportsItsProgressAndCanBeCancelled() throws Exception {
         for (var i = 0; i < 20; i++) {
             write("file" + i + ".txt", "€uro", StandardCharsets.UTF_8);

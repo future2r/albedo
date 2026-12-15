@@ -26,6 +26,8 @@ public final class HtmlLanguage implements Language {
     private static final Pattern VALUE = Pattern.compile("=\\s*$");
     // the start of an html element
     private static final Pattern HTML = Pattern.compile("<html[\\s>]");
+    // the document type of HTML, not that of an element whose name only starts with html
+    private static final Pattern DOCTYPE = Pattern.compile("<!doctype\\s*html(?:[\\s>]|$)");
 
     /// Created by [java.util.ServiceLoader].
     public HtmlLanguage() {
@@ -59,7 +61,7 @@ public final class HtmlLanguage implements Language {
             text = text.substring(end + 3).stripLeading();
         }
         final var lower = text.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("<!doctype") && lower.substring("<!doctype".length()).stripLeading().startsWith("html")) {
+        if (DOCTYPE.matcher(lower).lookingAt()) {
             return Match.CERTAIN;
         }
         return HTML.matcher(lower).lookingAt() ? Match.LIKELY : Match.NONE;

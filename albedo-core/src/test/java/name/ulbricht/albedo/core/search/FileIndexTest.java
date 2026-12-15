@@ -6,12 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -152,6 +154,59 @@ final class FileIndexTest {
         full.refresh(Set.of(this.root));
         assertTrue(full.snapshot().entries().stream().noneMatch(entry -> entry.relative().startsWith("more/")),
                 "a truncated index does not grow");
+    }
+
+    @Test
+    void newFilesOfAFolderFillTheIndexOnlyUpToItsLimit() throws IOException {
+        final var small = new FileIndex(4);
+        small.rebuild(this.root, FILTER, _ -> { });
+        assertFalse(small.snapshot().truncated());
+        write("b.txt");
+        write("c.txt");
+        small.refresh(Set.of(this.root));
+        assertEquals(4, small.snapshot().entries().size(), "one more file fits");
+        assertTrue(small.snapshot().truncated(), "the index says that files are missing");
+        assertTrue(small.snapshot().entries().stream().anyMatch(entry -> entry.relative().equals("a.txt")),
+                "a file the index knows stays");
+
+        final var folders = new FileIndex(5);
+        folders.rebuild(this.root, FILTER, _ -> { });
+        write("more/One.java");
+        folders.refresh(Set.of(this.root));
+        assertEquals(5, folders.snapshot().entries().size());
+        assertTrue(folders.snapshot().truncated(), "a new folder has a file that does not fit");
+    }
+
+    @Test
+    void aChangeDuringABuildKeepsTheLimit() throws IOException {
+        final var small = new FileIndex(3);
+        small.rebuild(this.root, FILTER, _ -> {
+            try {
+                write("b.txt");
+                small.refresh(Set.of(this.root));
+            } catch (final IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        });
+        assertEquals(3, small.snapshot().entries().size());
+        assertTrue(small.snapshot().truncated());
+    }
+
+    @Test
+    void aLinkIsNoFileOfTheIndexWhenItIsBuiltAndWhenItsFolderIsListedAgain() throws IOException {
+        final var outside = Files.createDirectories(this.directory.resolve("target/outside"));
+        Files.writeString(outside.resolve("far.txt"), "far");
+        try {
+            Files.createSymbolicLink(this.root.resolve("link.txt"), this.root.resolve("a.txt"));
+            Files.createSymbolicLink(this.root.resolve("linked"), outside);
+        } catch (final IOException | UnsupportedOperationException e) {
+            Assumptions.abort("symbolic links cannot be created here: " + e);
+        }
+        this.index.rebuild(this.root, FILTER, _ -> { });
+        final var built = relatives();
+        assertEquals(List.of("a.txt", "src/Main.java", "src/deep/Util.java"), built);
+        this.index.refresh(Set.of(this.root, this.root.resolve("linked")));
+        assertEquals(built, relatives());
     }
 
     @Test

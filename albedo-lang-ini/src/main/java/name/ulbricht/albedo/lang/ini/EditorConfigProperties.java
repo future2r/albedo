@@ -37,7 +37,8 @@ final class EditorConfigProperties {
         return KNOWN.containsKey(Lines.normalize(key));
     }
 
-    /// Finds the known property that a key probably means, one or two characters away from it.
+    /// Finds the known property that a key of a section probably means, one or two characters away from it; that is
+    /// never [#ROOT], which has no meaning in a section.
     ///
     /// @param key a key that is not known
     /// @return the known property closest to it; empty if none is that close or the key is too short to tell
@@ -50,7 +51,7 @@ final class EditorConfigProperties {
         var distance = 3;
         for (final var known : KNOWN.keySet()) {
             final var d = distance(normalized, known);
-            if (d < distance) {
+            if (d < distance && !known.equals(ROOT)) {
                 best = known;
                 distance = d;
             }

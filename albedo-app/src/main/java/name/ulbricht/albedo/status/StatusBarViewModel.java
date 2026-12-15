@@ -13,6 +13,7 @@ import javafx.util.Subscription;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.language.LanguageChoice;
+import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Bom;
 import name.ulbricht.albedo.core.text.Encoding;
@@ -224,8 +225,8 @@ final class StatusBarViewModel {
     }
 
     /// Returns the menu of the indentation: the user chooses spaces or tabs for the document or follows the
-    /// EditorConfig files and the language again; below, the EditorConfig properties that apply and their files,
-    /// each of which it opens.
+    /// EditorConfig files and the language again, unless the language fixes the indentation; below, the EditorConfig
+    /// properties that apply and their files, each of which it opens.
     ///
     /// @return the entries
     List<MenuEntry> indentEntries() {
@@ -235,17 +236,18 @@ final class StatusBarViewModel {
         }
         final var current = tab.indentProperty().get();
         final var chosen = current.source() == Indent.Source.USER;
+        final var fixed = this.tabs.indentFixed(tab);
         final var entries = new ArrayList<MenuEntry>();
         for (final var spaces : SPACES) {
             final var unit = " ".repeat(spaces);
             entries.add(MenuEntry.radio(Messages.format("menu.indent.spaces", spaces),
                     chosen && current.unit().equals(unit),
-                    () -> this.tabs.chooseIndent(tab, Optional.of(unit))));
+                    () -> this.tabs.chooseIndent(tab, Optional.of(unit))).disabled(fixed));
         }
         entries.add(MenuEntry.radio(Messages.get("menu.indent.tabs"), chosen && current.tabs(),
-                () -> this.tabs.chooseIndent(tab, Optional.of("\t"))));
+                () -> this.tabs.chooseIndent(tab, Optional.of("\t"))).disabled(fixed));
         entries.add(MenuEntry.radio(Messages.get("menu.indent.follow"), !chosen,
-                () -> this.tabs.chooseIndent(tab, Optional.empty())));
+                () -> this.tabs.chooseIndent(tab, Optional.empty())).disabled(fixed));
         entries.add(MenuEntry.separator());
         final var config = tab.document().editorConfig();
         if (config.isEmpty()) {
@@ -306,8 +308,15 @@ final class StatusBarViewModel {
 
     private MenuEntry languageEntry(final EditorTab tab, final Optional<Language> choice,
             final Optional<Language> current) {
-        return MenuEntry.check(choice.map(Language::displayName).orElseGet(() -> Messages.get("status.language.plain")),
-                choice.equals(current), () -> this.tabs.chooseLanguage(tab, choice));
+        return MenuEntry.check(name(choice), choice.equals(current), () -> this.tabs.chooseLanguage(tab, choice))
+                .verbatim();
+    }
+
+    /// Returns the name of a language, or its identifier if the language module fails to tell the name; without a
+    /// language the name of plain text.
+    private static String name(final Optional<Language> language) {
+        return language.map(known -> PluginCalls.call(known, "displayName", known::displayName, known.id()))
+                .orElseGet(() -> Messages.get("status.language.plain"));
     }
 
     private void showSeparator() {
@@ -384,7 +393,7 @@ final class StatusBarViewModel {
     /// @param choice the language of the document
     /// @return the text of the field
     static String language(final LanguageChoice choice) {
-        return choice.language().map(Language::displayName).orElseGet(() -> Messages.get("status.language.plain"));
+        return name(choice.language());
     }
 
     private static long count(final List<Mark> marks, final Severity severity) {

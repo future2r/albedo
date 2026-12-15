@@ -36,6 +36,18 @@ final class TreeTest {
     }
 
     @Test
+    void htmlInForeignContentFollowsTheRulesOfHtml() {
+        assertTree("svg(foreignobject(div(br) p p) circle)",
+                "<svg><foreignObject><div>a<br>b</div><p>x<p>y</foreignObject><circle r=\"1\"/></svg>");
+        assertTree("math(mtext(br) mi)", "<math><mtext>a<br>b</mtext><mi/></math>");
+        assertTree("svg(foreignobject(svg(path) br))",
+                "<svg><foreignObject><svg><path/></svg><br></foreignObject></svg>");
+        assertEquals(List.of(Tree.Mistake.SELF_CLOSING),
+                mistakes(Tree.of("<svg><foreignObject><div/></foreignObject></svg>")));
+        assertTree("svg(foreignobject) p", "<svg><foreignObject/></svg><p>x");
+    }
+
+    @Test
     void mistakesInTheStructure() {
         assertEquals(List.of(Tree.Mistake.UNCLOSED_BEFORE, Tree.Mistake.STRAY_END),
                 mistakes(Tree.of("<b><i>x</b></i>")));
@@ -63,6 +75,12 @@ final class TreeTest {
     void scriptsHoldNoElements() {
         assertTree("script p", "<script>if (a<b) document.write('<p>')</script><p>x");
         assertTree("title", "<title>a <b> c</title>");
+        final var closing = Tree.of("<script src=\"x.js\"/><p>a</p></script><p>x");
+        assertEquals("script p", structure(closing.roots()), "/> does not end a script, so its content goes on");
+        assertEquals(List.of(Tree.Mistake.SELF_CLOSING), mistakes(closing));
+        assertTree("svg(script circle)", "<svg><script href=\"x.js\"/><circle/></svg>");
+        final var inside = Tree.of("<svg><foreignObject><script/><p></script></foreignObject></svg>");
+        assertEquals("svg(foreignobject(script))", structure(inside.roots()));
     }
 
     private static void assertTree(final String expected, final String text) {

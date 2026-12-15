@@ -7,8 +7,9 @@ import java.util.Optional;
 /// The elements of an HTML text as a tree, built as leniently as a browser builds it, with the mistakes found on the
 /// way.
 ///
-/// A start tag opens an element, unless it is a void element such as `<br>` or ends with `/>` inside SVG or MathML.
-/// It ends an open element that may leave out its end tag, as the next `<li>` ends the last one. An end tag closes
+/// A start tag opens an element, unless it is a void element such as `<br>` or ends with `/>` inside SVG or MathML,
+/// but not in HTML that these hold, as in a `foreignObject`. It ends an open element that may leave out its end tag,
+/// as the next `<li>` ends the last one. An end tag closes
 /// the element of its name and everything in it; an element in it that needs an end tag is a mistake. An end tag
 /// without an open element of its name is a mistake too and closes nothing. Elements still open at the end of the
 /// text end there; those that need an end tag are mistakes.
@@ -224,7 +225,8 @@ final class Tree {
 
     private void start(final Markup.Item item) {
         final var name = Elements.key(item.name());
-        final var foreign = Elements.FOREIGN.contains(name) || !this.open.isEmpty() && this.open.getLast().foreign;
+        final var foreign = Elements.FOREIGN.contains(name) || !this.open.isEmpty() && this.open.getLast().foreign
+                && !Foreign.holdsHtml(this.open.getLast().name);
         if (!foreign) {
             final var closed = Elements.closedBy(this.open.size(), index -> this.open.get(index).name, name);
             if (closed >= 0) {

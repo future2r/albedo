@@ -87,7 +87,7 @@ final class TaskStatus {
     /// @return the entries
     List<MenuEntry> entries() {
         return shown(this.tasks).stream()
-                .map(task -> MenuEntry.plain(Messages.format("task.cancel", task.title()), task::cancel))
+                .map(task -> MenuEntry.plain(Messages.format("task.cancel", task.title()), task::cancel).verbatim())
                 .toList();
     }
 

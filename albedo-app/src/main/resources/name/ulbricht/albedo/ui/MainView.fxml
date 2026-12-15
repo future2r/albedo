@@ -49,12 +49,12 @@
             </Menu>
             <!-- undo, redo and the clipboard have no shortcuts here: the editor handles them itself -->
             <Menu fx:id="edit" text="%menu.edit">
-                <MenuItem text="%menu.edit.undo" onAction="#undo"/>
-                <MenuItem text="%menu.edit.redo" onAction="#redo"/>
+                <MenuItem fx:id="undo" text="%menu.edit.undo" onAction="#undo"/>
+                <MenuItem fx:id="redo" text="%menu.edit.redo" onAction="#redo"/>
                 <SeparatorMenuItem/>
-                <MenuItem text="%menu.edit.cut" onAction="#cut"/>
-                <MenuItem text="%menu.edit.copy" onAction="#copy"/>
-                <MenuItem text="%menu.edit.paste" onAction="#paste"/>
+                <MenuItem fx:id="cut" text="%menu.edit.cut" onAction="#cut"/>
+                <MenuItem fx:id="copy" text="%menu.edit.copy" onAction="#copy"/>
+                <MenuItem fx:id="paste" text="%menu.edit.paste" onAction="#paste"/>
                 <SeparatorMenuItem/>
                 <MenuItem text="%menu.edit.selectAll" onAction="#selectAll"/>
                 <SeparatorMenuItem/>

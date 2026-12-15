@@ -16,6 +16,8 @@ order mark (UTF-8, UTF-16 and UTF-32), otherwise from a declaration the language
 UTF-8 if the bytes are valid UTF-8, otherwise the fallback of the language or the charset of the system. The status
 bar shows the caret position, the line separator, the charset and the language; their menus convert the line
 separators, switch the byte order mark, reopen or save the file in any charset of the JDK, and choose the language.
+A file saved in UTF-16 or UTF-32 gets a byte order mark, since nothing else would tell its charset when it is read
+again; the menu can take it away.
 Characters a charset cannot hold are listed before saving.
 
 A folder opened with Ctrl+Shift+O is shown as a tree on the left until File > Close Folder; its folders are listed when they are expanded, and a double click
@@ -58,7 +60,7 @@ documents and files used last come first among equal matches. A query with `/` l
 `name:12:5` opens the file at that line. The arrow keys and Page Up and Page Down select, Enter opens, and Esc, a
 click elsewhere or Ctrl+P again closes the box. The files of the folder are indexed in the background when it is
 opened and again whenever Quick Open is shown, and follow changes on the disk and in the tree; hidden files and the
-files the search excludes are left out, and at most 100 000 files are indexed.
+files the search excludes are left out, symbolic links are not followed, and at most 100 000 files are indexed.
 
 The editor finds and replaces text in a bar below it (Ctrl+F, Ctrl+H, F3 and Shift+F3), with switches for case, whole
 words and regular expressions (`$1` in the replacement); it searches in the background, counts the matches and
@@ -68,7 +70,8 @@ in the status bar shows Quick Open with `:` and the line of the caret selected, 
 line and column (`:12:5`) of the selected document. The rules of the language add more: the bracket at the caret and its partner are
 shown, Ctrl+/ comments the selected lines out and in again, Enter continues a list item or a quote where the language says so, keeps the indentation and goes one level deeper
 after an opening bracket or a start tag, Tab and Shift+Tab move the selected lines, and a closing bracket typed on
-an empty line moves it back. The Edit menu works on whole lines too: Ctrl+D duplicates the selected lines below
+an empty line moves it back. The Edit menu offers Undo, Redo, Cut, Copy and Paste only when the selected document can
+do it, and works on whole lines too: Ctrl+D duplicates the selected lines below
 them, Alt+Up and Alt+Down move them past the line next to them, and Ctrl+Shift+K deletes them; each is one edit that
 can be undone, and the selection stays on the lines. Shift+Alt+Right grows the selection step by step: to the word,
 to the string or other token, to the content of the enclosing brackets, to the brackets with it and on outward, to
@@ -137,7 +140,9 @@ appears on the left of the status bar with its progress; a click on it opens a m
 the JavaFX thread fails, so every test that touches the user interface also proves that the thread is never blocked.
 
 Language modules are plugins (see "Plugins" below). The language of a document comes from the user's choice, otherwise
-from the file name, otherwise from its first characters, otherwise it is plain text. A new file
+from the file name, otherwise from its first characters, otherwise it is plain text. The first characters decide only
+if they make one language likely or certain, and no other language as much; a text that could just possibly be a
+language stays plain text. A new file
 follows what is typed until the user picks a language in the status bar, where a guess from the content is shown in
 italics; Save As with another name decides again, and the user's choices are restored with the session. A language
 that brings a highlighter colours its text line by line: the state at each line start is kept, and after a change
@@ -217,7 +222,7 @@ words, comments and the content of such elements stay. Characters
 a charset cannot hold become character references such as `&#x20AC;` in text and attribute values. Saving in another
 charset names it in the XML declaration, so the file is read back in the same charset. A file that starts
 with an XML declaration is XML; one that starts with a tag, a comment or a document type is likely XML, unless it is
-HTML. Typing closes the quotes of attribute values, and `</` is completed to the end tag of the open element.
+HTML, also after comments. Typing closes the quotes of attribute values, and `</` is completed to the end tag of the open element.
 
 INI files (`.ini`, `.cfg`) and EditorConfig files (`.editorconfig`) are two languages of one module, since they share
 their syntax: sections in brackets, entries `key = value` and comments that start with `;` or `#`; a comment after a
@@ -230,7 +235,7 @@ section has twice is a warning, in INI files also a section that appears twice. 
 add the `]`, remove the text after it and remove either entry of a duplicate key with the lines of its value. An
 EditorConfig file is also checked against the specification: only `root` counts before the first section and only
 there, known properties such as `indent_style`, `indent_size` or `charset` must have one of their values, a key one or
-two letters away from a known property is probably misspelt, and a `[` or `{` of a glob that is not closed matches
+two letters away from a known property of a section is probably misspelt, and a `[` or `{` of a glob that is not closed matches
 itself; quick fixes remove the entry, put in one of the values or the known property, and in EditorConfig replace a `:`
 by `=`. Ctrl+/ writes `;` in INI files and `#` in EditorConfig files, and typing `[` closes the bracket. The structure
 shows the sections with their keys, and the keys before the first section on their own; a section without a name is
@@ -281,8 +286,10 @@ after `:` and `-` and lets comments take the indentation of the line after them;
 the content of block scalars keep their layout, and the result is checked to mean the same. Commands sort the keys of
 every block mapping or of the one at the caret, moving each entry with its value and the comments above it and keeping
 an alias below its anchor and above an anchor that takes the same name again, and copy the path at the caret, such as
-`.jobs.build.steps[2].run` or `.jobs.build."runs-on"`. A text that starts with `%YAML` is YAML, one that starts with `---` likely; JSON, which is
-YAML too, stays JSON.
+`.jobs.build.steps[2].run` or `.jobs.build."runs-on"`. A mapping in braces, or one that starts on the line of a `-`,
+keeps its order; with the caret in it, the command for one mapping says so and sorts nothing. A text that starts with
+`%YAML` is YAML, one that starts with `---` likely, unless a second `---` ends it and other text than YAML follows, as
+after the front matter of Markdown; JSON, which is YAML too, stays JSON.
 
 Markdown files (`.md`, `.markdown`, `.mdown`, `.mkd`, `.mkdn`) follow CommonMark with the tables, task lists,
 strikethrough and bare links of GitHub. Headings, emphasis, strong emphasis, code spans and blocks, links and their
@@ -293,7 +300,8 @@ structure view shows the headings as a tree. Warnings, with quick fixes, mark a 
 (a definition is added at the end), a label defined twice (either definition goes), a code block that is never
 closed (it is closed at the end), a heading more than one level below the one before (it moves up), a row of a table
 with another number of cells than the header (cells are added or removed), a link to an anchor that no heading
-has (it links to the closest one) and a link to a file of the same folder that does not exist. Formatting removes
+has (it links to the closest one) and a link to a file of the same folder that does not exist; an address in the
+text, such as `<name@example.org>`, is no file. Formatting removes
 white space at the end of lines but keeps a hard line break, joins blank lines, puts blank lines around headings,
 fences and breaks outside of lists, writes headings with a single space after their `#` and numbers ordered lists
 on; options write every bullet as `-` (a list that another bullet separates stays separate), write underlined
@@ -303,8 +311,8 @@ insert or update a table of contents between `<!-- toc -->` and `<!-- /toc -->`,
 link to the heading at or above the caret and tick the tasks of the selected lines. Enter after a list item starts
 the next one, with the next number or an empty task box, and after a quote line continues the quote; Enter on an
 empty item moves a nested item one level out and ends the list at the top. Typing closes brackets. A file whose
-first line is a heading that starts with `#`, or that starts with front matter, could be Markdown; with more
-markup after it, it is likely.
+first line is a heading that starts with `#`, or that starts with front matter, is only possibly Markdown; with more
+markup after the heading or after the end of the front matter, it is likely.
 
 CSV files (`.csv`) and TSV files (`.tsv`, `.tab`) are two languages of one module; the first row is the heading. A
 CSV file separates its fields by a comma, a semicolon or a vertical bar, whichever its first line has most of outside
@@ -327,15 +335,15 @@ or the whole table as a table of Markdown to the clipboard; for CSV, Align Colum
 delimiters of a column stand below each other, counting a tab up to the next multiple of eight and East Asian
 characters and emoji as two columns, and Remove Alignment takes the spaces away again; spaces in a field without
 quotes belong to its value. A file without a known extension whose first lines have the same number of one delimiter
-could be a table, unless they all start with a vertical bar like a table of Markdown. Typing a quote after the
+is only possibly a table, and never one if they all start with a vertical bar like a table of Markdown. Typing a quote after the
 delimiter, outside of quotes, closes it. In TSV, Tab always inserts a tab, whatever indentation the settings or an
-EditorConfig file prescribe.
+EditorConfig file prescribe, and the menu of the status bar offers no other.
 
 HTML files (`.html`, `.htm`) are read as a browser reads them, by an own tokenizer and a lenient tree builder, without
 `java.xml`. Tags, names, attributes, quoted and unquoted values, character references, comments and the document type
 are coloured; the content of a script or a style stays plain up to its end tag, in a title or a text area only
 references are coloured. The tree knows void elements such as `<br>`, elements that may leave out their end tag such
-as `<p>`, `<li>` or `<td>` and what ends them, and SVG and MathML, where `/>` closes an element. Errors are a tag, a
+as `<p>`, `<li>` or `<td>` and what ends them, and SVG and MathML, where `/>` closes an element, except in the HTML that a `foreignObject` and similar elements hold. Errors are a tag, a
 comment or the document type without its end, an end tag that closes no open element and an end tag of a void
 element; warnings are an element that needs an end tag but has none, `/>` on an HTML element, an attribute that a tag
 has twice, a named reference that HTML does not know (checked against the 2125 names of the standard), an `id` used
@@ -355,7 +363,8 @@ and declares none is read as windows-1252, as browsers do. Saving in another cha
 element, or adds `<meta charset>` at the start of the head if none ends within the first 1024 bytes. Typing closes
 the quotes of attribute values, Enter goes one level deeper after a start tag that is not void, and `</` is completed
 to the end tag of the open element. A file
-that starts with `<!DOCTYPE html>`, also after comments, is HTML; one that starts with `<html>` is likely HTML.
+that starts with `<!DOCTYPE html>`, also after comments, is HTML; one that starts with `<html>`, also after comments,
+is likely HTML.
 
 ## Design
 
@@ -390,10 +399,10 @@ the folder the system property `albedo.plugins` names; Properties, JSON, XML, IN
 together, which provides `name.ulbricht.albedo.spi.Language` as a service; it needs no rebuild of Albedo, only a
 restart. Each plugin gets a module layer of its own, so a broken one harms no other. A plugin may use the SPI and
 the modules the application loads itself, among them `java.xml`; it cannot use another plugin or bring a module of
-the JDK. A plugin is not loaded if it is not a module, if a module it needs is missing, if it brings no language, if
+the JDK. A plugin is not loaded if it is not a module (a JAR without `module-info.class` is none), if a module it needs is missing, if it brings no language, if
 a language has an identifier other than lower case letters, digits and hyphens or an extension that is not in lower
 case, or if another plugin has a module of the same name or a language of the same identifier; then both are left
-out. A language that fails while the user works (detecting a language, colouring a line) counts as giving no result
+out. A language that fails while the user works (detecting a language, colouring or checking a text) counts as giving no result
 there, and the error goes to the standard error stream.
 
 Help > Plugins… lists every plugin in a table with its version, its languages and its state: loaded, not loaded or

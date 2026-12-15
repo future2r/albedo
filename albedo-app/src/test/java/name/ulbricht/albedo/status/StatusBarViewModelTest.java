@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.language.LanguageChoice;
@@ -24,6 +25,9 @@ import name.ulbricht.albedo.core.text.LineSeparator;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.editor.Mark;
+import name.ulbricht.albedo.spi.EditingRules;
+import name.ulbricht.albedo.spi.IndentRule;
+import name.ulbricht.albedo.spi.Language;
 import name.ulbricht.albedo.spi.Severity;
 import name.ulbricht.albedo.tabs.EditorTabs;
 import name.ulbricht.albedo.tabs.Indent;
@@ -111,6 +115,74 @@ final class StatusBarViewModelTest {
             });
             assertEquals("Spaces: 4", onFx(() -> model.indentProperty().getValue()));
             assertEquals(true, onFx(() -> model.indentEntries().get(1).selected()));
+        }
+    }
+
+    @Test
+    void theMenuOfTheIndentationOffersNothingWhereTheLanguageFixesIt(@TempDir final Path directory) throws Exception {
+        final var fixed = new FixedLanguage("fixed_tabs");
+        final var file = Files.writeString(directory.resolve("a.fixed"), "a");
+        try (var tasks = new TaskService(); var watcher = new DiskWatcher(_ -> { })) {
+            final var tabs = onFx(() -> new EditorTabs(tasks, new DocumentReader(StandardCharsets.UTF_8,
+                    LineSeparator.LF), new LanguageResolver(new LanguageRegistry(List.of(fixed))),
+                    new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories()),
+                    new ThemeManager(Theme.LIGHT), watcher));
+            final var model = onFx(() -> new StatusBarViewModel(tabs, tasks));
+            await(onFx(() -> tabs.open(List.of(file))));
+            final var entries = onFx(model::indentEntries);
+            assertEquals(List.of(true, true, true, true, true),
+                    entries.subList(0, 5).stream().map(MenuEntry::disabled).toList(), "a choice would change nothing");
+            assertEquals(true, entries.get(4).selected());
+
+            final var languages = onFx(model::languageEntries);
+            assertEquals("fixed_tabs", languages.getLast().text());
+            assertEquals(true, languages.getLast().literal(), "an underscore in the name is shown");
+
+            onFx(() -> {
+                tabs.chooseLanguage(tabs.selectedProperty().get(), Optional.empty());
+                return null;
+            });
+            assertEquals(false, onFx(() -> model.indentEntries().getFirst().disabled()));
+        }
+    }
+
+    @Test
+    void aLanguageWhoseNameFailsIsShownWithItsIdentifier() {
+        assertEquals("broken", StatusBarViewModel.language(new LanguageChoice.ByContent(new Language() {
+
+            @Override
+            public String id() {
+                return "broken";
+            }
+
+            @Override
+            public String displayName() {
+                throw new IllegalStateException("broken (expected by the test)");
+            }
+
+            @Override
+            public Set<String> extensions() {
+                return Set.of();
+            }
+        })));
+    }
+
+    /// A language whose Tab always inserts a tab.
+    private record FixedLanguage(String displayName) implements Language {
+
+        @Override
+        public String id() {
+            return "fixed";
+        }
+
+        @Override
+        public Set<String> extensions() {
+            return Set.of("fixed");
+        }
+
+        @Override
+        public EditingRules editingRules() {
+            return EditingRules.NONE.withIndent(IndentRule.fixed("\t"));
         }
     }
 }
