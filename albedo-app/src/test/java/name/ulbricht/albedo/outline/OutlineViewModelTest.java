@@ -155,8 +155,7 @@ final class OutlineViewModelTest {
         });
         assertFalse(onFx(() -> this.model.expanded(same)));
         open("two.alpha", "[same]\nb=2\n");
-        eventually("found", () -> this.model.shownProperty().get().getFirst().children().getFirst().symbol().name()
-                .equals("b"));
+        eventually("found", () -> names(this.model.shownProperty().get()).equals(List.of("same[b[]]")));
         assertTrue(onFx(() -> this.model.expanded(this.model.shownProperty().get().getFirst())),
                 "the same path in another document");
     }
