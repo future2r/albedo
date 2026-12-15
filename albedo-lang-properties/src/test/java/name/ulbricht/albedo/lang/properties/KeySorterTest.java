@@ -93,6 +93,13 @@ final class KeySorterTest {
     }
 
     @Test
+    void keysAreSortedWithoutRegardToCase() {
+        final var text = "b = 1\nC = 2\na = 3\nB = 4\nA = 5\nb = 6";
+        assertEquals("A = 5\na = 3\nB = 4\nb = 1\nb = 6\nC = 2", KeySorter.sortBlocks(text));
+        assertEquals("A = 5\na = 3\nB = 4\nb = 1\nb = 6\nC = 2", KeySorter.sortFile(text));
+    }
+
+    @Test
     void aTextWithoutPropertiesStaysAsItIs() {
         assertEquals("# only\n\n", KeySorter.sortFile("# only\n\n"));
         assertEquals("", KeySorter.sortBlocks(""));

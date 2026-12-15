@@ -223,14 +223,15 @@ final class Parser {
     // the warning of a name that an earlier member of the object has, with the removal of either member
     private Problem duplicate(final List<Member> members, final int index) {
         final var name = members.get(index).name();
-        final var warning = Problem.warning(name.start(), name.end() - name.start(), "warning.duplicate",
-                name.text(this.text));
         final var first = members.get(index).first();
-        final var line = this.text.substring(0, members.get(first).name().start()).chars().filter(c -> c == '\n')
-                .count() + 1;
+        final var line = String.valueOf(this.text.substring(0, members.get(first).name().start()).chars()
+                .filter(c -> c == '\n').count() + 1);
+        // the message has quotes of its own
+        final var warning = Problem.warning(name.start(), name.end() - name.start(), "warning.duplicate",
+                this.text.substring(name.start() + 1, name.end() - 1), line);
         final var fixes = new ArrayList<Fix>();
         removal(members, index, Texts.get("fix.removeMember")).ifPresent(fixes::add);
-        removal(members, first, Texts.format("fix.removeFirstMember", String.valueOf(line))).ifPresent(fixes::add);
+        removal(members, first, Texts.format("fix.removeFirstMember", line)).ifPresent(fixes::add);
         return warning.withFixes(fixes.toArray(Fix[]::new));
     }
 
@@ -372,7 +373,7 @@ final class Parser {
         if (at(close)) {
             // a comma before the closing bracket: JSON forbids it, JSON with comments only warns
             final var problem = this.comments
-                    ? Problem.warning(lexeme.start(), 1, "warning.trailingComma", "")
+                    ? Problem.warning(lexeme.start(), 1, "warning.trailingComma")
                     : Problem.error(lexeme.start(), 1, "error.trailingComma");
             note(problem.withFixes(Fix.delete(Texts.get("fix.removeComma"), lexeme.start(), 1)));
             advance();

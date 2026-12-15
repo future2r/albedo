@@ -78,15 +78,6 @@ public record EditorSettings(Optional<LineSeparator> newFileSeparator, OptionalI
         this(newFileSeparator, tabWidth, indent, fontFamily, fontSize, true);
     }
 
-    /// Returns the settings with brackets and quotes closed or not.
-    ///
-    /// @param closing whether they are closed as they are typed
-    /// @return the new settings
-    public EditorSettings withAutoClose(final boolean closing) {
-        return new EditorSettings(this.newFileSeparator, this.tabWidth, this.indent, this.fontFamily, this.fontSize,
-                closing);
-    }
-
     /// Tells whether a width of a tab is in range.
     ///
     /// @param columns the columns

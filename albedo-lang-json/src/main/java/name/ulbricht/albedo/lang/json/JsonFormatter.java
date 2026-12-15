@@ -17,7 +17,7 @@ import name.ulbricht.albedo.spi.Severity;
 record JsonFormatter(boolean comments) implements Formatter {
 
     /// How many spaces one level is indented.
-    static final FormatOption<Integer> INDENT = FormatOption.number("indent", Texts.get("option.indent"), 2, 1, 16);
+    static final FormatOption<Integer> INDENT = FormatOption.number("indent", Texts.get("option.indent"), 2, 1, 32);
 
     /// Whether the text is written on one line without spaces.
     static final FormatOption<Boolean> COMPACT = FormatOption.flag("compact", Texts.get("option.compact"), false);

@@ -10,7 +10,7 @@ public sealed interface IndentChoice {
     int MIN_SPACES = 1;
 
     /// The most spaces of one level.
-    int MAX_SPACES = 16;
+    int MAX_SPACES = EditorSettings.MAX_TAB_WIDTH;
 
     /// Indent as the language of the document does.
     IndentChoice LANGUAGE = new FollowLanguage();

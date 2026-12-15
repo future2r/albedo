@@ -17,7 +17,7 @@ final class PropertiesFormatter implements Formatter {
     static final FormatOption<Boolean> ALIGN = FormatOption.flag("align", Texts.get("option.align"), false);
 
     /// The indentation of the lines that go on from the line before.
-    static final FormatOption<Integer> INDENT = FormatOption.number("indent", Texts.get("option.indent"), 4, 0, 16);
+    static final FormatOption<Integer> INDENT = FormatOption.number("indent", Texts.get("option.indent"), 4, 0, 32);
 
     @Override
     public List<FormatOption<?>> options() {

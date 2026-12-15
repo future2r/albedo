@@ -41,8 +41,8 @@ final class HtmlValidatorTest {
     void anEndTagWithoutAnOpenElement() {
         final var text = "<div>x</dvi>";
         final var diagnostics = this.validator.validate(text);
-        assertEquals(List.of("1 WARNING <div> is not closed.",
-                "6 ERROR There is no open element <dvi> that this end tag closes."), describe(diagnostics));
+        assertEquals(List.of("1 WARNING <div> is not closed",
+                "6 ERROR There is no open element <dvi> that this end tag closes"), describe(diagnostics));
         assertValid(apply(text, fix(text, "Change to </div>")));
         assertEquals("<div>x", apply(text, fix(text, "Remove </dvi>")));
     }
@@ -50,7 +50,7 @@ final class HtmlValidatorTest {
     @Test
     void anEndTagOfAVoidElement() {
         final var text = "<p>a<br></br></p>";
-        assertEquals(List.of("8 ERROR <br> is a void element and has no end tag."),
+        assertEquals(List.of("8 ERROR <br> is a void element and has no end tag"),
                 describe(this.validator.validate(text)));
         assertValid(apply(text, fix(text, "Remove </br>")), "<p>a<br></p>");
     }
@@ -58,10 +58,10 @@ final class HtmlValidatorTest {
     @Test
     void anElementClosedByTheEndTagOfAnElementAroundIt() {
         final var text = "<b><i>x</b>";
-        assertEquals(List.of("7 WARNING <i> is not closed before </b>."), describe(this.validator.validate(text)));
+        assertEquals(List.of("7 WARNING <i> is not closed before </b>"), describe(this.validator.validate(text)));
         assertValid(apply(text, fix(text, "Insert </i> before")), "<b><i>x</i></b>");
         final var two = "<div><b><i>x</div>";
-        assertEquals(List.of("12 WARNING </i></b> are missing before </div>."),
+        assertEquals(List.of("12 WARNING </i></b> are missing before </div>"),
                 describe(this.validator.validate(two)));
         assertValid(apply(two, fix(two, "Insert </i></b> before")), "<div><b><i>x</i></b></div>");
     }
@@ -69,19 +69,19 @@ final class HtmlValidatorTest {
     @Test
     void elementsOpenAtTheEnd() {
         final var text = "<div>\n  <span>x\n";
-        assertEquals(List.of("1 WARNING <div> is not closed.", "9 WARNING <span> is not closed."),
+        assertEquals(List.of("1 WARNING <div> is not closed", "9 WARNING <span> is not closed"),
                 describe(this.validator.validate(text)));
         assertValid(apply(text, fix(text, "Add </span></div> at the end")), text + "</span></div>\n");
         final var inner = apply(text, fix(text, "Add </span> at the end"));
         assertEquals(text + "</span>\n", inner, "the inner element alone");
-        assertEquals(List.of("1 WARNING <div> is not closed."), describe(this.validator.validate(inner)));
+        assertEquals(List.of("1 WARNING <div> is not closed"), describe(this.validator.validate(inner)));
         assertValid("<ul><li>a<li>b</ul><p>x<p>y<table><tr><td>1</table>");
     }
 
     @Test
     void aSelfClosingTagOfAnHtmlElement() {
         final var text = "<div />text";
-        assertEquals(List.of("5 WARNING In HTML, /> does not close <div>; it stays open."),
+        assertEquals(List.of("5 WARNING In HTML, /> does not close <div>; it stays open"),
                 describe(this.validator.validate(text)));
         assertValid(apply(text, fix(text, "Write <div></div>")), "<div></div>text");
         assertValid("<br/><img src=x /><svg><path d=\"M0\"/></svg>");
@@ -90,7 +90,7 @@ final class HtmlValidatorTest {
     @Test
     void anAttributeTwice() {
         final var text = "<a href=\"x\" class=c HREF='y'>t</a>";
-        assertEquals(List.of("20 WARNING The attribute HREF is set twice; the browser ignores the second one."),
+        assertEquals(List.of("20 WARNING The attribute HREF is set twice; the browser ignores the second one"),
                 describe(this.validator.validate(text)));
         assertValid(apply(text, fix(text, "Remove the second HREF")), "<a href=\"x\" class=c>t</a>");
     }
@@ -98,22 +98,22 @@ final class HtmlValidatorTest {
     @Test
     void unknownNamedReferences() {
         final var text = "<p title=\"&bar;\">&foo; &amp; &#169; &euro;</p><script>a &baz; b</script>";
-        assertEquals(List.of("10 WARNING &bar; is not a character reference of HTML.",
-                "17 WARNING &foo; is not a character reference of HTML."), describe(this.validator.validate(text)));
+        assertEquals(List.of("10 WARNING &bar; is not a character reference of HTML",
+                "17 WARNING &foo; is not a character reference of HTML"), describe(this.validator.validate(text)));
         final var single = "<p>&foo;</p>";
         assertValid(apply(single, fix(single, "Write & as &amp;")), "<p>&amp;foo;</p>");
     }
 
     @Test
     void anIdTwice() {
-        assertEquals(List.of("21 WARNING The id \"a\" is used in line 1 already."),
+        assertEquals(List.of("21 WARNING The id \"a\" is used in line 1 already"),
                 describe(this.validator.validate("<p id=a></p>\n<div id=a></div><b id=b></b>")));
     }
 
     @Test
     void aDocumentWithoutItsType() {
         final var text = "<!-- c -->\n<html><body></body></html>";
-        assertEquals(List.of("12 WARNING The document has no <!DOCTYPE html>; browsers show it in quirks mode."),
+        assertEquals(List.of("12 WARNING The document has no <!DOCTYPE html>; browsers show it in quirks mode"),
                 describe(this.validator.validate(text)));
         assertValid(apply(text, fix(text, "Insert <!DOCTYPE html>")),
                 "<!-- c -->\n<!DOCTYPE html>\n<html><body></body></html>");
@@ -121,9 +121,9 @@ final class HtmlValidatorTest {
 
     @Test
     void tagsAndCommentsWithoutTheirEnd() {
-        assertEquals(List.of("0 ERROR This tag has no closing >."),
+        assertEquals(List.of("0 ERROR This tag has no closing >"),
                 describe(this.validator.validate("<p class=\"a>x")));
-        assertEquals(List.of("3 ERROR This comment is not closed with -->."),
+        assertEquals(List.of("3 ERROR This comment is not closed with -->"),
                 describe(this.validator.validate("<p><!-- x")));
     }
 

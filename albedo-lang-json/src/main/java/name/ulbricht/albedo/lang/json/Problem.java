@@ -12,9 +12,10 @@ import name.ulbricht.albedo.spi.Severity;
 /// @param length the number of characters, 0 for a position
 /// @param severity how serious it is
 /// @param key the key of the message in this module's texts
-/// @param argument the value of the message's placeholder, empty if it has none
+/// @param arguments the values of the placeholders of the message
 /// @param fixes the corrections, in the order of the menu
-record Problem(int offset, int length, Severity severity, String key, String argument, List<Fix> fixes) {
+record Problem(int offset, int length, Severity severity, String key, List<String> arguments,
+        List<Fix> fixes) {
 
     /// Checks the values.
     ///
@@ -22,9 +23,10 @@ record Problem(int offset, int length, Severity severity, String key, String arg
     /// @param length the number of characters
     /// @param severity how serious it is
     /// @param key the key of the message
-    /// @param argument the value of the message's placeholder
+    /// @param arguments the values of the placeholders of the message
     /// @param fixes the corrections
     Problem {
+        arguments = List.copyOf(arguments);
         fixes = List.copyOf(fixes);
     }
 
@@ -33,20 +35,10 @@ record Problem(int offset, int length, Severity severity, String key, String arg
     /// @param offset the index of its first character
     /// @param length the number of characters
     /// @param key the key of the message
-    /// @param argument the value of the message's placeholder
+    /// @param arguments the values of the placeholders of the message
     /// @return the error
-    static Problem error(final int offset, final int length, final String key, final String argument) {
-        return new Problem(offset, length, Severity.ERROR, key, argument, List.of());
-    }
-
-    /// Creates an error whose message has no placeholder.
-    ///
-    /// @param offset the index of its first character
-    /// @param length the number of characters
-    /// @param key the key of the message
-    /// @return the error
-    static Problem error(final int offset, final int length, final String key) {
-        return error(offset, length, key, "");
+    static Problem error(final int offset, final int length, final String key, final String... arguments) {
+        return new Problem(offset, length, Severity.ERROR, key, List.of(arguments), List.of());
     }
 
     /// Creates a warning.
@@ -54,10 +46,10 @@ record Problem(int offset, int length, Severity severity, String key, String arg
     /// @param offset the index of its first character
     /// @param length the number of characters
     /// @param key the key of the message
-    /// @param argument the value of the message's placeholder
+    /// @param arguments the values of the placeholders of the message
     /// @return the warning
-    static Problem warning(final int offset, final int length, final String key, final String argument) {
-        return new Problem(offset, length, Severity.WARNING, key, argument, List.of());
+    static Problem warning(final int offset, final int length, final String key, final String... arguments) {
+        return new Problem(offset, length, Severity.WARNING, key, List.of(arguments), List.of());
     }
 
     /// Returns this problem with corrections.
@@ -65,14 +57,14 @@ record Problem(int offset, int length, Severity severity, String key, String arg
     /// @param newFixes the corrections, in the order of the menu
     /// @return the problem with them
     Problem withFixes(final Fix... newFixes) {
-        return new Problem(this.offset, this.length, this.severity, this.key, this.argument, List.of(newFixes));
+        return new Problem(this.offset, this.length, this.severity, this.key, this.arguments, List.of(newFixes));
     }
 
     /// Returns the message for the default locale.
     ///
     /// @return the message
     String message() {
-        return Texts.format(this.key, this.argument);
+        return Texts.format(this.key, this.arguments.toArray());
     }
 
     /// Returns the problem as the IDE shows it.

@@ -94,16 +94,13 @@ final class MarkdownValidator implements Validator {
         var previous = 0;
         for (final var heading : document.headings()) {
             if (previous > 0 && heading.level() > previous + 1) {
-                final var diagnostic = new Diagnostic(heading.titleOffset(), heading.title().length(),
-                        Severity.WARNING, Texts.format("warning.headingLevel", heading.level(), previous));
-                if (heading.atx()) {
-                    final var entry = document.lines().get(heading.first());
-                    final var marker = entry.offset() + entry.line().markerStart();
-                    diagnostics.add(diagnostic.withFixes(Fix.replace(Texts.format("fix.headingLevel", previous + 1),
-                            marker, heading.level(), "#".repeat(previous + 1))));
-                } else {
-                    diagnostics.add(diagnostic);
-                }
+                // only `#` starts a heading below level 2, so its marker can be shortened
+                final var entry = document.lines().get(heading.first());
+                final var marker = entry.offset() + entry.line().markerStart();
+                diagnostics.add(new Diagnostic(heading.titleOffset(), heading.title().length(), Severity.WARNING,
+                        Texts.format("warning.headingLevel", heading.level(), previous)).withFixes(
+                                Fix.replace(Texts.format("fix.headingLevel", previous + 1), marker,
+                                        heading.level(), "#".repeat(previous + 1))));
             }
             previous = heading.level();
         }

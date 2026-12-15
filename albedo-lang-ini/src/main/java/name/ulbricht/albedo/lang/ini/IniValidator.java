@@ -140,6 +140,11 @@ final class IniValidator implements Validator {
             return;
         }
         if (values.get().accepts(entry.value())) {
+            if (EditorConfigProperties.isTooWide(entry.key(), entry.value())) {
+                diagnostics.add(new Diagnostic(entry.valueStart(), entry.valueEnd() - entry.valueStart(),
+                        Severity.WARNING, Texts.format("diagnostic.tooWide", entry.key(),
+                                EditorConfigProperties.MAX_WIDTH)));
+            }
             return;
         }
         final var message = entry.value().isEmpty()

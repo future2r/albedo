@@ -73,7 +73,7 @@ final class TableValidatorTest {
         final var text = "a,b,c\n1\n";
         final var problem = single(text);
         assertEquals(Severity.WARNING, problem.severity());
-        assertEquals("Fields in this row: 1, in the heading: 3", problem.message());
+        assertEquals("Fields in this row: 1, in the header: 3", problem.message());
         assertEquals(7, problem.offset());
         assertEquals(0, problem.length());
         assertEquals("a,b,c\n1,,\n", apply(text, problem.fixes().getFirst()));

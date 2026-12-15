@@ -141,10 +141,10 @@ final class Schemas {
             final var name = Optional.ofNullable(problem.getSystemId()).filter(id -> id.startsWith(BASE))
                     .map(id -> id.substring(BASE.length())).orElse(first);
             return new Compiled(Map.copyOf(read), resolver.missing(), Optional.empty(), Optional.of(
-                    new Problem(name, Texts.format("schema.invalid", name, String.valueOf(problem.getMessage())))));
+                    new Problem(name, Texts.format("schema.invalid", name, Wellformedness.message(problem)))));
         } catch (final SAXException problem) {
             return new Compiled(Map.copyOf(read), resolver.missing(), Optional.empty(), Optional.of(
-                    new Problem(first, Texts.format("schema.invalid", first, String.valueOf(problem.getMessage())))));
+                    new Problem(first, Texts.format("schema.invalid", first, Wellformedness.message(problem)))));
         }
     }
 

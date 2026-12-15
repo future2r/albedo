@@ -165,7 +165,9 @@ final class YamlValidatorTest {
         final var problem = only(this.validator.validate(text));
         assertEquals(List.of(text.lastIndexOf('a'), 1, Severity.ERROR),
                 List.of(problem.offset(), problem.length(), problem.severity()));
-        assertEquals("Duplicate key a, as in line 1", problem.message());
+        assertEquals("Duplicate key \"a\", already in line 1", problem.message());
+        assertEquals("Duplicate key \"a\", already in line 1",
+                this.validator.validate("a: 1\n\"a\": 2\n").getFirst().message(), "not quoted twice");
         assertEquals("a: 1\nb:\n  x: 1\n", apply(text, problem.fixes().get(0)));
         assertEquals("b:\n  x: 1\na: 2\n", apply(text, problem.fixes().get(1)));
 

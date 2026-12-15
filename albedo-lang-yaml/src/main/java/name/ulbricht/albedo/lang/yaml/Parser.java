@@ -683,7 +683,9 @@ final class Parser {
             if (earlier == null) {
                 continue;
             }
-            final var written = this.text.substring(key.start(), key.end());
+            // without its quotes, since the message has its own
+            final var written = this.text.substring(key.start(), key.end())
+                    .replaceFirst("(?s)^([\"'])(.*)\\1$", "$2");
             final var line = String.valueOf(line(entries.get(earlier).start()) + 1);
             final var fixes = new ArrayList<Fix>();
             if (removals.get(at) != null) {

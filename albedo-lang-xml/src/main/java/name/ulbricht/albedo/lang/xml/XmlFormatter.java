@@ -29,7 +29,7 @@ import name.ulbricht.albedo.spi.Formatter;
 final class XmlFormatter implements Formatter {
 
     /// How many spaces one level is indented.
-    static final FormatOption<Integer> INDENT = FormatOption.number("indent", Texts.get("option.indent"), 2, 1, 16);
+    static final FormatOption<Integer> INDENT = FormatOption.number("indent", Texts.get("option.indent"), 2, 1, 32);
 
     /// Whether everything is written without white space between the items.
     static final FormatOption<Boolean> COMPACT = FormatOption.flag("compact", Texts.get("option.compact"), false);

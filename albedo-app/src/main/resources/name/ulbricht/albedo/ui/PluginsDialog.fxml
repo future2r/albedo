@@ -42,9 +42,9 @@
                         <Label text="%plugins.none"/>
                     </placeholder>
                     <columns>
-                        <TableColumn fx:id="enabledColumn" text="%plugins.column.enabled" prefWidth="40" minWidth="40" maxWidth="40"
+                        <TableColumn fx:id="enabledColumn" text="%plugins.column.enabled" prefWidth="76" minWidth="76" maxWidth="76"
                                      editable="true" sortable="false"/>
-                        <TableColumn fx:id="nameColumn" text="%plugins.column.name" prefWidth="270"/>
+                        <TableColumn fx:id="nameColumn" text="%plugins.column.name" prefWidth="234"/>
                         <TableColumn fx:id="versionColumn" text="%plugins.column.version" prefWidth="110"/>
                         <TableColumn fx:id="languagesColumn" text="%plugins.column.languages" prefWidth="150"/>
                         <TableColumn fx:id="stateColumn" text="%plugins.column.state" prefWidth="100"/>

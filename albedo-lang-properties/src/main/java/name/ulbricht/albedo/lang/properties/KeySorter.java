@@ -4,13 +4,15 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
-/// Sorts the properties of a text by their keys, in the order of [String#compareTo] of the keys without their escapes.
-/// The sort is stable, so of a key that appears twice the last one still counts. A property moves with all its lines,
-/// as they are written; what `java.util.Properties` reads stays the same.
+/// Sorts the properties of a text alphabetically by their keys without their escapes and without regard to case; keys
+/// that differ only in case are ordered by their characters, upper case first. The sort is stable, so of a key that
+/// appears twice the last one still counts. A property moves with all its lines, as they are written; what
+/// `java.util.Properties` reads stays the same.
 final class KeySorter {
 
     private static final Comparator<Entries.Property> BY_KEY =
-            Comparator.comparing(property -> Syntax.unescape(property.rawKey()));
+            Comparator.comparing(property -> Syntax.unescape(property.rawKey()),
+                    String.CASE_INSENSITIVE_ORDER.thenComparing(Comparator.naturalOrder()));
 
     private KeySorter() {
     }

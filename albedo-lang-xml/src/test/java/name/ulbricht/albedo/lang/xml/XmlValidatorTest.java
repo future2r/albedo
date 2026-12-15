@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.lang.xml;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Locale;
@@ -41,6 +42,7 @@ final class XmlValidatorTest {
         final var problems = this.validator.validate("<a>\n  <b>\n</a>");
         assertEquals(1, problems.size());
         assertEquals(Severity.ERROR, problems.getFirst().severity());
+        assertTrue(problems.getFirst().message().endsWith("\"</b>\""), "without the full stop of the parser");
         assertEquals(List.of(2), problems.stream().map(problem -> lineOf("<a>\n  <b>\n</a>", problem)).toList());
     }
 

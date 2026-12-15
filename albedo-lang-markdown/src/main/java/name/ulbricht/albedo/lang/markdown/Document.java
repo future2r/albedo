@@ -84,7 +84,7 @@ final class Document {
             if (line.kind() == Kind.HEADING) {
                 headings.add(new Heading(entry.index(), entry.index(), line.level(),
                         entry.text().substring(line.contentStart(), line.contentEnd()), entry.offset(),
-                        entry.offset() + line.contentStart(), true));
+                        entry.offset() + line.contentStart()));
             } else if (line.kind() == Kind.UNDERLINE) {
                 var first = entry.index() - 1;
                 while (first > 0 && this.lines.get(first - 1).line().kind() == Kind.TEXT) {
@@ -96,7 +96,7 @@ final class Document {
                 }
                 final var start = this.lines.get(first);
                 headings.add(new Heading(first, entry.index(), line.level(), title.toString(), start.offset(),
-                        start.offset() + start.line().contentStart(), false));
+                        start.offset() + start.line().contentStart()));
             }
         }
         return List.copyOf(headings);
@@ -143,7 +143,6 @@ final class Document {
     /// @param title the title as written, with its inline markup
     /// @param offset the index of the start of its first line in the text
     /// @param titleOffset the index of the first character of the title in the text
-    /// @param atx `true` if it starts with `#`, `false` if it is underlined
-    record Heading(int first, int last, int level, String title, int offset, int titleOffset, boolean atx) {
+    record Heading(int first, int last, int level, String title, int offset, int titleOffset) {
     }
 }

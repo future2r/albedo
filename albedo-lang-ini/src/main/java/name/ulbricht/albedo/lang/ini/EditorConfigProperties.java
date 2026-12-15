@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /// The properties of the EditorConfig specification and the values they take. Keys and values are compared without
@@ -15,7 +16,11 @@ final class EditorConfigProperties {
     /// The key that ends the search for EditorConfig files; it counts only before the first section.
     static final String ROOT = "root";
 
+    /// The widest indentation or tab in columns that Albedo follows; the specification knows no limit.
+    static final int MAX_WIDTH = 32;
+
     private static final Pattern POSITIVE = Pattern.compile("[1-9]\\d{0,8}");
+    private static final Set<String> WIDTHS = Set.of("indent_size", "tab_width");
     private static final Map<String, Values> KNOWN = known();
 
     private EditorConfigProperties() {
@@ -35,6 +40,16 @@ final class EditorConfigProperties {
     /// @return `true` if it is
     static boolean isKnown(final String key) {
         return KNOWN.containsKey(Lines.normalize(key));
+    }
+
+    /// Tells whether a value is a width the specification allows but Albedo does not follow.
+    ///
+    /// @param key the key, in any case
+    /// @param value a value the property takes
+    /// @return `true` for an indentation or a tab of more than [#MAX_WIDTH] columns
+    static boolean isTooWide(final String key, final String value) {
+        return WIDTHS.contains(Lines.normalize(key)) && POSITIVE.matcher(value).matches()
+                && Integer.parseInt(value) > MAX_WIDTH;
     }
 
     /// Finds the known property that a key of a section probably means, one or two characters away from it; that is

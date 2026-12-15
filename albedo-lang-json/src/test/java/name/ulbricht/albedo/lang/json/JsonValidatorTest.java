@@ -63,7 +63,7 @@ final class JsonValidatorTest {
     void theFirstErrorOfTheStructureEndsTheCheck() {
         assertEquals(List.of(new Diagnostic(8, 3, Severity.ERROR, "\",\" or \"}\" expected")),
                 plain(this.json.validate("{\"a\": 1 \"b\": 2 \"c\"}")));
-        assertEquals(List.of(new Diagnostic(1, 1, Severity.ERROR, "Name in double quotes expected")),
+        assertEquals(List.of(new Diagnostic(1, 1, Severity.ERROR, "Key in double quotes expected")),
                 plain(this.json.validate("{1: 1}")));
         assertEquals(List.of("Unknown word \"a\"; JSON knows true, false and null"),
                 this.json.validate("{a: 1}").stream().map(Diagnostic::message).toList(), "one problem at one place");
@@ -89,9 +89,9 @@ final class JsonValidatorTest {
 
     @Test
     void namesThatAnObjectHasTwiceAreWarnings() {
-        assertEquals(List.of(new Diagnostic(9, 3, Severity.WARNING, "Duplicate name \"a\"")),
+        assertEquals(List.of(new Diagnostic(9, 3, Severity.WARNING, "Duplicate key \"a\", already in line 1")),
                 plain(this.json.validate("{\"a\": 1, \"a\": {\"a\": 2}}")));
-        assertEquals(List.of(new Diagnostic(9, 8, Severity.WARNING, "Duplicate name \"\\u0061\"")),
+        assertEquals(List.of(new Diagnostic(9, 8, Severity.WARNING, "Duplicate key \"\\u0061\", already in line 1")),
                 plain(this.json.validate("{\"a\": 1, \"\\u0061\": 2}")), "the same name, written with an escape");
         final var many = "{" + "\"a\": 1, ".repeat(3 * Lexer.MAX_PROBLEMS) + "\"b\": 2}";
         assertEquals(Lexer.MAX_PROBLEMS, this.json.validate(many).size(), "a limited number");
@@ -115,7 +115,7 @@ final class JsonValidatorTest {
     void eitherMemberOfADuplicateNameIsRemoved() {
         final var text = "{\n  \"a\": 1,\n  \"b\": 2,\n  \"a\": {\"c\": 3}\n}";
         final var fixes = this.json.validate(text).getFirst().fixes();
-        assertEquals(List.of("Remove this member", "Remove the member in line 2"),
+        assertEquals(List.of("Remove this entry", "Remove the entry in line 2"),
                 fixes.stream().map(Fix::title).toList());
         assertEquals("{\n  \"a\": 1,\n  \"b\": 2\n}", apply(text, fixes.get(0)), "the last one with the comma before");
         assertEquals("{\n  \"b\": 2,\n  \"a\": {\"c\": 3}\n}", apply(text, fixes.get(1)), "with the comma after");
@@ -123,12 +123,12 @@ final class JsonValidatorTest {
         assertEquals(List.of(), this.json.validate(apply(text, fixes.get(1))));
         final var unfinished = "{\"a\": 1, \"a\": 2";
         final var removals = this.json.validate(unfinished).stream().flatMap(problem -> problem.fixes().stream())
-                .filter(fix -> fix.title().equals("Remove this member")).toList();
+                .filter(fix -> fix.title().equals("Remove this entry")).toList();
         assertEquals(List.of("{\"a\": 1"), removals.stream().map(fix -> apply(unfinished, fix)).toList(),
                 "the last member of an unfinished text goes with its value");
         final var inside = "{\"a\": 1, \"a\": 2, \"b\": 3}";
-        assertFixed(this.json, inside, "Remove this member", "{\"a\": 1, \"b\": 3}");
-        assertEquals(List.of("Remove the member in line 1"),
+        assertFixed(this.json, inside, "Remove this entry", "{\"a\": 1, \"b\": 3}");
+        assertEquals(List.of("Remove the entry in line 1"),
                 this.json.validate("{\"a\": 1, \"a\": [").stream().flatMap(problem -> problem.fixes().stream())
                         .map(Fix::title).filter(title -> title.startsWith("Remove")).toList(),
                 "a member whose value is not read cannot be removed");
@@ -143,15 +143,15 @@ final class JsonValidatorTest {
 
     @Test
     void theCommentsOfOtherMembersStayWhenAMemberIsRemoved() {
-        assertFixed(this.jsonc, "{\n  \"a\": 1,\n  \"a\": 2, // two\n  // about b\n  \"b\": 3\n}", "Remove this member",
+        assertFixed(this.jsonc, "{\n  \"a\": 1,\n  \"a\": 2, // two\n  // about b\n  \"b\": 3\n}", "Remove this entry",
                 "{\n  \"a\": 1,\n  // about b\n  \"b\": 3\n}");
-        assertFixed(this.jsonc, "{\"a\": 1, \"a\": 2, /* b */ \"b\": 3}", "Remove this member",
+        assertFixed(this.jsonc, "{\"a\": 1, \"a\": 2, /* b */ \"b\": 3}", "Remove this entry",
                 "{\"a\": 1, /* b */ \"b\": 3}");
-        assertFixed(this.jsonc, "{\n  \"a\": 1, // one\n  \"a\": 2\n}", "Remove this member",
+        assertFixed(this.jsonc, "{\n  \"a\": 1, // one\n  \"a\": 2\n}", "Remove this entry",
                 "{\n  \"a\": 1 // one\n}");
-        assertFixed(this.jsonc, "{\n  \"a\": 1, // one\n  \"a\": 2 }", "Remove this member",
+        assertFixed(this.jsonc, "{\n  \"a\": 1, // one\n  \"a\": 2 }", "Remove this entry",
                 "{\n  \"a\": 1 // one\n   }");
-        assertFixed(this.jsonc, "{\"a\": 1 /* one */, \"a\": 2}", "Remove this member", "{\"a\": 1 /* one */}");
+        assertFixed(this.jsonc, "{\"a\": 1 /* one */, \"a\": 2}", "Remove this entry", "{\"a\": 1 /* one */}");
         final var first = "{\n  \"a\": 1,\n  // about b\n  \"b\": 2,\n  \"a\": 3\n}";
         assertEquals("{\n  // about b\n  \"b\": 2,\n  \"a\": 3\n}",
                 apply(first, this.jsonc.validate(first).getFirst().fixes().get(1)));

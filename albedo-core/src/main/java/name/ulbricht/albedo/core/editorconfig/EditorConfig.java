@@ -10,13 +10,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 
+import name.ulbricht.albedo.core.settings.EditorSettings;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 
 /// The EditorConfig properties that apply to one file, as [EditorConfigLookup] finds them.
 ///
 /// Only the properties Albedo knows are read from the values; a value Albedo does not understand counts as not
-/// set. Every value is kept, though, so the user can see what applies.
+/// set, and so does a width of more than [EditorSettings#MAX_TAB_WIDTH] columns. Every value is kept, though, so the
+/// user can see what applies.
 ///
 /// @param values the properties by their keys in lower case, in the order they were set; `unset` values are left
 ///     out
@@ -26,8 +28,6 @@ public record EditorConfig(Map<String, String> values, List<Path> sources) {
     /// No EditorConfig file applies.
     public static final EditorConfig NONE = new EditorConfig(Map.of(), List.of());
 
-    // more than this many columns of indentation is not taken
-    private static final int MAX_SIZE = 64;
     // the spaces of one level in place of a tab when nothing else gives their number
     private static final int DEFAULT_SPACES = 4;
 
@@ -169,7 +169,7 @@ public record EditorConfig(Map<String, String> values, List<Path> sources) {
             return OptionalInt.empty();
         }
         final var number = Integer.parseInt(value.get());
-        return number < 1 || number > MAX_SIZE ? OptionalInt.empty() : OptionalInt.of(number);
+        return EditorSettings.validTabWidth(number) ? OptionalInt.of(number) : OptionalInt.empty();
     }
 
     /// How lines are indented.

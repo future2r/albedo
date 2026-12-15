@@ -60,13 +60,6 @@ public final class ThemeManager {
         return this.theme;
     }
 
-    /// Whether the dark colours are in effect.
-    ///
-    /// @return a binding that is `true` while the theme is dark
-    public BooleanBinding darkProperty() {
-        return this.dark;
-    }
-
     /// Styles a scene: adds the stylesheet and keeps the style class of its root in step with the theme.
     ///
     /// @param scene the scene

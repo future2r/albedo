@@ -743,13 +743,6 @@ public final class EditorView {
         this.closers = AutoClose.Closers.NONE;
     }
 
-    /// Tells whether brackets and quotes are closed as they are typed.
-    ///
-    /// @return `true` if they are
-    public boolean autoCloses() {
-        return this.autoClose;
-    }
-
     /// Lets long lines continue in the next row instead of running beyond the right edge, or stops it. While the
     /// editor is compared with a file, its lines do not wrap, so that they stay next to the lines of the file.
     ///

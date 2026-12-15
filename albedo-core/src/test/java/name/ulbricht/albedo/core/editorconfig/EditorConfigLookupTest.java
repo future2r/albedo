@@ -15,6 +15,8 @@ import java.util.Optional;
 import java.util.OptionalInt;
 
 import name.ulbricht.albedo.core.editorconfig.EditorConfig.IndentStyle;
+import name.ulbricht.albedo.core.settings.EditorSettings;
+import name.ulbricht.albedo.core.settings.IndentChoice;
 import name.ulbricht.albedo.core.text.Encoding;
 import name.ulbricht.albedo.core.text.LineSeparator;
 
@@ -118,6 +120,12 @@ final class EditorConfigLookupTest {
                 values("charset", "utf-16le").charset());
         assertEquals(OptionalInt.empty(), values("indent_size", "0").indentSize());
         assertEquals(OptionalInt.empty(), values("indent_size", "x").indentSize());
+        final var widest = EditorSettings.MAX_TAB_WIDTH;
+        assertEquals(IndentChoice.MAX_SPACES, widest, "one limit for the settings and EditorConfig");
+        assertEquals(OptionalInt.of(widest), values("indent_size", "" + widest).indentSize());
+        assertEquals(OptionalInt.empty(), values("indent_size", "" + (widest + 1)).indentSize());
+        assertEquals(OptionalInt.of(widest), values("tab_width", "" + widest).tabWidth());
+        assertEquals(OptionalInt.empty(), values("tab_width", "" + (widest + 1)).tabWidth());
         assertEquals(OptionalInt.of(3), values("indent_size", "3").tabWidth(), "the indentation without a tab width");
     }
 

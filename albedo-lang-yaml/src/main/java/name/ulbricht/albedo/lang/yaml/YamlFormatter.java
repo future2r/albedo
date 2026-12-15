@@ -24,7 +24,7 @@ import name.ulbricht.albedo.spi.Formatter;
 final class YamlFormatter implements Formatter {
 
     /// The number of spaces of one level.
-    static final FormatOption<Integer> INDENT = FormatOption.number("indent", Texts.get("option.indent"), 2, 1, 16);
+    static final FormatOption<Integer> INDENT = FormatOption.number("indent", Texts.get("option.indent"), 2, 1, 32);
 
     /// Whether a sequence that is the value of a key is indented below it.
     static final FormatOption<Boolean> SEQUENCES = FormatOption.flag("sequences", Texts.get("option.sequences"),

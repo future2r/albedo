@@ -87,10 +87,19 @@ final class Wellformedness {
             reader.parse(source);
             return Optional.empty();
         } catch (final SAXParseException problem) {
-            return Optional.of(new Error(tracker.offset(text, problem), String.valueOf(problem.getMessage())));
+            return Optional.of(new Error(tracker.offset(text, problem), message(problem)));
         } catch (final SAXException | ParserConfigurationException | IOException problem) {
-            return Optional.of(new Error(0, String.valueOf(problem.getMessage())));
+            return Optional.of(new Error(0, message(problem)));
         }
+    }
+
+    /// Returns the message of the parser in the form of the other messages, without the full stop at its end.
+    ///
+    /// @param problem what the parser reports
+    /// @return its message
+    static String message(final Exception problem) {
+        final var message = String.valueOf(problem.getMessage()).strip();
+        return message.endsWith(".") ? message.substring(0, message.length() - 1) : message;
     }
 
     // the parser counts lines and columns from 1 and stops after the character it could not take
@@ -135,7 +144,7 @@ final class Wellformedness {
         public void error(final SAXParseException exception) {
             // errors of validity, which only a schema brings
             this.invalid.filter(errors -> errors.size() < MAX_INVALID).ifPresent(errors ->
-                    errors.add(new Error(offset(this.text, exception), String.valueOf(exception.getMessage()))));
+                    errors.add(new Error(offset(this.text, exception), message(exception))));
         }
 
         @Override

@@ -145,6 +145,17 @@ final class IniValidatorTest {
     }
 
     @Test
+    void aWidthThatAlbedoDoesNotFollowIsAWarning() {
+        assertEquals(List.of(), this.editorConfig.validate("[*]\nindent_size = 32\ntab_width = 32\n"));
+        final var problem = only(this.editorConfig.validate("[*]\nindent_size = 33"));
+        assertEquals(List.of(18, 2, Severity.WARNING),
+                List.of(problem.offset(), problem.length(), problem.severity()));
+        assertEquals("Albedo follows indent_size only up to 32 columns", problem.message());
+        assertEquals(1, this.editorConfig.validate("[*]\nTab_Width = 999999999").size());
+        assertEquals(List.of(), this.editorConfig.validate("[*]\nmax_line_length = 120"), "no width of a level");
+    }
+
+    @Test
     void aMisspeltPropertyIsAWarning() {
         final var text = "[*]\nindnet_style = tab";
         final var problem = only(this.editorConfig.validate(text));

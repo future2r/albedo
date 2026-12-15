@@ -85,7 +85,7 @@ final class StatusBarViewModelTest {
     @Test
     void indents() {
         assertEquals("Spaces: 4", StatusBarViewModel.indent(new Indent("    ", 8, Indent.Source.LANGUAGE)));
-        assertEquals("Tab Size: 3", StatusBarViewModel.indent(new Indent("\t", 3, Indent.Source.EDITOR_CONFIG)));
+        assertEquals("Tab Width: 3", StatusBarViewModel.indent(new Indent("\t", 3, Indent.Source.EDITOR_CONFIG)));
     }
 
     @Test
@@ -100,7 +100,7 @@ final class StatusBarViewModelTest {
             final var model = onFx(() -> new StatusBarViewModel(tabs, tasks));
             await(onFx(() -> tabs.open(List.of(file))));
             // plain text indents with tabs, which the size of the EditorConfig file does not change
-            assertEquals("Tab Size: 3", onFx(() -> model.indentProperty().getValue()));
+            assertEquals("Tab Width: 3", onFx(() -> model.indentProperty().getValue()));
             assertEquals(false, onFx(() -> model.configuredProperty().getValue()));
 
             final var entries = onFx(model::indentEntries);

@@ -96,7 +96,8 @@ final class SettingsStoreTest {
 
         final var tabs = new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.TABS,
                 Optional.empty(), OptionalDouble.empty());
-        this.store.editorSettings(tabs.withAutoClose(false));
+        this.store.editorSettings(new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.TABS,
+                Optional.empty(), OptionalDouble.empty(), false));
         assertFalse(this.store.editorSettings().autoClose());
         this.store.editorSettings(tabs);
         assertEquals(tabs, this.store.editorSettings(), "values that are empty again are removed");

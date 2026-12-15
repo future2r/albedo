@@ -81,6 +81,6 @@ final class LogLanguageTest {
         final var english = ResourceBundle.getBundle("name.ulbricht.albedo.lang.log.messages", Locale.ROOT);
         final var german = ResourceBundle.getBundle("name.ulbricht.albedo.lang.log.messages", Locale.GERMAN);
         assertEquals(english.keySet(), german.keySet());
-        assertEquals("Das Log enthält keine Warnung und keinen Fehler.", german.getString("command.noWarnings"));
+        assertEquals("Das Log enthält keine Warnung und keinen Fehler", german.getString("command.noWarnings"));
     }
 }
