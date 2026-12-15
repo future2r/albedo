@@ -43,6 +43,7 @@
         <module>albedo-lang-html</module>
         <module>albedo-lang-yaml</module>
         <module>albedo-dist</module>
+        <module>albedo-e2e</module>
     </modules>
 
     <properties>
@@ -229,6 +230,12 @@
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-surefire-plugin</artifactId>
+                    <version>${maven-surefire-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-failsafe-plugin</artifactId>
+                    <!-- released together with Surefire -->
                     <version>${maven-surefire-plugin.version}</version>
                 </plugin>
                 <plugin>

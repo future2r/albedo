@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>name.ulbricht</groupId>
+        <artifactId>albedo</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>albedo-e2e</artifactId>
+
+    <name>Albedo End-to-End Tests</name>
+    <description>Runs the whole application with its language plugins, without a display, and operates it like a user</description>
+
+    <properties>
+        <!-- only the module descriptor is main code -->
+        <maven.javadoc.skip>true</maven.javadoc.skip>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-app</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-core</artifactId>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <!-- built before this module: the tests load the language modules from its plugin folder, not as dependencies -->
+        <dependency>
+            <groupId>name.ulbricht</groupId>
+            <artifactId>albedo-dist</artifactId>
+            <version>${project.version}</version>
+            <type>pom</type>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Albedo exports its entry point only to JavaFX; the tests start it. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <compilerArgs combine.children="append">
+                        <arg>--add-exports</arg>
+                        <arg>${main.module}/${main.module}=${main.module}.e2e</arg>
+                    </compilerArgs>
+                </configuration>
+            </plugin>
+            <!--
+                The tests (*IT) run after the phase package, in which albedo-dist fills its plugin folder. JavaFX starts
+                an application once per JVM, so every test class gets a JVM of its own. The preferences are in memory:
+                the tests never touch the settings of the user.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-failsafe-plugin</artifactId>
+                <configuration>
+                    <classesDirectory>${project.build.outputDirectory}</classesDirectory>
+                    <reuseForks>false</reuseForks>
+                    <argLine>${jvm.options}
+                        -Dglass.platform=Headless
+                        -Duser.language=en
+                        -Djava.util.prefs.PreferencesFactory=name.ulbricht.albedo.e2e.TestPreferencesFactory
+                        --add-exports ${main.module}/${main.module}=${main.module}.e2e
+                        --add-exports ${main.module}.e2e/${main.module}.e2e=java.prefs</argLine>
+                    <systemPropertyVariables>
+                        <albedo.plugins>${project.basedir}/../albedo-dist/target/plugins</albedo.plugins>
+                    </systemPropertyVariables>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

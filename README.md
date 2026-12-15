@@ -445,7 +445,8 @@ Maven itself is provided by the Maven Wrapper.
 
 | Command | Result |
 |---|---|
-| `./mvnw verify` | Compiles every module (warnings are errors), checks the code style with Checkstyle, runs the tests, checks the Javadoc for completeness |
+| `./mvnw verify` | Compiles every module (warnings are errors), checks the code style with Checkstyle, runs the tests and the end-to-end tests, checks the Javadoc for completeness |
+| `./mvnw verify -pl albedo-e2e -am -Dtest=NoUnitTest -Dsurefire.failIfNoSpecifiedTests=false` | Runs only the end-to-end tests |
 | `./mvnw -pl albedo-dist -am package -DskipTests exec:exec` | Starts Albedo with the language plugins of `albedo-dist/target/plugins` |
 | `./mvnw -Ppackage package` | Runtime image (`albedo-dist/target/image`), application in `albedo-dist/target/dist` and its ZIP: on Windows the folder `Albedo` with `Albedo.exe`, on Linux `Albedo/bin`, on macOS `Albedo.app/Contents/MacOS`, each with the launcher and the folder `plugins` |
 
@@ -453,6 +454,11 @@ On Windows use `mvnw.cmd` instead of `./mvnw`.
 
 Render the user interface as PNG, in the light and in the dark theme, without opening a window:
 `./mvnw test -pl albedo-app -am -Dtest=ScreenshotTest -Dsurefire.failIfNoSpecifiedTests=false -Dshots=<directory>`.
+
+The end-to-end tests in `albedo-e2e` start the whole application with the language plugins of
+`albedo-dist/target/plugins` and operate it with mouse and keyboard, by the robot of JavaFX. They run on the headless
+platform of JavaFX, so no window opens, and keep the preferences in memory. The headless platform has no file dialogs
+and no shortcuts that are characters, such as Ctrl++; the tests do without them.
 
 ## Releases
 
