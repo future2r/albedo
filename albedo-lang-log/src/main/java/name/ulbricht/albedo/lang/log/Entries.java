@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 
-/// Splits a log into its entries. An entry starts with a header line (see [Lines]) and takes every following line
+/// Splits a log into its entries. An entry starts with a header line (see [LogLines]) and takes every following line
 /// that is no header, such as the lines of a stack trace; blank lines at its end do not count. Lines before the first
 /// header belong to no entry.
 ///
@@ -41,7 +41,7 @@ final class Entries {
             final var newline = text.indexOf('\n', start);
             final var end = newline < 0 ? text.length() : newline;
             final var line = text.substring(start, end);
-            final var header = Lines.header(line);
+            final var header = LogLines.header(line);
             if (header.isPresent()) {
                 if (current != null && current.takesLevelOf(header.get())) {
                     current.levelLine(start, header.get());
@@ -113,7 +113,7 @@ final class Entries {
 
         private String message;
 
-        Builder(final String text, final int start, final Lines.Header header) {
+        Builder(final String text, final int start, final LogLines.Header header) {
             this.text = text;
             this.start = start;
             this.timestamp = header.timestamp();
@@ -124,17 +124,17 @@ final class Entries {
 
         /// Tells whether a header right below the first line of `java.util.logging` is its level line, such as
         /// `SEVERE: Disk full`.
-        boolean takesLevelOf(final Lines.Header header) {
+        boolean takesLevelOf(final LogLines.Header header) {
             return this.jul && this.lines == 1 && this.level.isEmpty()
                     && header.timestamp().isEmpty() && header.level().isPresent();
         }
 
-        void levelLine(final int lineStart, final Lines.Header header) {
+        void levelLine(final int lineStart, final LogLines.Header header) {
             this.level = header.level();
             this.message = message(lineStart, header);
         }
 
-        private String message(final int lineStart, final Lines.Header header) {
+        private String message(final int lineStart, final LogLines.Header header) {
             final var newline = this.text.indexOf('\n', lineStart);
             final var lineEnd = newline < 0 ? this.text.length() : newline;
             return this.text.substring(lineStart + header.messageStart(), lineEnd).strip();

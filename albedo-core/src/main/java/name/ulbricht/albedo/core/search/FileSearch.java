@@ -82,7 +82,7 @@ public final class FileSearch {
     /// @return what was searched and found
     /// @throws IOException if the folder cannot be read
     public Summary search(final Path root, final Pattern pattern, final FileFilter filter,
-            final Map<Path, OpenText> open, final Consumer<FileResult> results) throws IOException {
+            final Map<Path, OpenText> open, final Consumer<FileMatches> results) throws IOException {
         Blocking.check("Searching in " + root);
         final var skipped = new ArrayList<Skipped>();
         final var files = files(root, filter, skipped);
@@ -122,7 +122,7 @@ public final class FileSearch {
             }
             found += matches.size();
             withMatches++;
-            results.accept(new FileResult(file, text != null && text.unsaved(), byLine(lines, matches)));
+            results.accept(new FileMatches(file, text != null && text.unsaved(), byLine(lines, matches)));
         }
         TaskService.progress(files.size(), files.size());
         return new Summary(looked, withMatches, found, skipped, truncated);
@@ -158,13 +158,13 @@ public final class FileSearch {
     }
 
     /// Groups the matches by their lines.
-    private static List<LineResult> byLine(final List<String> lines, final List<Match> matches) {
-        final var results = new ArrayList<LineResult>();
+    private static List<LineMatches> byLine(final List<String> lines, final List<Match> matches) {
+        final var results = new ArrayList<LineMatches>();
         var start = 0;
         for (var i = 1; i <= matches.size(); i++) {
             if (i == matches.size() || matches.get(i).line() != matches.get(start).line()) {
                 final var line = matches.get(start).line();
-                results.add(new LineResult(line, lines.get(line), matches.subList(start, i)));
+                results.add(new LineMatches(line, lines.get(line), matches.subList(start, i)));
                 start = i;
             }
         }

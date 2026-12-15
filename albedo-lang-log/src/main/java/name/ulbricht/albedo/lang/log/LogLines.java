@@ -17,7 +17,7 @@ import name.ulbricht.albedo.spi.TokenType;
 /// The prefix is found by rules, not by the pattern of one library: it covers the default layouts of Logback, Log4j,
 /// Spring Boot, `java.util.logging`, Python's `logging`, syslog and nginx. Where the rules are unsure, only the time
 /// stamp and the level count as prefix, so that no word of a message is taken for a name.
-final class Lines {
+final class LogLines {
 
     /// How many words after the time stamp may belong to the prefix.
     static final int MAX_WORDS = 10;
@@ -47,7 +47,7 @@ final class Lines {
     private static final Pattern THROWABLE = Pattern.compile(
             "((?:[\\w$]+\\.)*[\\w$]*(?:Exception|Error|Throwable))(?::.*)?");
 
-    private Lines() {
+    private LogLines() {
     }
 
     /// Reads a line as the header of an entry.

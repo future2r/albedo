@@ -16,7 +16,7 @@ final class LogHighlighter implements Highlighter {
 
     @Override
     public LineResult highlight(final String line, final State state) {
-        return new LineResult(Lines.tokens(line), Start.LINE);
+        return new LineResult(LogLines.tokens(line), Start.LINE);
     }
 
     /// The only state: a line does not depend on the lines above it.

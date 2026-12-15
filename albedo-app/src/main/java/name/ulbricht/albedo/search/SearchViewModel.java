@@ -32,9 +32,9 @@ import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.edit.Search.Query;
 import name.ulbricht.albedo.core.search.FileFilter;
-import name.ulbricht.albedo.core.search.FileResult;
+import name.ulbricht.albedo.core.search.FileMatches;
 import name.ulbricht.albedo.core.search.FileSearch;
-import name.ulbricht.albedo.core.search.LineResult;
+import name.ulbricht.albedo.core.search.LineMatches;
 import name.ulbricht.albedo.core.search.Skipped;
 import name.ulbricht.albedo.core.settings.SearchSettings;
 import name.ulbricht.albedo.core.settings.SettingsStore;
@@ -67,9 +67,9 @@ public final class SearchViewModel {
     private final ReadOnlyStringWrapper summary = new ReadOnlyStringWrapper(this, "summary", "");
     private final ReadOnlyStringWrapper skippedText = new ReadOnlyStringWrapper(this, "skipped", "");
     private final ReadOnlyObjectWrapper<Hit> current = new ReadOnlyObjectWrapper<>(this, "current");
-    private final ObservableList<FileResult> results = FXCollections.observableArrayList();
+    private final ObservableList<FileMatches> results = FXCollections.observableArrayList();
     // kept, as the view listens to its changes: it passes them on only as long as it is referenced
-    private final ObservableList<FileResult> readOnlyResults = FXCollections.unmodifiableObservableList(this.results);
+    private final ObservableList<FileMatches> readOnlyResults = FXCollections.unmodifiableObservableList(this.results);
     private final List<Hit> hits = new ArrayList<>();
     // the folder of the last search, to show the folders of the files relative to it
     private Optional<Path> folder = Optional.empty();
@@ -200,7 +200,7 @@ public final class SearchViewModel {
     /// The files with matches, in their order.
     ///
     /// @return the list, changed only by the view model
-    public ObservableList<FileResult> results() {
+    public ObservableList<FileMatches> results() {
         return this.readOnlyResults;
     }
 
@@ -228,7 +228,7 @@ public final class SearchViewModel {
         final var open = this.context.openTexts(root.get());
         final var filter = FileFilter.of(this.include.get(), this.exclude.get());
         // the matches of each file reach the user interface in batches, as often as it takes them
-        final Queue<FileResult> queue = new ConcurrentLinkedQueue<>();
+        final Queue<FileMatches> queue = new ConcurrentLinkedQueue<>();
         final var scheduled = new AtomicBoolean();
         final var started = this.tasks.run(Messages.get("task.search"),
                 () -> this.search.search(root.get(), pattern.get(), filter, open, result -> {
@@ -307,7 +307,7 @@ public final class SearchViewModel {
     /// @param file the file
     /// @param line the line
     /// @return completes when the match is shown
-    public CompletableFuture<Void> go(final FileResult file, final LineResult line) {
+    public CompletableFuture<Void> go(final FileMatches file, final LineMatches line) {
         return go(new Hit(file, line, line.matches().getFirst()));
     }
 
@@ -320,7 +320,7 @@ public final class SearchViewModel {
     ///
     /// @param result the matches of the file
     /// @return the folder with `/` as separator; empty for a file directly in the searched folder
-    public String folderOf(final FileResult result) {
+    public String folderOf(final FileMatches result) {
         final var parent = result.file().getParent();
         return this.folder.filter(root -> parent != null && parent.startsWith(root))
                 .map(root -> root.relativize(parent).toString().replace('\\', '/'))
@@ -348,11 +348,11 @@ public final class SearchViewModel {
     }
 
     /// Takes the matches the search has found since the last time.
-    private void take(final long id, final Queue<FileResult> queue) {
+    private void take(final long id, final Queue<FileMatches> queue) {
         if (id != this.searches) {
             return;
         }
-        final var taken = new ArrayList<FileResult>();
+        final var taken = new ArrayList<FileMatches>();
         for (var result = queue.poll(); result != null; result = queue.poll()) {
             taken.add(result);
             for (final var line : result.lines()) {
@@ -410,7 +410,7 @@ public final class SearchViewModel {
     /// @param file the matches of its file
     /// @param line the matches of its line
     /// @param match the match
-    public record Hit(FileResult file, LineResult line, Match match) {
+    public record Hit(FileMatches file, LineMatches line, Match match) {
     }
 
     /// What the search needs of the window.

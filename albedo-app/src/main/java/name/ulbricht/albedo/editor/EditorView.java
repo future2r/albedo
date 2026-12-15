@@ -14,7 +14,6 @@ import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanProperty;
-import javafx.beans.property.ReadOnlyBooleanWrapper;
 import javafx.beans.property.ReadOnlyObjectProperty;
 import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
@@ -24,15 +23,11 @@ import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Skin;
-import javafx.scene.control.Tooltip;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
-import javafx.scene.input.MouseEvent;
 import javafx.scene.paint.Color;
 import javafx.scene.text.Font;
-import javafx.scene.text.Text;
-import javafx.util.Duration;
 import javafx.util.Subscription;
 
 import name.ulbricht.albedo.Messages;
@@ -41,7 +36,7 @@ import name.ulbricht.albedo.core.edit.AutoClose;
 import name.ulbricht.albedo.core.edit.Brackets;
 import name.ulbricht.albedo.core.edit.Comments;
 import name.ulbricht.albedo.core.edit.Indentation;
-import name.ulbricht.albedo.core.edit.Lines;
+import name.ulbricht.albedo.core.edit.LineEdits;
 import name.ulbricht.albedo.core.edit.Selections;
 import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.task.TaskService;
@@ -61,9 +56,9 @@ import jfx.incubator.scene.control.richtext.model.StyledTextModel;
 /// The editor of one document: a [CodeArea] with line numbers and the current line highlighted.
 ///
 /// It counts the edits of the text (see [#version()]) and follows the undo history through the states of the text
-/// (see [#state()]); it knows the state that was last loaded or saved, so the text counts as modified unless undo
-/// and redo lead back to it. The text of a file is put into a model in the background (see
-/// [#model(String)]); the editor only switches to it, so a large file does not stop the user interface.
+/// (see [#state()]), so the text counts as modified unless undo and redo lead back to the state that was last loaded
+/// or saved. The text of a file is put into a model in the background (see [#model(String)]); the editor only
+/// switches to it, so a large file does not stop the user interface.
 public final class EditorView {
 
     // how many characters are added to a model at once, rounded up to the end of a line
@@ -73,28 +68,15 @@ public final class EditorView {
     // how many spaces and tabs of one line are drawn at most, beyond the backgrounds; a longer line shows the rest
     // of its white space plain
     private static final int MAX_WHITESPACE = 1000;
-    // no state: versions start at 0
+    // no version: versions start at 0
     private static final long NONE = -1;
-    // how long the mouse rests on a mark before its message appears, in milliseconds
-    private static final double PROBLEM_DELAY = 300;
-    // how wide the message of a mark gets before it wraps, in pixels
-    private static final double PROBLEM_WIDTH = 600;
 
     private final CodeArea area = new CodeArea();
     private final int defaultTabSize = this.area.getTabSize();
-    private final ReadOnlyBooleanWrapper modified = new ReadOnlyBooleanWrapper(this, "modified");
-    private final ReadOnlyBooleanWrapper undoable = new ReadOnlyBooleanWrapper(this, "undoable");
-    private final ReadOnlyBooleanWrapper redoable = new ReadOnlyBooleanWrapper(this, "redoable");
+    private final UndoHistory history = new UndoHistory();
     private final StyledTextModel.Listener edits = change -> {
         if (change.isEdit()) {
-            this.version++;
-            if (!this.stepping) {
-                // a new edit: the states that redo would lead to are gone
-                this.states.subList(this.position + 1, this.states.size()).clear();
-                this.states.add(this.version);
-                this.position++;
-            }
-            updateModified();
+            this.history.edited();
             shiftMarks(change);
             this.editListeners.forEach(Runnable::run);
         }
@@ -112,14 +94,6 @@ public final class EditorView {
     // the items of the menu of the right mouse button that are always there, from its FXML file
     private final List<MenuItem> editItems = List.copyOf(this.contextMenu.getItems());
     private final ContextMenu fixMenu = new ContextMenu();
-    private long version;
-    // the states of the text along the undo history, each named by the version that reached it, and where it is
-    private final List<Long> states = new ArrayList<>(List.of(0L));
-    private int position;
-    // the state that was loaded or saved, NONE if no state of the history is
-    private long savedState;
-    // whether undo or redo is changing the text, which moves through the states instead of adding one
-    private boolean stepping;
     private EditingRules rules = EditingRules.NONE;
     // the matches of the search, found in the background, in the order of the text
     private List<Match> matches = List.of();
@@ -136,10 +110,8 @@ public final class EditorView {
     // whether brackets and quotes are closed as they are typed, and the partners inserted that follow the caret
     private boolean autoClose = true;
     private AutoClose.Closers closers = AutoClose.Closers.NONE;
-    // the messages of the marks under the mouse; installed only while there are any
-    private final Tooltip problemTip = new Tooltip();
-    private boolean problemTipShown;
-    private List<Mark> problemMarks = List.of();
+    // the messages of the marks under the mouse
+    private final ProblemTip problemTip = new ProblemTip(this.area, this::marksOf);
     // the selections before each step of expandSelection, the last on top, and the selection and text version the
     // last step left; another selection or an edit ends the steps
     private final Deque<Selections.Range> expansions = new ArrayDeque<>();
@@ -165,8 +137,10 @@ public final class EditorView {
             }
         });
         // undo and redo from the keyboard, the menu and the API all come here
-        this.area.getInputMap().registerFunction(RichTextArea.Tag.UNDO, () -> step(true));
-        this.area.getInputMap().registerFunction(RichTextArea.Tag.REDO, () -> step(false));
+        this.area.getInputMap().registerFunction(RichTextArea.Tag.UNDO,
+                () -> this.history.step(true, () -> this.area.executeDefault(RichTextArea.Tag.UNDO)));
+        this.area.getInputMap().registerFunction(RichTextArea.Tag.REDO,
+                () -> this.history.step(false, () -> this.area.executeDefault(RichTextArea.Tag.REDO)));
         // the area deletes a line with Ctrl+D, and on macOS Option+Up and Option+Down move the caret to the start
         // and the end of a line; the Edit menu uses these keys to duplicate and move lines, so on macOS the caret
         // moves of those keys are given up for it
@@ -180,17 +154,12 @@ public final class EditorView {
         keys.disableKeyBinding(KeyBinding.builder(KeyCode.LEFT).shift().alt().build());
         this.area.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
         this.area.addEventFilter(KeyEvent.KEY_TYPED, this::keyTyped);
-        this.area.addEventHandler(MouseEvent.MOUSE_MOVED, this::hover);
-        this.area.addEventHandler(MouseEvent.MOUSE_EXITED, _ -> showProblems(List.of()));
         // marks that change or go away take their messages along
-        this.marks.subscribe(_ -> showProblems(List.of()));
+        this.marks.subscribe(_ -> this.problemTip.hide());
         this.whitespaceShown.subscribe((_, _) -> {
             final var model = this.area.getModel();
             model.fireStyleChangeEvent(TextPos.ZERO, model.getDocumentEnd());
         });
-        this.problemTip.setShowDelay(Duration.millis(PROBLEM_DELAY));
-        this.problemTip.setWrapText(true);
-        this.problemTip.setMaxWidth(PROBLEM_WIDTH);
         this.area.caretPositionProperty().subscribe(_ -> matchBrackets());
         // an edit may change the brackets without moving the caret; the caret is placed after the edit
         addEditListener(() -> Platform.runLater(this::matchBrackets));
@@ -258,7 +227,7 @@ public final class EditorView {
         decorate(model);
         this.area.clearUndoRedo();
         this.area.select(TextPos.ZERO);
-        newHistory();
+        this.history.restart();
         saved(state());
     }
 
@@ -308,7 +277,7 @@ public final class EditorView {
     ///
     /// @return the number of edits
     public long version() {
-        return this.version;
+        return this.history.version();
     }
 
     /// Returns the state of the text in its undo history: undo and redo give back the state the text had before;
@@ -316,7 +285,7 @@ public final class EditorView {
     ///
     /// @return the state
     public long state() {
-        return this.states.get(this.position);
+        return this.history.state();
     }
 
     /// Colours the text with the highlighter of a language, or shows it plain.
@@ -356,53 +325,14 @@ public final class EditorView {
     /// Marks the text as modified although the text itself did not change, for example after a new line
     /// separator was chosen.
     public void markModified() {
-        this.version++;
-        // undo cannot take it back
-        this.savedState = NONE;
-        updateModified();
+        this.history.markModified();
     }
 
     /// Records that the text was saved as it was in the given state.
     ///
     /// @param savedAt the [#state()] when the saved text was taken
     public void saved(final long savedAt) {
-        this.savedState = savedAt;
-        updateModified();
-    }
-
-    // undoes or redoes the last edit; the text goes back to a state it had
-    private void step(final boolean back) {
-        final var before = this.version;
-        this.stepping = true;
-        try {
-            this.area.executeDefault(back ? RichTextArea.Tag.UNDO : RichTextArea.Tag.REDO);
-        } finally {
-            this.stepping = false;
-        }
-        if (this.version != before) {
-            this.position = Math.clamp(this.position + (back ? -1L : 1L), 0, this.states.size() - 1);
-            updateModified();
-        }
-    }
-
-    // the undo history starts anew with the text as it is
-    private void newHistory() {
-        this.states.clear();
-        this.states.add(this.version);
-        this.position = 0;
-        updateHistory();
-    }
-
-    // tells whether there is something to undo or redo
-    private void updateHistory() {
-        this.undoable.set(this.position > 0);
-        this.redoable.set(this.position < this.states.size() - 1);
-    }
-
-    // called whenever the position in the history or the saved state changed
-    private void updateModified() {
-        this.modified.set(state() != this.savedState);
-        updateHistory();
+        this.history.saved(savedAt);
     }
 
     /// Whether there is an edit to undo. The history of the editor decides, since the area may still offer a redo
@@ -410,14 +340,14 @@ public final class EditorView {
     ///
     /// @return `true` while there is one
     public ObservableValue<Boolean> undoableProperty() {
-        return this.undoable.getReadOnlyProperty();
+        return this.history.undoableProperty();
     }
 
     /// Whether there is an undone edit to redo.
     ///
     /// @return `true` while there is one
     public ObservableValue<Boolean> redoableProperty() {
-        return this.redoable.getReadOnlyProperty();
+        return this.history.redoableProperty();
     }
 
     /// Whether a text is selected that can be cut.
@@ -447,7 +377,7 @@ public final class EditorView {
     /// @param newMarks the marks, ordered by line, of the text as it is now
     public void marks(final List<Mark> newMarks) {
         final var old = this.marks.get();
-        this.marksVersion = this.version;
+        this.marksVersion = version();
         this.marks.set(List.copyOf(newMarks));
         repaint(old);
         repaint(newMarks);
@@ -458,7 +388,7 @@ public final class EditorView {
     ///
     /// @return `true` if the text was checked since its last edit
     public boolean marksCurrent() {
-        return this.marksVersion == this.version;
+        return this.marksVersion == version();
     }
 
     /// Returns the corrections offered at a position: those of the marks under the character after it or before it,
@@ -605,7 +535,7 @@ public final class EditorView {
             decorate(model);
             this.area.clearUndoRedo();
             markModified();
-            newHistory();
+            this.history.restart();
             this.editListeners.forEach(Runnable::run);
         } else {
             final var end = TextPos.ofLeading(edit.last(), this.area.getPlainText(edit.last()).length());
@@ -794,14 +724,14 @@ public final class EditorView {
     /// Duplicates the selected lines below them; the selection moves to the copy. Like the other line commands it
     /// does nothing in an editor that is not editable.
     public void duplicateLines() {
-        editableLines().ifPresent(range -> changeLines(Lines.duplicate(lines(), range.first(), range.last())));
+        editableLines().ifPresent(range -> changeLines(LineEdits.duplicate(lines(), range.first(), range.last())));
     }
 
     /// Moves the selected lines one line up or down; nothing happens at the start or the end of the text.
     ///
     /// @param up `true` to move them up
     public void moveLines(final boolean up) {
-        editableLines().flatMap(range -> Lines.move(lines(), range.first(), range.last(), up))
+        editableLines().flatMap(range -> LineEdits.move(lines(), range.first(), range.last(), up))
                 .ifPresent(this::changeLines);
     }
 
@@ -810,14 +740,14 @@ public final class EditorView {
     public void deleteLines() {
         editableLines().ifPresent(range -> {
             final var column = this.area.getSelection().getCaret().offset();
-            replace(Lines.delete(lines(), range.first(), range.last()));
+            replace(LineEdits.delete(lines(), range.first(), range.last()));
             final var line = Math.min(range.first(), this.area.getParagraphCount() - 1);
             this.area.select(TextPos.ofLeading(line, Math.min(column, this.area.getPlainText(line).length())));
         });
     }
 
     /// Applies a change of whole lines and moves the selection with the lines.
-    private void changeLines(final Lines.Change change) {
+    private void changeLines(final LineEdits.Change change) {
         final var selection = this.area.getSelection();
         replace(change);
         final var shift = change.shift();
@@ -826,7 +756,7 @@ public final class EditorView {
     }
 
     /// Replaces whole lines as one edit.
-    private void replace(final Lines.Change change) {
+    private void replace(final LineEdits.Change change) {
         final var end = TextPos.ofLeading(change.last(), this.area.getPlainText(change.last()).length());
         this.area.replaceText(TextPos.ofLeading(change.first(), 0), end, String.join("\n", change.lines()));
     }
@@ -857,7 +787,7 @@ public final class EditorView {
             return;
         }
         final var current = range(selection.getMin(), selection.getMax());
-        if (!current.equals(this.expanded) || this.version != this.expandedAt) {
+        if (!current.equals(this.expanded) || version() != this.expandedAt) {
             this.expansions.clear();
         }
         final var decorator = decorator();
@@ -878,7 +808,7 @@ public final class EditorView {
             return;
         }
         if (!range(selection.getMin(), selection.getMax()).equals(this.expanded)
-                || this.version != this.expandedAt) {
+                || version() != this.expandedAt) {
             this.expansions.clear();
             return;
         }
@@ -893,7 +823,7 @@ public final class EditorView {
         this.area.select(TextPos.ofLeading(range.startLine(), range.startColumn()),
                 TextPos.ofLeading(range.endLine(), range.endColumn()));
         this.expanded = range;
-        this.expandedAt = this.version;
+        this.expandedAt = version();
     }
 
     /// Returns the messages of the problems marked at a character, one per line.
@@ -902,26 +832,7 @@ public final class EditorView {
     /// @param column the index of the character
     /// @return the messages, empty if no problem is marked there
     String problemsAt(final int line, final int column) {
-        return String.join("\n", marksAt(line, column).stream().map(Mark::message).toList());
-    }
-
-    /// Returns the marks at a character.
-    private List<Mark> marksAt(final int line, final int column) {
-        if (line < 0 || line >= this.area.getParagraphCount()) {
-            return List.of();
-        }
-        return Mark.at(marksOf(line), column, this.area.getPlainText(line).length());
-    }
-
-    /// Shows the messages of the problems under the mouse.
-    private void hover(final MouseEvent event) {
-        // the area takes the position on the screen
-        final var position = this.area.getTextPosition(event.getScreenX(), event.getScreenY());
-        if (position == null || beyondLine(position, event)) {
-            showProblems(List.of());
-        } else {
-            showProblemsAt(position.index(), position.charIndex());
-        }
+        return ProblemTip.messages(this.problemTip.marksAt(line, column));
     }
 
     /// Shows the messages of the problems marked at a character, as when the mouse rests on it.
@@ -929,50 +840,14 @@ public final class EditorView {
     /// @param line the index of the line
     /// @param column the index of the character
     void showProblemsAt(final int line, final int column) {
-        showProblems(marksAt(line, column));
-    }
-
-    /// Tells whether the mouse is right of the end of its line: the area gives the end of the line there, as on the
-    /// right half of the last character, but as far left as the last character is wide it still gives the end.
-    private boolean beyondLine(final TextPos position, final MouseEvent event) {
-        final var text = this.area.getPlainText(position.index());
-        final var length = text.length();
-        if (length == 0 || position.offset() < length) {
-            return length == 0;
-        }
-        final var last = text.charAt(length - 1);
-        final var character = new Text(last == '\t' ? "0".repeat(this.area.getTabSize()) : String.valueOf(last));
-        character.setFont(this.area.getFont());
-        final var left = this.area.getTextPosition(event.getScreenX() - character.getLayoutBounds().getWidth(),
-                event.getScreenY());
-        return left == null || left.index() != position.index() || left.offset() >= length;
-    }
-
-    /// Shows the messages of the problems under the mouse, or hides them.
-    ///
-    /// @param shown the marks under the mouse, or none to hide the messages
-    private void showProblems(final List<Mark> shown) {
-        if (shown.equals(this.problemMarks)) {
-            return;
-        }
-        this.problemMarks = List.copyOf(shown);
-        if (this.problemTipShown) {
-            // installed anew, the tip appears where the mouse rests now
-            Tooltip.uninstall(this.area, this.problemTip);
-            this.problemTipShown = false;
-        }
-        if (!shown.isEmpty()) {
-            this.problemTip.setText(String.join("\n", shown.stream().map(Mark::message).toList()));
-            Tooltip.install(this.area, this.problemTip);
-            this.problemTipShown = true;
-        }
+        this.problemTip.showAt(line, column);
     }
 
     /// Returns the marks whose messages are shown.
     ///
     /// @return the marks, none while the messages are hidden
     List<Mark> problemsShown() {
-        return this.problemMarks;
+        return this.problemTip.shown();
     }
 
     /// Breaks the line at the caret; the new line gets the indentation the language wants.
@@ -1284,14 +1159,14 @@ public final class EditorView {
     ///
     /// @return the property
     public ReadOnlyBooleanProperty modifiedProperty() {
-        return this.modified.getReadOnlyProperty();
+        return this.history.modifiedProperty();
     }
 
     /// Tells whether the text was changed since it was loaded or saved.
     ///
     /// @return `true` if the text was changed
     public boolean isModified() {
-        return this.modified.get();
+        return this.history.modifiedProperty().get();
     }
 
     /// Lines that follow each other.

@@ -24,8 +24,8 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 
 import name.ulbricht.albedo.Messages;
-import name.ulbricht.albedo.core.search.FileResult;
-import name.ulbricht.albedo.core.search.LineResult;
+import name.ulbricht.albedo.core.search.FileMatches;
+import name.ulbricht.albedo.core.search.LineMatches;
 
 /// The controller of `SearchView.fxml`: binds the fields to the [SearchViewModel], fills the tree with the matches
 /// as they are found and goes to a match on a double click or Enter.
@@ -35,7 +35,7 @@ final class SearchController {
 
     private final SearchViewModel model;
     // the item of each file, to select the line of the current match
-    private final Map<FileResult, TreeItem<Row>> items = new IdentityHashMap<>();
+    private final Map<FileMatches, TreeItem<Row>> items = new IdentityHashMap<>();
 
     @FXML
     private Parent root;
@@ -83,7 +83,7 @@ final class SearchController {
         root.setExpanded(true);
         this.results.setRoot(root);
         this.results.setCellFactory(_ -> new RowCell());
-        this.model.results().addListener((ListChangeListener<FileResult>) change -> {
+        this.model.results().addListener((ListChangeListener<FileMatches>) change -> {
             while (change.next()) {
                 if (change.wasRemoved()) {
                     this.results.getRoot().getChildren().clear();
@@ -125,7 +125,7 @@ final class SearchController {
         this.text.selectAll();
     }
 
-    private void add(final FileResult result) {
+    private void add(final FileMatches result) {
         final var file = new TreeItem<Row>(new FileRow(result));
         for (final var line : result.lines()) {
             file.getChildren().add(new TreeItem<>(new LineRow(result, line)));
@@ -183,14 +183,14 @@ final class SearchController {
     /// The row of a file.
     ///
     /// @param file the matches of the file
-    record FileRow(FileResult file) implements Row {
+    record FileRow(FileMatches file) implements Row {
     }
 
     /// The row of a line.
     ///
     /// @param file the matches of its file
     /// @param line the matches of the line
-    record LineRow(FileResult file, LineResult line) implements Row {
+    record LineRow(FileMatches file, LineMatches line) implements Row {
     }
 
     /// Shows a file with its folder and the number of its matches, or a line with its number and its matches.
@@ -221,7 +221,7 @@ final class SearchController {
             });
         }
 
-        private HBox file(final FileResult file) {
+        private HBox file(final FileMatches file) {
             final var name = new Label((file.unsaved() ? "● " : "") + file.file().getFileName());
             name.setMnemonicParsing(false);
             final var folder = new Label(SearchController.this.model.folderOf(file));
@@ -240,7 +240,7 @@ final class SearchController {
             return box;
         }
 
-        private HBox line(final LineResult line) {
+        private HBox line(final LineMatches line) {
             final var number = new Label(String.valueOf(line.line() + 1));
             number.getStyleClass().add("search-line-number");
             number.setMinWidth(Region.USE_PREF_SIZE);

@@ -10,9 +10,6 @@ import java.util.function.Consumer;
 
 import javafx.application.Platform;
 import javafx.scene.Node;
-import javafx.scene.control.ContextMenu;
-import javafx.scene.control.MenuItem;
-import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.TreeCell;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
@@ -22,6 +19,7 @@ import javafx.stage.Window;
 
 import name.ulbricht.albedo.Errors;
 import name.ulbricht.albedo.Messages;
+import name.ulbricht.albedo.Views;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.workspace.FileOperations;
 import name.ulbricht.albedo.core.workspace.Workspace;
@@ -70,7 +68,7 @@ public final class TreeActions {
     public static TreeActions install(final WorkspaceTree tree, final EditorTabs tabs, final TaskService tasks,
             final ThemeManager themes, final FileManager files) {
         final var actions = new TreeActions(tree, tabs, tasks, themes, files);
-        tree.view().setContextMenu(actions.menu());
+        tree.view().setContextMenu(Views.load(TreeActions.class, new TreeActionsController(actions)));
         // a click below the items selects nothing, so the menu works on the opened folder
         tree.view().addEventFilter(MouseEvent.MOUSE_PRESSED, event -> {
             if (event.getButton() == MouseButton.SECONDARY && !onItem(event.getPickResult().getIntersectedNode())) {
@@ -165,25 +163,6 @@ public final class TreeActions {
         }, FX).thenCompose(deleted -> deleted);
     }
 
-    private ContextMenu menu() {
-        final var newFile = item("tree.newFile", this::askNewFile);
-        final var newFolder = item("tree.newFolder", this::askNewFolder);
-        final var rename = item("tree.rename", this::askRename);
-        final var delete = item("tree.delete", this::askDelete);
-        final var show = item("tree.show", this::show);
-        final var menu = new ContextMenu(newFile, newFolder, new SeparatorMenuItem(), rename, delete,
-                new SeparatorMenuItem(), show);
-        menu.setOnShowing(_ -> {
-            final var closed = this.tree.workspaceProperty().get() == null;
-            newFile.setDisable(closed);
-            newFolder.setDisable(closed);
-            show.setDisable(closed);
-            rename.setDisable(changeable().isEmpty());
-            delete.setDisable(changeable().isEmpty());
-        });
-        return menu;
-    }
-
     private static boolean onItem(final Node node) {
         for (var current = node; current != null; current = current.getParent()) {
             if (current instanceof final TreeCell<?> cell) {
@@ -193,46 +172,43 @@ public final class TreeActions {
         return false;
     }
 
-    private static MenuItem item(final String key, final Runnable action) {
-        final var item = new MenuItem(Messages.get(key));
-        item.setOnAction(_ -> action.run());
-        return item;
-    }
-
     /// Returns the folder for something new: the selected folder, the folder of the selected file, or the opened
-    /// folder.
-    private Optional<Path> target() {
+    /// folder; empty if no folder is open.
+    Optional<Path> target() {
         return Optional.ofNullable(this.tree.workspaceProperty().get()).map(workspace -> this.tree.selected()
                 .map(entry -> entry.directory() ? entry.path() : entry.path().getParent())
                 .orElse(workspace.root()));
     }
 
     /// Returns the selected file or folder if it can be renamed or deleted, which the opened folder itself cannot.
-    private Optional<Path> changeable() {
+    Optional<Path> changeable() {
         return Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root)
                 .flatMap(root -> this.tree.selected().map(Entry::path).filter(path -> !path.equals(root)));
     }
 
-    private void askNewFile() {
+    /// Asks for the name of a new file and creates it.
+    void askNewFile() {
         target().ifPresent(directory -> NameDialog.ask(window(), this.themes,
                 Messages.format("name.newFile", name(directory)), "")
                 .ifPresent(name -> createFile(directory, name)));
     }
 
-    private void askNewFolder() {
+    /// Asks for the name of a new folder and creates it.
+    void askNewFolder() {
         target().ifPresent(directory -> NameDialog.ask(window(), this.themes,
                 Messages.format("name.newFolder", name(directory)), "")
                 .ifPresent(name -> createDirectory(directory, name)));
     }
 
-    private void askRename() {
+    /// Asks for another name of the selected file or folder and renames it.
+    void askRename() {
         changeable().ifPresent(path -> NameDialog.ask(window(), this.themes,
                 Messages.format("name.rename", name(path)), name(path))
                 .ifPresent(name -> rename(path, name)));
     }
 
     /// Asks before deleting; without a trash the question says that it is for good.
-    private void askDelete() {
+    void askDelete() {
         changeable().ifPresent(path -> trash().thenAcceptAsync(toTrash -> {
             final var kind = toTrash ? "delete.trash." : "delete.permanent.";
             if (ConfirmDialog.ask(window(), this.themes, Messages.format(kind + "header", name(path)),
@@ -242,7 +218,8 @@ public final class TreeActions {
         }, FX));
     }
 
-    private void show() {
+    /// Shows the selected file or folder, or the opened folder, in the file manager.
+    void show() {
         this.tree.selected().map(Entry::path)
                 .or(() -> Optional.ofNullable(this.tree.workspaceProperty().get()).map(Workspace::root))
                 .ifPresent(path -> this.tasks.submit(() -> {

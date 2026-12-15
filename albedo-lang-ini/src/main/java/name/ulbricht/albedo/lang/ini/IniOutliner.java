@@ -30,7 +30,7 @@ final class IniOutliner implements Outliner {
     public Outline outline(final String text) {
         final var roots = new ArrayList<Symbol>();
         var left = Outline.MAX_SYMBOLS;
-        for (final var group : Lines.groups(Lines.parse(text, this.dialect))) {
+        for (final var group : IniLines.groups(IniLines.parse(text, this.dialect))) {
             if (group.header().isPresent() && left-- == 0) {
                 return new Outline(roots, false);
             }
@@ -38,7 +38,7 @@ final class IniOutliner implements Outliner {
             var complete = true;
             final var body = group.body();
             for (var index = 0; index < body.size(); index++) {
-                if (!(body.get(index) instanceof final Lines.Entry entry)) {
+                if (!(body.get(index) instanceof final IniLines.Entry entry)) {
                     continue;
                 }
                 if (left-- == 0) {
@@ -50,13 +50,13 @@ final class IniOutliner implements Outliner {
                 final var value = new StringBuilder(entry.value());
                 for (var next = index + 1; next < body.size(); next++) {
                     final var line = body.get(next);
-                    if (line instanceof final Lines.Continuation continuation) {
+                    if (line instanceof final IniLines.Continuation continuation) {
                         end = continuation.contentEnd();
                         if (value.length() <= PREVIEW) {
                             value.append(value.isEmpty() ? "" : " ")
                                     .append(text, continuation.content(), continuation.contentEnd());
                         }
-                    } else if (!(line instanceof Lines.Comment)) {
+                    } else if (!(line instanceof IniLines.Comment)) {
                         break;
                     }
                 }

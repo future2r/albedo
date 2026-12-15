@@ -91,11 +91,11 @@ final class IniFormatterTest {
 
     // the sections with their keys and values, as a program reads them
     private static List<String> read(final String text) {
-        return Lines.parse(text, Dialect.INI).stream()
+        return IniLines.parse(text, Dialect.INI).stream()
                 .map(line -> switch (line) {
-                    case Lines.Section section -> "[" + section.name() + "]" + section.closed();
-                    case Lines.Entry entry -> entry.key() + "=" + entry.value();
-                    case Lines.Continuation continuation -> "+" + text.substring(continuation.content(),
+                    case IniLines.Section section -> "[" + section.name() + "]" + section.closed();
+                    case IniLines.Entry entry -> entry.key() + "=" + entry.value();
+                    case IniLines.Continuation continuation -> "+" + text.substring(continuation.content(),
                             continuation.contentEnd());
                     default -> "";
                 })

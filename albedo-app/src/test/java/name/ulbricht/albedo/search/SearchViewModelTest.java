@@ -29,7 +29,7 @@ import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.editorconfig.EditorConfigLookup;
 import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.search.FileFilter;
-import name.ulbricht.albedo.core.search.FileResult;
+import name.ulbricht.albedo.core.search.FileMatches;
 import name.ulbricht.albedo.core.search.FileSearch;
 import name.ulbricht.albedo.core.settings.SearchSettings;
 import name.ulbricht.albedo.core.settings.SettingsStore;
@@ -233,7 +233,7 @@ final class SearchViewModelTest {
     void aListenerToTheResultsOutlivesTheGarbageCollector() throws Exception {
         final var changes = new AtomicInteger();
         onFx(() -> {
-            this.model.results().addListener((ListChangeListener<FileResult>) _ -> changes.incrementAndGet());
+            this.model.results().addListener((ListChangeListener<FileMatches>) _ -> changes.incrementAndGet());
             return null;
         });
         System.gc();

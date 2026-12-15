@@ -7,9 +7,9 @@ import java.util.Optional;
 
 /// Changes whole lines: duplicates, moves and deletes the lines of a selection. Each change replaces a range of
 /// lines by others, so the editor applies it as one edit that can be undone.
-public final class Lines {
+public final class LineEdits {
 
-    private Lines() {
+    private LineEdits() {
     }
 
     /// Duplicates lines: their copy goes below them, and the selection moves to the copy.

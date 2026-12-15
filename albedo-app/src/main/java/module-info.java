@@ -22,5 +22,6 @@ module name.ulbricht.albedo {
     opens name.ulbricht.albedo.search to javafx.fxml;
     opens name.ulbricht.albedo.status to javafx.fxml;
     opens name.ulbricht.albedo.tabs to javafx.fxml;
+    opens name.ulbricht.albedo.tree to javafx.fxml;
     opens name.ulbricht.albedo.ui to javafx.fxml;
 }

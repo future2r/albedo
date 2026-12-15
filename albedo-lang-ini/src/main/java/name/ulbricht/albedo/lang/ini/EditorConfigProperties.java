@@ -31,7 +31,7 @@ final class EditorConfigProperties {
     /// @param key the key, in any case
     /// @return the values; empty if the property is not known
     static Optional<Values> values(final String key) {
-        return Optional.ofNullable(KNOWN.get(Lines.normalize(key)));
+        return Optional.ofNullable(KNOWN.get(IniLines.normalize(key)));
     }
 
     /// Tells whether a key is a known property.
@@ -39,7 +39,7 @@ final class EditorConfigProperties {
     /// @param key the key, in any case
     /// @return `true` if it is
     static boolean isKnown(final String key) {
-        return KNOWN.containsKey(Lines.normalize(key));
+        return KNOWN.containsKey(IniLines.normalize(key));
     }
 
     /// Tells whether a value is a width the specification allows but Albedo does not follow.
@@ -48,7 +48,7 @@ final class EditorConfigProperties {
     /// @param value a value the property takes
     /// @return `true` for an indentation or a tab of more than [#MAX_WIDTH] columns
     static boolean isTooWide(final String key, final String value) {
-        return WIDTHS.contains(Lines.normalize(key)) && POSITIVE.matcher(value).matches()
+        return WIDTHS.contains(IniLines.normalize(key)) && POSITIVE.matcher(value).matches()
                 && Integer.parseInt(value) > MAX_WIDTH;
     }
 
@@ -58,7 +58,7 @@ final class EditorConfigProperties {
     /// @param key a key that is not known
     /// @return the known property closest to it; empty if none is that close or the key is too short to tell
     static Optional<String> closest(final String key) {
-        final var normalized = Lines.normalize(key);
+        final var normalized = IniLines.normalize(key);
         if (normalized.length() < 4 || KNOWN.containsKey(normalized)) {
             return Optional.empty();
         }

@@ -27,7 +27,7 @@ public final class Document {
     private FileTime modifiedTime;
     private LanguageChoice language = new LanguageChoice.Fallback();
     private EditorConfig editorConfig = EditorConfig.NONE;
-    private String indentChoice;
+    private String indentOverride;
 
     private Document(final Path path, final int untitled, final Encoding encoding,
             final LineSeparator lineSeparator, final boolean mixedSeparators, final boolean replacedBytes) {
@@ -68,13 +68,13 @@ public final class Document {
     /// @return the number for the next new document
     public static int nextUntitled(final Collection<Document> documents) {
         var number = 1;
-        while (number(documents, number)) {
+        while (isTaken(documents, number)) {
             number++;
         }
         return number;
     }
 
-    private static boolean number(final Collection<Document> documents, final int number) {
+    private static boolean isTaken(final Collection<Document> documents, final int number) {
         return documents.stream().anyMatch(document -> document.untitled == number);
     }
 
@@ -176,15 +176,15 @@ public final class Document {
     /// language.
     ///
     /// @return the text of one level, such as a tab or four spaces; empty if the user chose none
-    public Optional<String> indentChoice() {
-        return Optional.ofNullable(this.indentChoice);
+    public Optional<String> indentOverride() {
+        return Optional.ofNullable(this.indentOverride);
     }
 
     /// Changes the indentation the user chose for this document.
     ///
     /// @param unit the text of one level, or empty to follow the EditorConfig files and the language again
-    public void indentChoice(final Optional<String> unit) {
-        this.indentChoice = unit.orElse(null);
+    public void indentOverride(final Optional<String> unit) {
+        this.indentOverride = unit.orElse(null);
     }
 
     /// Records when the file was last modified, after it was read or written.

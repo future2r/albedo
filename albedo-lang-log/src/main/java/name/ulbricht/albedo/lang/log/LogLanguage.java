@@ -43,7 +43,7 @@ public final class LogLanguage implements Language {
     public Match detect(final CharSequence head) {
         final var lines = head.toString().lines().limit(DETECT_LINES).toList();
         final var first = lines.stream().filter(line -> !line.isBlank()).findFirst();
-        if (first.flatMap(Lines::header).isEmpty()) {
+        if (first.flatMap(LogLines::header).isEmpty()) {
             return Match.NONE;
         }
         final var withLevel = Entries.parse(String.join("\n", lines), Integer.MAX_VALUE).stream()

@@ -9,10 +9,10 @@ import java.util.Objects;
 /// @param file the file, absolute and normalized
 /// @param unsaved `true` if the text searched is that of an open document with unsaved changes
 /// @param lines the lines with matches, in their order; never empty
-public record FileResult(Path file, boolean unsaved, List<LineResult> lines) {
+public record FileMatches(Path file, boolean unsaved, List<LineMatches> lines) {
 
     /// Checks the components.
-    public FileResult {
+    public FileMatches {
         Objects.requireNonNull(file, "file");
         lines = List.copyOf(lines);
         if (lines.isEmpty()) {

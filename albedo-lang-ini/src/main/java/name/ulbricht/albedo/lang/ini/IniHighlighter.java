@@ -11,7 +11,7 @@ import name.ulbricht.albedo.spi.TokenType;
 
 /// Colours an INI text: the brackets and the name of a section, keys, separators, values, numbers, `true` and `false`,
 /// comments, and lines that are not valid. The state is the indentation of the entry whose value may go on in the
-/// next line, as [Lines] finds it.
+/// next line, as [IniLines] finds it.
 final class IniHighlighter implements Highlighter {
 
     private static final Pattern NUMBER = Pattern.compile("[+-]?\\d+(?:\\.\\d+)?");
@@ -28,21 +28,21 @@ final class IniHighlighter implements Highlighter {
 
     @Override
     public Highlighter.State initialState() {
-        return new Indent(Lines.NO_ENTRY);
+        return new Indent(IniLines.NO_ENTRY);
     }
 
     @Override
     public LineResult highlight(final String line, final Highlighter.State state) {
         final var indent = ((Indent) state).value();
-        final var parsed = Lines.parse(line, 0, 0, line.length(), this.dialect, indent);
+        final var parsed = IniLines.parse(line, 0, 0, line.length(), this.dialect, indent);
         final var tokens = new ArrayList<Token>();
         switch (parsed) {
-            case Lines.Blank _ -> {
+            case IniLines.Blank _ -> {
                 // nothing to colour
             }
-            case Lines.Comment comment -> add(tokens, comment.content(), line.stripTrailing().length(),
+            case IniLines.Comment comment -> add(tokens, comment.content(), line.stripTrailing().length(),
                     TokenType.COMMENT);
-            case Lines.Section section -> {
+            case IniLines.Section section -> {
                 add(tokens, section.open(), section.open() + 1, TokenType.PUNCTUATION);
                 add(tokens, section.nameStart(), section.nameEnd(), TokenType.NAME);
                 if (section.closed()) {
@@ -50,18 +50,18 @@ final class IniHighlighter implements Highlighter {
                     add(tokens, section.close() + 1, section.contentEnd(), TokenType.ERROR);
                 }
             }
-            case Lines.Entry entry -> {
+            case IniLines.Entry entry -> {
                 add(tokens, entry.keyStart(), entry.keyEnd(), TokenType.ATTRIBUTE);
                 add(tokens, entry.separator(), entry.separator() + 1, TokenType.OPERATOR);
                 add(tokens, entry.valueStart(), entry.valueEnd(), valueType(entry.value()));
             }
-            case Lines.Continuation continuation -> add(tokens, continuation.content(), continuation.contentEnd(),
+            case IniLines.Continuation continuation -> add(tokens, continuation.content(), continuation.contentEnd(),
                     TokenType.STRING);
-            case Lines.Invalid invalid -> add(tokens, invalid.content(), invalid.contentEnd(), TokenType.ERROR);
+            case IniLines.Invalid invalid -> add(tokens, invalid.content(), invalid.contentEnd(), TokenType.ERROR);
         }
         // without lines that go on, every line starts the same, so a change never colours the lines after it again
         return new LineResult(tokens,
-                new Indent(this.dialect.continues() ? Lines.next(parsed, indent) : Lines.NO_ENTRY));
+                new Indent(this.dialect.continues() ? IniLines.next(parsed, indent) : IniLines.NO_ENTRY));
     }
 
     private static TokenType valueType(final String value) {
@@ -79,7 +79,7 @@ final class IniHighlighter implements Highlighter {
 
     /// Where a line starts: after an entry whose value may go on, or not.
     ///
-    /// @param value the indentation of that entry; [Lines#NO_ENTRY] if no value goes on
+    /// @param value the indentation of that entry; [IniLines#NO_ENTRY] if no value goes on
     record Indent(int value) implements Highlighter.State {
     }
 }

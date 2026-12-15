@@ -1,0 +1,19 @@
+<?import javafx.scene.control.ContextMenu?>
+<?import javafx.scene.control.MenuItem?>
+<?import javafx.scene.control.SeparatorMenuItem?>
+
+<!--
+    The context menu of the tree: the file operations on the selected file or folder
+-->
+<ContextMenu xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+             fx:controller="name.ulbricht.albedo.tree.TreeActionsController" onShowing="#enable">
+    <items>
+        <MenuItem fx:id="newFile" text="%tree.newFile" onAction="#newFile"/>
+        <MenuItem fx:id="newFolder" text="%tree.newFolder" onAction="#newFolder"/>
+        <SeparatorMenuItem/>
+        <MenuItem fx:id="rename" text="%tree.rename" onAction="#rename"/>
+        <MenuItem fx:id="delete" text="%tree.delete" onAction="#delete"/>
+        <SeparatorMenuItem/>
+        <MenuItem fx:id="show" text="%tree.show" onAction="#show"/>
+    </items>
+</ContextMenu>

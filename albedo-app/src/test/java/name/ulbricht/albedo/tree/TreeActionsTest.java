@@ -15,6 +15,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
+import javafx.scene.control.MenuItem;
+import javafx.scene.control.SeparatorMenuItem;
+import javafx.stage.WindowEvent;
+
 import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.language.LanguageResolver;
@@ -114,6 +118,31 @@ final class TreeActionsTest {
         assertEquals(Optional.of(file), onFx(() -> this.tree.selected().map(entry -> entry.path())));
         eventually("the new file is open",
                 () -> this.tabs.tabs().stream().anyMatch(tab -> tab.document().isFile(file)));
+    }
+
+    @Test
+    void theMenuOffersOnlyWhatTheSelectionAllows() throws Exception {
+        onFx(() -> {
+            this.tree.view().getSelectionModel().clearSelection();
+            return null;
+        });
+        assertEquals(List.of(false, false, true, true, false), onFx(this::disabledItems),
+                "without a selection the opened folder is meant, which keeps its name");
+        await(onFx(() -> this.tree.reveal(this.directory.resolve("notes.alpha"))));
+        assertEquals(List.of(false, false, false, false, false), onFx(this::disabledItems));
+        onFx(() -> {
+            this.tree.close();
+            return null;
+        });
+        assertEquals(List.of(true, true, true, true, true), onFx(this::disabledItems), "no folder is open");
+    }
+
+    // which items are disabled when the menu opens: new file, new folder, rename, delete and show
+    private List<Boolean> disabledItems() {
+        final var menu = this.tree.view().getContextMenu();
+        menu.getOnShowing().handle(new WindowEvent(menu, WindowEvent.WINDOW_SHOWING));
+        return menu.getItems().stream().filter(item -> !(item instanceof SeparatorMenuItem)).map(MenuItem::isDisable)
+                .toList();
     }
 
     @Test

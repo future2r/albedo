@@ -17,12 +17,12 @@ import name.ulbricht.albedo.spi.Fix;
 /// In INI files, as Python's `configparser` reads them, a line that is indented deeper than the entry above it goes on
 /// with the value of that entry; comments between them do not end the value, a blank line or any other line does.
 /// EditorConfig files have no such lines.
-final class Lines {
+final class IniLines {
 
     /// The state between lines when no value goes on.
     static final int NO_ENTRY = -1;
 
-    private Lines() {
+    private IniLines() {
     }
 
     /// Parses a text.

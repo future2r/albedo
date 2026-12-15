@@ -36,7 +36,7 @@ final class FileSearchTest {
 
     private final DocumentReader reader = new DocumentReader(StandardCharsets.ISO_8859_1, LineSeparator.LF);
     private final FileSearch search = new FileSearch(this.reader, _ -> Optional.empty(), new EditorConfigLookup());
-    private final List<FileResult> results = new ArrayList<>();
+    private final List<FileMatches> results = new ArrayList<>();
 
     @TempDir
     private Path directory;
@@ -50,10 +50,10 @@ final class FileSearchTest {
         final var summary = search(EURO, FileFilter.ALL, Map.of());
 
         assertEquals(List.of(root().resolve("a/a.txt"), root().resolve("b.txt")),
-                this.results.stream().map(FileResult::file).toList(), "in the order of the paths");
+                this.results.stream().map(FileMatches::file).toList(), "in the order of the paths");
         final var b = this.results.get(1);
         assertEquals(3, b.count());
-        assertEquals(List.of(0, 2), b.lines().stream().map(LineResult::line).toList());
+        assertEquals(List.of(0, 2), b.lines().stream().map(LineMatches::line).toList());
         assertEquals("two €uro €uro", b.lines().get(1).text());
         assertEquals(List.of(new Match(2, 4, 8), new Match(2, 9, 13)), b.lines().get(1).matches());
         assertFalse(b.unsaved());
@@ -142,7 +142,7 @@ final class FileSearchTest {
         assertTrue(summary.truncated());
         assertEquals(3, summary.matches());
         assertEquals(2, summary.files(), "c.txt is not looked at");
-        assertEquals(List.of(2, 1), this.results.stream().map(FileResult::count).toList());
+        assertEquals(List.of(2, 1), this.results.stream().map(FileMatches::count).toList());
     }
 
     @Test
@@ -163,7 +163,7 @@ final class FileSearchTest {
         assertTrue(some.truncated());
         assertEquals(2, some.matches());
         assertEquals(1, some.filesWithMatches());
-        assertEquals(List.of(2), this.results.stream().map(FileResult::count).toList(), "no file without a match");
+        assertEquals(List.of(2), this.results.stream().map(FileMatches::count).toList(), "no file without a match");
     }
 
     @Test

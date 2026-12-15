@@ -31,16 +31,16 @@ final class IniValidator implements Validator {
 
     @Override
     public List<Diagnostic> validate(final String text) {
-        final var lines = Lines.parse(text, this.dialect);
+        final var lines = IniLines.parse(text, this.dialect);
         final var diagnostics = new ArrayList<Diagnostic>();
-        final var sections = new HashMap<String, Lines.Section>();
+        final var sections = new HashMap<String, IniLines.Section>();
         for (final var line : lines) {
             switch (line) {
-                case Lines.Invalid invalid -> diagnostics.add(invalid(text, invalid));
-                case Lines.Section section -> {
+                case IniLines.Invalid invalid -> diagnostics.add(invalid(text, invalid));
+                case IniLines.Section section -> {
                     checkSection(section, diagnostics);
                     if (this.dialect.uniqueSections() && !section.name().isBlank()) {
-                        final var first = sections.putIfAbsent(Lines.normalize(section.name()), section);
+                        final var first = sections.putIfAbsent(IniLines.normalize(section.name()), section);
                         if (first != null) {
                             diagnostics.add(new Diagnostic(section.nameStart(),
                                     section.nameEnd() - section.nameStart(), Severity.WARNING,
@@ -54,14 +54,14 @@ final class IniValidator implements Validator {
                 }
             }
         }
-        for (final var group : Lines.groups(lines)) {
+        for (final var group : IniLines.groups(lines)) {
             checkEntries(text, lines, group, diagnostics);
         }
         diagnostics.sort(Comparator.comparingInt(Diagnostic::offset));
         return diagnostics;
     }
 
-    private Diagnostic invalid(final String text, final Lines.Invalid invalid) {
+    private Diagnostic invalid(final String text, final IniLines.Invalid invalid) {
         final var fixes = new ArrayList<Fix>();
         final var colon = text.indexOf(':', invalid.content());
         if (this.dialect == Dialect.EDITORCONFIG && colon > invalid.content() && colon < invalid.contentEnd()) {
@@ -74,7 +74,7 @@ final class IniValidator implements Validator {
                 Texts.get("diagnostic.invalid")).withFixes(fixes.toArray(Fix[]::new));
     }
 
-    private void checkSection(final Lines.Section section, final List<Diagnostic> diagnostics) {
+    private void checkSection(final IniLines.Section section, final List<Diagnostic> diagnostics) {
         if (!section.closed()) {
             diagnostics.add(new Diagnostic(section.open(), section.contentEnd() - section.open(), Severity.ERROR,
                     Texts.get("diagnostic.unclosedSection"))
@@ -98,19 +98,20 @@ final class IniValidator implements Validator {
         }
     }
 
-    private void checkEntries(final String text, final List<Lines.Line> lines, final Lines.Group group,
+    private void checkEntries(final String text, final List<IniLines.Line> lines, final IniLines.Group group,
             final List<Diagnostic> diagnostics) {
-        final var keys = new HashMap<String, Lines.Entry>();
+        final var keys = new HashMap<String, IniLines.Entry>();
         for (final var entry : group.entries()) {
-            final var first = keys.putIfAbsent(Lines.normalize(entry.key()), entry);
+            final var first = keys.putIfAbsent(IniLines.normalize(entry.key()), entry);
             if (first != null) {
                 final var line = String.valueOf(first.number() + 1);
                 // an entry goes with the lines its value goes on in
                 diagnostics.add(atKey(entry, Severity.WARNING,
                         Texts.format("diagnostic.duplicateKey", entry.key(), line)).withFixes(
-                                Lines.removal(Texts.get("fix.removeEntry"), text, entry, Lines.last(lines, entry)),
-                                Lines.removal(Texts.format("fix.removeFirst", line), text, first,
-                                        Lines.last(lines, first))));
+                                IniLines.removal(Texts.get("fix.removeEntry"), text, entry,
+                                        IniLines.last(lines, entry)),
+                                IniLines.removal(Texts.format("fix.removeFirst", line), text, first,
+                                        IniLines.last(lines, first))));
             }
             if (this.dialect == Dialect.EDITORCONFIG) {
                 checkProperty(text, entry, group.header().isEmpty(), diagnostics);
@@ -118,17 +119,17 @@ final class IniValidator implements Validator {
         }
     }
 
-    private static void checkProperty(final String text, final Lines.Entry entry, final boolean preamble,
+    private static void checkProperty(final String text, final IniLines.Entry entry, final boolean preamble,
             final List<Diagnostic> diagnostics) {
-        final var root = Lines.normalize(entry.key()).equals(EditorConfigProperties.ROOT);
+        final var root = IniLines.normalize(entry.key()).equals(EditorConfigProperties.ROOT);
         if (preamble && !root) {
             diagnostics.add(atKey(entry, Severity.WARNING, Texts.format("diagnostic.preamble", entry.key()))
-                    .withFixes(Lines.removal(Texts.get("fix.removeEntry"), text, entry)));
+                    .withFixes(IniLines.removal(Texts.get("fix.removeEntry"), text, entry)));
             return;
         }
         if (!preamble && root) {
             diagnostics.add(atKey(entry, Severity.WARNING, Texts.get("diagnostic.rootInSection"))
-                    .withFixes(Lines.removal(Texts.get("fix.removeEntry"), text, entry)));
+                    .withFixes(IniLines.removal(Texts.get("fix.removeEntry"), text, entry)));
             return;
         }
         final var values = EditorConfigProperties.values(entry.key());
@@ -162,7 +163,7 @@ final class IniValidator implements Validator {
                 message).withFixes(fixes));
     }
 
-    private static Diagnostic atKey(final Lines.Entry entry, final Severity severity, final String message) {
+    private static Diagnostic atKey(final IniLines.Entry entry, final Severity severity, final String message) {
         return new Diagnostic(entry.keyStart(), entry.keyEnd() - entry.keyStart(), severity, message);
     }
 }

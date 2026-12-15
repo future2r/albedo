@@ -33,24 +33,24 @@ final class IniFormatter implements Formatter {
 
     @Override
     public String format(final String text, final FormatSettings settings) {
-        final var lines = Lines.parse(text, this.dialect);
+        final var lines = IniLines.parse(text, this.dialect);
         final var widths = settings.get(ALIGN) ? widths(lines) : new int[lines.size()];
         final var result = new ArrayList<String>(lines.size());
         for (final var line : lines) {
             result.add(switch (line) {
-                case Lines.Blank _ -> "";
-                case Lines.Comment comment -> text.substring(comment.content(), comment.end()).stripTrailing();
-                case Lines.Section section -> text.substring(section.open(), section.contentEnd());
-                case Lines.Entry entry -> entry(text, entry, widths[entry.number()]);
-                case Lines.Continuation continuation -> text.substring(continuation.start(),
+                case IniLines.Blank _ -> "";
+                case IniLines.Comment comment -> text.substring(comment.content(), comment.end()).stripTrailing();
+                case IniLines.Section section -> text.substring(section.open(), section.contentEnd());
+                case IniLines.Entry entry -> entry(text, entry, widths[entry.number()]);
+                case IniLines.Continuation continuation -> text.substring(continuation.start(),
                         continuation.contentEnd());
-                case Lines.Invalid invalid -> text.substring(invalid.content(), invalid.contentEnd());
+                case IniLines.Invalid invalid -> text.substring(invalid.content(), invalid.contentEnd());
             });
         }
         return String.join("\n", result);
     }
 
-    private String entry(final String text, final Lines.Entry entry, final int width) {
+    private String entry(final String text, final IniLines.Entry entry, final int width) {
         final var written = text.substring(entry.keyStart(), entry.valueEnd());
         if (this.dialect == Dialect.INI && written.indexOf('=') >= 0 && written.indexOf(':') >= 0) {
             // which one separates depends on the program, so white space next to either may count
@@ -64,13 +64,13 @@ final class IniFormatter implements Formatter {
     }
 
     // the width of the longest key of the block of each entry, by the index of its line
-    private static int[] widths(final List<Lines.Line> lines) {
+    private static int[] widths(final List<IniLines.Line> lines) {
         final var widths = new int[lines.size()];
         var index = 0;
         while (index < lines.size()) {
             var end = index;
             var width = 0;
-            while (end < lines.size() && lines.get(end) instanceof final Lines.Entry entry) {
+            while (end < lines.size() && lines.get(end) instanceof final IniLines.Entry entry) {
                 width = Math.max(width, entry.key().length());
                 end++;
             }

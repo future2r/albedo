@@ -99,14 +99,6 @@ final class Parser {
             final var found = Arrays.binarySearch(this.lineStarts, offset);
             return found >= 0 ? found : -found - 2;
         }
-
-        /// Returns the index of the end of a line, before its separator.
-        ///
-        /// @param line the index of the line
-        /// @return the end
-        int lineEnd(final int line) {
-            return line + 1 < this.lineStarts.length ? this.lineStarts[line + 1] - 1 : this.text.length();
-        }
     }
 
     // a piece with its place, as the parser walks through them

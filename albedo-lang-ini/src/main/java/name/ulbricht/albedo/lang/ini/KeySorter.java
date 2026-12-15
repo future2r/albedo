@@ -22,7 +22,7 @@ final class KeySorter {
     /// @param dialect the dialect
     /// @return the sorted text
     static String sort(final String text, final Dialect dialect) {
-        final var lines = Lines.parse(text, dialect);
+        final var lines = IniLines.parse(text, dialect);
         final var raw = text.split("\n", -1);
         final var result = new ArrayList<String>(raw.length);
         var index = 0;
@@ -32,22 +32,22 @@ final class KeySorter {
                 index++;
                 continue;
             }
-            final var heading = index == 0 || lines.get(index - 1) instanceof Lines.Section;
+            final var heading = index == 0 || lines.get(index - 1) instanceof IniLines.Section;
             final var units = new ArrayList<Unit>();
             var pending = new ArrayList<String>();
             while (index < lines.size() && inBlock(lines.get(index))) {
                 final var line = lines.get(index);
                 pending.add(raw[index]);
-                if (line instanceof final Lines.Entry entry) {
+                if (line instanceof final IniLines.Entry entry) {
                     if (heading && units.isEmpty()) {
                         // the comments that start the block stay where they are
                         pending.removeLast();
                         result.addAll(pending);
                         pending = new ArrayList<>(List.of(raw[index]));
                     }
-                    units.add(new Unit(Lines.normalize(entry.key()), pending, pending.size() - 1));
+                    units.add(new Unit(IniLines.normalize(entry.key()), pending, pending.size() - 1));
                     pending = new ArrayList<>();
-                } else if (line instanceof Lines.Continuation && !units.isEmpty()) {
+                } else if (line instanceof IniLines.Continuation && !units.isEmpty()) {
                     // the value of the last entry goes on, with the comments between
                     units.getLast().lines().addAll(pending);
                     pending = new ArrayList<>();
@@ -78,8 +78,9 @@ final class KeySorter {
         }
     }
 
-    private static boolean inBlock(final Lines.Line line) {
-        return line instanceof Lines.Entry || line instanceof Lines.Comment || line instanceof Lines.Continuation;
+    private static boolean inBlock(final IniLines.Line line) {
+        return line instanceof IniLines.Entry || line instanceof IniLines.Comment
+                || line instanceof IniLines.Continuation;
     }
 
     /// An entry with the comments right above it and the lines its value goes on in.

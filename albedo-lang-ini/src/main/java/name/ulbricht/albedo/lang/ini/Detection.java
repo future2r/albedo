@@ -24,11 +24,11 @@ final class Detection {
     /// @return the rating
     static Match ini(final CharSequence head) {
         final var content = content(head, Dialect.INI);
-        if (content.isEmpty() || !(content.getFirst() instanceof final Lines.Section section) || !section.closed()
+        if (content.isEmpty() || !(content.getFirst() instanceof final IniLines.Section section) || !section.closed()
                 || section.close() + 1 != section.contentEnd() || !PLAIN.matcher(section.name()).matches()) {
             return Match.NONE;
         }
-        return content.size() > 1 && content.get(1) instanceof Lines.Entry ? Match.LIKELY : Match.POSSIBLE;
+        return content.size() > 1 && content.get(1) instanceof IniLines.Entry ? Match.LIKELY : Match.POSSIBLE;
     }
 
     /// Rates a text as EditorConfig: `root` before the first section, or a first section with a glob whose first
@@ -41,13 +41,13 @@ final class Detection {
         if (content.isEmpty()) {
             return Match.NONE;
         }
-        if (content.getFirst() instanceof final Lines.Entry entry) {
-            final var root = Lines.normalize(entry.key()).equals(EditorConfigProperties.ROOT)
+        if (content.getFirst() instanceof final IniLines.Entry entry) {
+            final var root = IniLines.normalize(entry.key()).equals(EditorConfigProperties.ROOT)
                     && List.of("true", "false").contains(entry.value().toLowerCase(Locale.ROOT));
             return root ? Match.LIKELY : Match.NONE;
         }
-        if (content.size() > 1 && content.getFirst() instanceof final Lines.Section section && section.closed()
-                && Globs.isGlob(section.name()) && content.get(1) instanceof final Lines.Entry entry
+        if (content.size() > 1 && content.getFirst() instanceof final IniLines.Section section && section.closed()
+                && Globs.isGlob(section.name()) && content.get(1) instanceof final IniLines.Entry entry
                 && EditorConfigProperties.isKnown(entry.key())) {
             return Match.LIKELY;
         }
@@ -55,9 +55,9 @@ final class Detection {
     }
 
     // the first two lines that are neither blank nor comments
-    private static List<Lines.Line> content(final CharSequence head, final Dialect dialect) {
-        return Lines.parse(head.toString(), dialect).stream()
-                .filter(line -> !(line instanceof Lines.Blank) && !(line instanceof Lines.Comment))
+    private static List<IniLines.Line> content(final CharSequence head, final Dialect dialect) {
+        return IniLines.parse(head.toString(), dialect).stream()
+                .filter(line -> !(line instanceof IniLines.Blank) && !(line instanceof IniLines.Comment))
                 .limit(2)
                 .toList();
     }
