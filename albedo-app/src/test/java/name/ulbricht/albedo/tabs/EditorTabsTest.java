@@ -897,12 +897,14 @@ final class EditorTabsTest {
     @Test
     void aCancelledOpenLeavesNoTabAndNoError() throws Exception {
         final var file = Files.writeString(this.directory.resolve("big.txt"), "text");
-        final var opened = onFx(() -> {
-            final var result = this.tabs.open(List.of(file));
-            this.tasks.running().forEach(Task::cancel);
-            return result;
-        });
-        await(opened);
+        // cancelled as soon as it starts: a small file would be read before a later cancel
+        final var cancelled = new AtomicBoolean();
+        this.tasks.addListener(() -> this.tasks.running().forEach(task -> {
+            task.cancel();
+            cancelled.set(true);
+        }));
+        await(onFx(() -> this.tabs.open(List.of(file))));
+        assertTrue(cancelled.get(), "the reading was cancelled");
         assertTrue(onFx(() -> this.tabs.tabs().isEmpty()), "no tab and no error dialog");
     }
 
