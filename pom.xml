@@ -6,7 +6,7 @@
 
     <groupId>name.ulbricht</groupId>
     <artifactId>albedo</artifactId>
-    <version>1.0.1</version>
+    <version>1.0.2-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <name>Albedo</name>
@@ -49,7 +49,7 @@
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <project.reporting.outputEncoding>UTF-8</project.reporting.outputEncoding>
-        <project.build.outputTimestamp>2026-12-17T12:21:49Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-17T12:24:55Z</project.build.outputTimestamp>
 
         <!-- Java -->
         <maven.compiler.release>27</maven.compiler.release>
@@ -96,7 +96,7 @@
         <jlink.options>"--add-options=${jvm.options}" --include-locales=en,de</jlink.options>
         <app.name>Albedo</app.name>
         <!-- jpackage accepts only numeric versions -->
-        <app.version>1.0.1</app.version>
+        <app.version>1.0.2</app.version>
         <!-- jpackage icon arguments, set in the platform profiles; empty: the Java icon -->
         <app.icon.args/>
         <!-- jpackage arguments for files delivered with the application, such as examples; empty: none -->
