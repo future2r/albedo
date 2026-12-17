@@ -178,8 +178,10 @@ public final class SettingsStore {
         } catch (BackingStoreException _) {
             // the keys are overwritten below; an old key behind the last file could remain
         }
-        for (var i = 0; i < session.files().size(); i++) {
-            final var file = session.files().get(i);
+        // the first number without a file ends the list, so a file left out has none
+        final var kept = session.files().stream().filter(file -> fits(file.toString())).toList();
+        for (var i = 0; i < kept.size(); i++) {
+            final var file = kept.get(i);
             files.put(String.valueOf(i), file.toString());
             final var language = session.languages().get(file);
             if (language != null) {
@@ -350,7 +352,7 @@ public final class SettingsStore {
                 node.getBoolean(SHOWN, defaults.shown()));
     }
 
-    /// Writes how the search in files is set.
+    /// Writes how the search in files is set; globs longer than the preferences can keep are not remembered.
     ///
     /// @param settings the settings
     public void searchSettings(final SearchSettings settings) {
@@ -358,8 +360,8 @@ public final class SettingsStore {
         node.putBoolean(MATCH_CASE, settings.matchCase());
         node.putBoolean(WHOLE_WORD, settings.wholeWord());
         node.putBoolean(REGEX, settings.regex());
-        node.put(INCLUDE, settings.include());
-        node.put(EXCLUDE, settings.exclude());
+        put(node, INCLUDE, Optional.of(settings.include()));
+        put(node, EXCLUDE, Optional.of(settings.exclude()));
         node.putBoolean(SHOWN, settings.shown());
     }
 
@@ -412,12 +414,18 @@ public final class SettingsStore {
         }
     }
 
-    private static void put(final Preferences node, final String key, final Optional<?> value) {
-        if (value.isPresent()) {
-            node.put(key, value.get().toString());
-        } else {
-            node.remove(key);
-        }
+    /// Writes a value, or removes it if there is none or it is longer than the preferences can keep.
+    ///
+    /// @param node the node
+    /// @param key the key
+    /// @param value the value
+    static void put(final Preferences node, final String key, final Optional<?> value) {
+        value.map(Object::toString).filter(SettingsStore::fits)
+                .ifPresentOrElse(text -> node.put(key, text), () -> node.remove(key));
+    }
+
+    private static boolean fits(final String value) {
+        return value.length() <= Preferences.MAX_VALUE_LENGTH;
     }
 
     private static Optional<Path> path(final String value) {

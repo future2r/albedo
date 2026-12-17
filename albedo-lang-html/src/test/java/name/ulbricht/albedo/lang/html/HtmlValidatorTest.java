@@ -1,7 +1,9 @@
 package name.ulbricht.albedo.lang.html;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 
@@ -117,6 +119,30 @@ final class HtmlValidatorTest {
                 describe(this.validator.validate(text)));
         assertValid(apply(text, fix(text, "Insert <!DOCTYPE html>")),
                 "<!-- c -->\n<!DOCTYPE html>\n<html><body></body></html>");
+    }
+
+    @Test
+    void theTypeIsNotInsertedIntoAComment() {
+        for (final var comment : List.of("<!--\n copyright\n-->", "<!--\n a --> <!-- b -->\t")) {
+            final var text = comment + "<html></html>";
+            assertValid(apply(text, fix(text, "Insert <!DOCTYPE html>")),
+                    comment + "<!DOCTYPE html>\n<html></html>");
+        }
+        final var indented = "<!-- c -->\n  <html></html>";
+        assertValid(apply(indented, fix(indented, "Insert <!DOCTYPE html>")),
+                "<!-- c -->\n<!DOCTYPE html>\n  <html></html>");
+    }
+
+    @Test
+    void manyOpenElementsAreCheckedQuickly() {
+        final var count = 50_000;
+        final var diagnostics = assertTimeoutPreemptively(Duration.ofSeconds(20),
+                () -> this.validator.validate("<b>".repeat(count)));
+        assertEquals(count, diagnostics.size());
+        final var fixes = diagnostics.stream().map(Diagnostic::fixes).toList();
+        assertEquals("Add </b></b> at the end", fixes.get(count - 2).getFirst().title());
+        assertEquals(1, fixes.get(count - HtmlValidator.MAX_CLOSED).size());
+        assertEquals(List.of(), fixes.get(count - HtmlValidator.MAX_CLOSED - 1), "too many end tags for one fix");
     }
 
     @Test

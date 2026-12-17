@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import javafx.collections.ListChangeListener;
 import javafx.scene.Scene;
@@ -154,6 +155,41 @@ final class SearchViewModelTest {
         search("tree");
         assertEquals("4 matches in 2 files · 1 skipped", onFx(() -> this.model.summaryProperty().get()));
         assertTrue(onFx(() -> this.model.skippedProperty().get()).endsWith("image.bin: not a text file"));
+    }
+
+    @Test
+    void ofManySkippedFilesOnlySomeAreListed() throws Exception {
+        for (var i = 0; i < SearchViewModel.LISTED + 3; i++) {
+            Files.write(this.directory.resolve(i + ".bin"), new byte[] {'t', 0});
+        }
+        search("tree");
+        final var lines = onFx(() -> this.model.skippedProperty().get()).lines().toList();
+        assertEquals(SearchViewModel.LISTED + 1, lines.size());
+        assertEquals("and 3 more", lines.getLast());
+    }
+
+    @Test
+    void aScreenReaderHearsTheResults() throws Exception {
+        search("tree");
+        final var texts = onFx(() -> this.model.results().stream().flatMap(file -> Stream.concat(
+                Stream.of(this.model.accessibleText(file)),
+                file.lines().stream().map(SearchViewModel::accessibleText))).toList());
+        assertEquals(List.of("a.txt, 3 matches", "1: one tree", "2: two trees tree", "d.txt, b, 1 match", "1: a tree"),
+                texts);
+    }
+
+    @Test
+    void aFileWithALineTooLongForTheExpressionIsToldAbout() throws Exception {
+        // the alternatives in the group need more stack than there is for so long a line
+        write("a/long.txt", "re".repeat(500_000));
+        onFx(() -> {
+            this.model.regexProperty().set(true);
+            return null;
+        });
+        search("t(r|e)*e|(r|e)*!");
+        assertEquals("4 matches in 2 files · 1 skipped", onFx(() -> this.model.summaryProperty().get()));
+        assertTrue(onFx(() -> this.model.skippedProperty().get())
+                .endsWith("long.txt: a line is too long for the regular expression"));
     }
 
     @Test

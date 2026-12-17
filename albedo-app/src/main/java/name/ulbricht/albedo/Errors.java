@@ -1,5 +1,6 @@
 package name.ulbricht.albedo;
 
+import java.io.UnsupportedEncodingException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.NoSuchFileException;
@@ -33,6 +34,7 @@ public final class Errors {
             case FileAlreadyExistsException _ -> Messages.get("error.exists");
             case NoSuchFileException _ -> Messages.get("error.missing");
             case AccessDeniedException _ -> Messages.get("error.denied");
+            case UnsupportedEncodingException _ -> Messages.format("error.encoding", cause.getMessage());
             default -> String.valueOf(cause.getLocalizedMessage());
         };
     }

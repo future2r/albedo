@@ -34,6 +34,22 @@ final class LogCommandsTest {
     }
 
     @Test
+    void keepsWarningsAndErrorsOfTheDefaultLayoutOfPython() throws FormatException {
+        final var error = "ERROR:app.db:failed\nTraceback (most recent call last):\n  File \"a.py\", line 1";
+        assertEquals(new CommandResult.Replace("WARNING:root:old\n" + error + "\n"),
+                LogCommands.keepWarnings(CommandContext.at(
+                        "INFO:root:started\nWARNING:root:old\n" + error + "\nDEBUG:root:done\n", 0)));
+    }
+
+    @Test
+    void keepsWarningsAndErrorsOfAGermanLog() throws FormatException {
+        final var warning = "Dez. 14, 2026 10:15:31 AM A main\nWARNUNG: b";
+        final var error = "Dez. 14, 2026 10:15:32 AM A main\nSCHWERWIEGEND: c";
+        assertEquals(new CommandResult.Replace(warning + "\n" + error), LogCommands.keepWarnings(CommandContext.at(
+                "Dez. 14, 2026 10:15:30 AM A main\nINFORMATION: a\n" + warning + "\n" + error, 0)));
+    }
+
+    @Test
     void aTextWithoutFinalLineSeparatorGetsNone() throws FormatException {
         assertEquals(new CommandResult.Replace("10:15:30 WARN a\n10:15:32 ERROR c"),
                 LogCommands.keepWarnings(CommandContext.at("10:15:30 WARN a\n10:15:31 INFO b\n10:15:32 ERROR c", 0)));

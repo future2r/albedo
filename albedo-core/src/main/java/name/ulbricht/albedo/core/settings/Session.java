@@ -18,12 +18,13 @@ public record Session(Optional<Path> folder, List<Path> files, Optional<Path> se
     /// No folder and no files.
     public static final Session EMPTY = new Session(Optional.empty(), List.of(), Optional.empty());
 
-    /// Creates a session; only languages of open files are kept.
+    /// Creates a session.
     ///
     /// @param folder the opened folder, empty if none was open
     /// @param files the open files in the order of their tabs
     /// @param selected the file whose tab was selected, empty if none was
     /// @param languages the languages the user chose for open files, by identifier
+    /// @throws IllegalArgumentException if there is a language for a file that is not open
     public Session {
         files = List.copyOf(files);
         languages = Map.copyOf(languages);

@@ -155,6 +155,18 @@ final class RecentListTest {
     }
 
     @Test
+    void aNameThatChangedOnlyInCaseIsShown() throws Exception {
+        final var list = onFx(() -> files());
+        onFx(() -> {
+            list.add(this.directory.resolve("readme.txt"));
+            list.moved(this.directory.resolve("readme.txt"), this.directory.resolve("README.txt"));
+            return null;
+        });
+        assertEquals(List.of("README.txt"), onFx(() -> list.entries().stream()
+                .map(entry -> entry.path().getFileName().toString()).toList()));
+    }
+
+    @Test
     void theEntriesCannotBeChangedFromOutside() throws Exception {
         final var list = onFx(() -> files());
         assertThrows(UnsupportedOperationException.class,

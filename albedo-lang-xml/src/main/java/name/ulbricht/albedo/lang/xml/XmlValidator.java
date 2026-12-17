@@ -16,8 +16,10 @@ import name.ulbricht.albedo.spi.Validator;
 ///
 /// A well-formed text whose root element names its schemas with `xsi:noNamespaceSchemaLocation` or
 /// `xsi:schemaLocation` is also checked against them, as long as they are files in the folder of the text; schemas
-/// elsewhere, such as on the web, are left out without a word. A schema in the folder that is missing or wrong gives
-/// a warning at its location.
+/// elsewhere, such as on the web, are left out without a word, and so is a schema in the folder that uses a name
+/// unknown without one of them. A schema in the folder that is missing or wrong otherwise gives a warning at its
+/// location. If one of the schemas is left out or missing, the others are only checked themselves and
+/// the text is not checked against them, since what the absent one declares would look like an error.
 final class XmlValidator implements Validator {
 
     @Override
@@ -45,13 +47,19 @@ final class XmlValidator implements Validator {
         final var files = new LinkedHashMap<String, String>();
         // where each schema is named, for its problems
         final var hints = new HashMap<String, SchemaHints.Hint>();
+        var absent = false;
         for (final var hint : found.hints()) {
             final var name = SchemaHints.fileName(hint.location());
-            if (name.isEmpty() || files.containsKey(name.get())) {
+            if (name.isEmpty()) {
+                absent = true;
+                continue;
+            }
+            if (files.containsKey(name.get())) {
                 continue;
             }
             final var schema = context.read(name.get());
             if (schema.isEmpty()) {
+                absent = true;
                 problems.add(warning(hint, Texts.format("schema.missing", name.get())));
                 continue;
             }
@@ -63,10 +71,11 @@ final class XmlValidator implements Validator {
             final var first = hints.get(files.firstEntry().getKey());
             compiled.problem().ifPresent(problem ->
                     problems.add(warning(hints.getOrDefault(problem.file(), first), problem.message())));
-            compiled.schema().ifPresent(schema -> {
+            if (!absent && compiled.schema().isPresent()) {
                 final var items = Markup.items(text);
-                Wellformedness.validate(text, schema).forEach(invalid -> problems.add(invalid(text, items, invalid)));
-            });
+                Wellformedness.validate(text, compiled.schema().get())
+                        .forEach(invalid -> problems.add(invalid(text, items, invalid)));
+            }
         }
         problems.sort(Comparator.comparingInt(Diagnostic::offset));
         return List.copyOf(problems);

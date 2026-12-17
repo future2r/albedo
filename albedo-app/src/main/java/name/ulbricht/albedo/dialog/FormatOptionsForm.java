@@ -3,6 +3,7 @@ package name.ulbricht.albedo.dialog;
 import java.util.ArrayList;
 import java.util.List;
 
+import javafx.beans.property.BooleanProperty;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
 import javafx.scene.control.Spinner;
@@ -21,7 +22,8 @@ final class FormatOptionsForm {
     ///
     /// @param grid the grid
     /// @param model the values of the options, bound to the fields
-    FormatOptionsForm(final GridPane grid, final FormatOptionsViewModel model) {
+    /// @param typed becomes `true` while a number field holds text that it did not take yet
+    FormatOptionsForm(final GridPane grid, final FormatOptionsViewModel model, final BooleanProperty typed) {
         grid.getChildren().clear();
         var row = 0;
         for (final var field : model.fields()) {
@@ -35,6 +37,7 @@ final class FormatOptionsForm {
                     final var spinner = new Spinner<Integer>(option.min(), option.max(), value.get());
                     spinner.setEditable(true);
                     spinner.getValueFactory().valueProperty().bindBidirectional(value);
+                    follow(spinner, typed);
                     this.spinners.add(spinner);
                     final var label = new Label(option.displayName());
                     label.setLabelFor(spinner);
@@ -45,16 +48,36 @@ final class FormatOptionsForm {
         }
     }
 
+    /// Follows whether a number field holds text that it did not take yet. Only one field at a time does, since a field
+    /// takes its text when it loses the focus.
+    ///
+    /// @param <T> the type of the number
+    /// @param spinner the field
+    /// @param typed becomes `true` while the text is not that of the value
+    static <T> void follow(final Spinner<T> spinner, final BooleanProperty typed) {
+        final Runnable update = () -> typed.set(!spinner.getEditor().getText()
+                .equals(spinner.getValueFactory().getConverter().toString(spinner.getValue())));
+        spinner.getEditor().textProperty().subscribe(update);
+        // a text that is the number as it is written does not change when the field takes it
+        spinner.valueProperty().subscribe(update);
+    }
+
     /// Takes the text typed into the number fields, which a field takes only with Enter or when it loses the focus;
-    /// text that is not a number in the range is dropped.
+    /// text that is not a number is dropped, and a number outside the range becomes the nearest one in it.
     void commit() {
         this.spinners.forEach(FormatOptionsForm::commit);
     }
 
-    /// Takes the text typed into a number field; text that is not a number in the range is dropped.
+    /// Takes the text typed into a number field; text that is not a number is dropped, and a number outside the range
+    /// becomes the nearest one in it.
     ///
     /// @param spinner the field
     static void commit(final Spinner<?> spinner) {
+        if (spinner.getEditor().getText().isBlank()) {
+            // it would become no value at all
+            spinner.cancelEdit();
+            return;
+        }
         try {
             spinner.commitValue();
         } catch (RuntimeException _) {

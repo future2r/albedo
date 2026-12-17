@@ -76,7 +76,7 @@ final class MainController {
     private SearchView searchView;
     // the structure of the selected document, on the side instead of the tree
     private OutlineView outlineView;
-    // finds a file of the folder or a line of the selected document, over the editors
+    // finds a file of the folder or a line or a symbol of the selected document, over the editors
     private QuickOpenView quickOpenView;
     // how many lines the wheel turned with the shortcut key held, not yet enough for a step of the zoom
     private double zoomScroll;
@@ -231,11 +231,11 @@ final class MainController {
         // the shortcut is the character "/", which needs Shift on many keyboards
         this.toggleComment.setAccelerator(new KeyCharacterCombination("/", KeyCombination.SHORTCUT_DOWN,
                 KeyCombination.SHIFT_ANY));
-        // the keys of the line and selection commands act on the document only from its editor, not while the user
+        // the keys of these commands act on the document only from its editor, not while the user
         // types in the find bar or moves in the tree: there they reach the window, which would run the commands of
         // the menu
-        final var editorCommands = List.of(this.duplicateLines, this.moveLinesUp, this.moveLinesDown, this.deleteLines,
-                this.expandSelection, this.shrinkSelection);
+        final var editorCommands = List.of(this.toggleComment, this.duplicateLines, this.moveLinesUp,
+                this.moveLinesDown, this.deleteLines, this.expandSelection, this.shrinkSelection);
         this.root.addEventHandler(KeyEvent.KEY_PRESSED, event -> {
             if (editorCommands.stream().anyMatch(item -> item.getAccelerator().match(event))
                     && !inSelectedEditor(event.getTarget())) {

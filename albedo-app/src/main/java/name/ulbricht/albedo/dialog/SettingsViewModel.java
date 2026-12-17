@@ -60,6 +60,7 @@ final class SettingsViewModel {
     private final Map<String, FormatOptionsViewModel> formats = new LinkedHashMap<>();
     private final ObjectProperty<Values> applied;
     private final BooleanBinding dirty;
+    private final BooleanProperty typed = new SimpleBooleanProperty(this, "typed");
 
     /// Creates the view model.
     ///
@@ -98,6 +99,13 @@ final class SettingsViewModel {
         observed.add(this.applied);
         this.dirty = Bindings.createBooleanBinding(() -> !values().equals(this.applied.get()),
                 observed.toArray(Observable[]::new));
+    }
+
+    /// Whether a number field holds text that it did not take yet, so the values may change when it does.
+    ///
+    /// @return the property
+    BooleanProperty typedProperty() {
+        return this.typed;
     }
 
     /// The family of the font.

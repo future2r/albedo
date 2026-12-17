@@ -17,32 +17,9 @@ public final class Indentation {
 
     /// Returns what Enter inserts: a line break and the indentation of the line, one level deeper after a line that
     /// opens a block. Between two brackets of a pair the closing one goes to a line of its own below. A continuer of
-    /// the language comes next, unless the caret stands between such a pair: it may begin the new line with a marker,
-    /// or replace the line up to the caret.
-    ///
-    /// @param before the line up to the caret
-    /// @param after the line after the caret
-    /// @param rules the rules of the language
-    /// @return the text to insert and where the caret goes in it
-    public static Insertion newLine(final String before, final String after, final EditingRules rules) {
-        return newLine(before, after, () -> before, rules, false);
-    }
-
-    /// Returns what Enter inserts, like [#newLine(String, String, EditingRules)], but on a line of literal code the
-    /// continuer of the language is not asked.
-    ///
-    /// @param before the line up to the caret
-    /// @param after the line after the caret
-    /// @param rules the rules of the language
-    /// @param literal `true` if the line is literal code, such as a line of a code block within text
-    /// @return the text to insert and where the caret goes in it
-    public static Insertion newLine(final String before, final String after, final EditingRules rules,
-            final boolean literal) {
-        return newLine(before, after, () -> before, rules, literal);
-    }
-
-    /// Returns what Enter inserts, like [#newLine(String, String, EditingRules, boolean)], but lets a language that
-    /// finds the indentation of a new line itself see the text up to the caret.
+    /// the language comes next, unless the caret stands between such a pair or in a line of literal code: it may begin
+    /// the new line with a marker, or replace the line up to the caret. A language that finds the indentation of a new
+    /// line itself sees the text up to the caret.
     ///
     /// @param before the line up to the caret
     /// @param after the line after the caret
@@ -85,13 +62,16 @@ public final class Indentation {
         return new Insertion(text, text.length());
     }
 
-    /// Moves lines one level deeper or back; blank lines stay as they are.
+    /// Moves lines one level deeper or back; blank lines stay as they are. A line moves back by the text of one level,
+    /// by a tab, or by the spaces at its start, at most as many as the level is wide.
     ///
     /// @param lines the lines
     /// @param unit the text of one level
+    /// @param tabWidth the columns of a tab
     /// @param back `true` to move them back
     /// @return the new lines
-    public static List<String> shift(final List<String> lines, final String unit, final boolean back) {
+    public static List<String> shift(final List<String> lines, final String unit, final int tabWidth,
+            final boolean back) {
         final var result = new ArrayList<String>(lines.size());
         for (final var line : lines) {
             if (line.isBlank()) {
@@ -99,37 +79,40 @@ public final class Indentation {
             } else if (!back) {
                 result.add(unit + line);
             } else {
-                result.add(line.substring(outdent(line, unit)));
+                result.add(line.substring(outdent(line, unit, tabWidth)));
             }
         }
         return result;
     }
 
     /// Returns the line start when a closing bracket is typed into a line that holds only indentation so far: it
-    /// moves one level back.
+    /// moves one level back, as [#shift(List, String, int, boolean)] moves it.
     ///
     /// @param before the line up to the caret
     /// @param typed the typed character
     /// @param rules the rules of the language
+    /// @param tabWidth the columns of a tab
     /// @return the new line up to the caret without the typed character, empty if nothing moves
-    public static Optional<String> closing(final String before, final char typed, final EditingRules rules) {
+    public static Optional<String> closing(final String before, final char typed, final EditingRules rules,
+            final int tabWidth) {
         if (before.isEmpty() || !before.isBlank()
                 || rules.brackets().stream().noneMatch(pair -> pair.close() == typed)) {
             return Optional.empty();
         }
-        return Optional.of(before.substring(outdent(before, rules.indent().unit())));
+        return Optional.of(before.substring(outdent(before, rules.indent().unit(), tabWidth)));
     }
 
     /// Returns how many characters of the indentation make up one level at the start of a line.
-    private static int outdent(final String line, final String unit) {
+    private static int outdent(final String line, final String unit, final int tabWidth) {
         if (line.startsWith(unit)) {
             return unit.length();
         }
         if (line.startsWith("\t")) {
             return 1;
         }
+        final var width = unit.chars().map(character -> character == '\t' ? tabWidth : 1).sum();
         var at = 0;
-        while (at < unit.length() && at < line.length() && line.charAt(at) == ' ') {
+        while (at < width && at < line.length() && line.charAt(at) == ' ') {
             at++;
         }
         return at;

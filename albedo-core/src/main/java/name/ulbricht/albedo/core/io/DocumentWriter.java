@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.core.io;
 
 import java.io.IOException;
+import java.io.UnsupportedEncodingException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.channels.Channels;
@@ -16,6 +17,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.AclFileAttributeView;
 import java.nio.file.attribute.DosFileAttributeView;
 import java.nio.file.attribute.PosixFileAttributeView;
+import java.util.UUID;
 
 import name.ulbricht.albedo.core.task.Blocking;
 import name.ulbricht.albedo.core.task.TaskService;
@@ -26,7 +28,8 @@ import name.ulbricht.albedo.core.text.Unmappable;
 ///
 /// The text is first written to a temporary file next to the target and forced to the disk; the temporary file
 /// then replaces the target: a failed write leaves the old file as it was. The new file keeps the permissions and
-/// attributes of the old one, and a symbolic link is followed; a hard link, though, no longer shares the file.
+/// attributes of the old one, and a symbolic link is followed; a hard link, though, no longer shares the file. A file
+/// that is protected against writing is not replaced.
 /// Inside a task the writing reports its progress and can be cancelled until the temporary file replaces the
 /// target.
 public final class DocumentWriter {
@@ -34,21 +37,14 @@ public final class DocumentWriter {
     /// How many characters a charset cannot hold are reported at most.
     static final int UNMAPPABLE_LIMIT = 100;
 
+    // without the name of the target, which may be as long as the file system allows
+    private static final String TEMP_PREFIX = ".albedo";
+    private static final String TEMP_SUFFIX = ".tmp";
     private static final int CHUNK = 1 << 20;
     private static final int MOVE_ATTEMPTS = 5;
     private static final long MOVE_PAUSE_MILLIS = 20;
 
     private DocumentWriter() {
-    }
-
-    /// Writes a text file; characters the charset cannot hold stop the writing.
-    ///
-    /// @param file the file to write
-    /// @param content the text with `\n` as separator, the encoding and the line separator to write
-    /// @throws UnmappableException if the charset cannot hold a character of the text
-    /// @throws IOException if the file cannot be written
-    public static void write(final Path file, final TextFile content) throws IOException {
-        write(file, content, false);
     }
 
     /// Writes a text file.
@@ -59,12 +55,17 @@ public final class DocumentWriter {
     ///     (usually `?`), `false` to stop with an [UnmappableException]
     /// @return the text as the file holds it now, with `\n` as separator: with the substitutes if characters were
     ///     replaced
+    /// @throws UnsupportedEncodingException if the charset can only be read, such as ISO-2022-CN; its message is the
+    ///     name of the charset
     /// @throws UnmappableException if the charset cannot hold a character of the text
     /// @throws IOException if the file cannot be written
     public static String write(final Path file, final TextFile content, final boolean replaceUnmappable)
             throws IOException {
         Blocking.check("Writing " + file);
         final var encoding = content.encoding();
+        if (!encoding.charset().canEncode()) {
+            throw new UnsupportedEncodingException(encoding.charset().name());
+        }
         final var text = content.lineSeparator().apply(content.text());
         final var action = replaceUnmappable ? CodingErrorAction.REPLACE : CodingErrorAction.REPORT;
         final var buffer = encode(text, content, action);
@@ -74,7 +75,12 @@ public final class DocumentWriter {
         buffer.get(bytes, bom.length, buffer.remaining());
 
         final var target = target(file);
-        final var temp = Files.createTempFile(target.getParent(), "." + target.getFileName(), ".tmp");
+        // Windows refuses to replace such a file itself
+        if (Files.exists(target) && Files.getFileAttributeView(target, PosixFileAttributeView.class) != null
+                && !Files.isWritable(target)) {
+            throw new AccessDeniedException(target.toString());
+        }
+        final var temp = temporary(target);
         try {
             try (var channel = FileChannel.open(temp, StandardOpenOption.WRITE)) {
                 final var out = Channels.newOutputStream(channel);
@@ -104,7 +110,19 @@ public final class DocumentWriter {
     /// stays a link.
     private static Path target(final Path file) throws IOException {
         final var absolute = file.toAbsolutePath();
-        return Files.exists(absolute) ? absolute.toRealPath() : absolute;
+        if (Files.exists(absolute)) {
+            return absolute.toRealPath();
+        }
+        // a link whose file is gone
+        return Files.isSymbolicLink(absolute) ? absolute.resolveSibling(Files.readSymbolicLink(absolute)) : absolute;
+    }
+
+    /// Creates the temporary file next to the target. If the target exists, only the user may read it until it gets the
+    /// permissions of the target; otherwise it has the permissions that every new file gets.
+    private static Path temporary(final Path target) throws IOException {
+        final var directory = target.getParent();
+        return Files.exists(target) ? Files.createTempFile(directory, TEMP_PREFIX, TEMP_SUFFIX)
+                : Files.createFile(directory.resolve(TEMP_PREFIX + UUID.randomUUID() + TEMP_SUFFIX));
     }
 
     /// Gives the temporary file what the target has besides its content, as far as the file system allows: its

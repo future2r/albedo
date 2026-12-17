@@ -87,6 +87,39 @@ final class XmlSchemaValidationTest {
     }
 
     @Test
+    void theNamesOfSchemasMayHoldAnyCharacter() {
+        final var including = PEOPLE.replaceFirst(">", "><xs:include schemaLocation=\"types.xsd\"/>")
+                .replace("xs:int", "Age");
+        final var types = """
+                <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                  <xs:simpleType name="Age"><xs:restriction base="xs:int"/></xs:simpleType>
+                </xs:schema>
+                """;
+        for (final var name : List.of("gr\u00F6\u00DFe.xsd", "my people.xsd", "100%.xsd", "a+b#c.xsd")) {
+            final var folder = new Folder(Map.of(name, including, "types.xsd", types));
+            final var location = name.replace("%", "%25").replace("#", "%23");
+            assertEquals(List.of(), this.validator.validate(people(location, "<person age=\"1\"/>"), folder), name);
+            assertTrue(folder.read.contains("types.xsd"), name);
+        }
+    }
+
+    @Test
+    void aProblemOfASchemaWithABlankInItsNameIsShownAtItsLocation() {
+        final var text = "<a xmlns=\"urn:a\" xmlns:i=\"" + SchemaHints.INSTANCE
+                + "\" i:schemaLocation=\"urn:a a.xsd urn:b my%20b.xsd\"/>";
+        final var schema = """
+                <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:a">
+                  <xs:element name="a"/>
+                </xs:schema>
+                """;
+        final var wrong = this.validator.validate(text,
+                new Folder(Map.of("a.xsd", schema, "my b.xsd", "<xs:schema>")));
+        assertEquals(1, wrong.size());
+        assertEquals(text.indexOf("my%20b.xsd"), wrong.getFirst().offset());
+        assertTrue(wrong.getFirst().message().contains("my b.xsd"), wrong.getFirst().message());
+    }
+
+    @Test
     void schemasOutsideOfTheFolderAreLeftOutWithoutAWord() {
         final var folder = new Folder(Map.of("people.xsd", PEOPLE));
         for (final var location : List.of("http://example.invalid/people.xsd", "file:///people.xsd", "../people.xsd",
@@ -96,6 +129,84 @@ final class XmlSchemaValidationTest {
         assertEquals(List.of(), folder.read);
         assertEquals(List.of(), this.validator.validate(people("people.xsd", "<wrong/>"), ValidationContext.NONE),
                 "a text that was never saved has no folder");
+    }
+
+    @Test
+    void withoutOneOfItsSchemasATextIsNotCheckedAgainstTheOthers() {
+        final var other = """
+                <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:b">
+                  <xs:element name="b"/>
+                </xs:schema>
+                """;
+        final var text = "<a xmlns=\"urn:a\" xmlns:i=\"" + SchemaHints.INSTANCE
+                + "\" i:schemaLocation=\"urn:a %s urn:b %s\"/>";
+        assertEquals(List.of(), this.validator.validate(text.formatted("http://example.invalid/a.xsd", "b.xsd"),
+                new Folder(Map.of("b.xsd", other))), "a schema elsewhere");
+        final var missing = this.validator.validate(text.formatted("a.xsd", "b.xsd"),
+                new Folder(Map.of("b.xsd", other)));
+        assertEquals(List.of(Severity.WARNING), missing.stream().map(Diagnostic::severity).toList());
+        final var wrong = this.validator.validate(text.formatted("http://example.invalid/a.xsd", "b.xsd"),
+                new Folder(Map.of("b.xsd", "<xs:schema>")));
+        assertEquals(List.of(Severity.WARNING), wrong.stream().map(Diagnostic::severity).toList(),
+                "a schema that cannot be used is still reported");
+    }
+
+    @Test
+    void anImportWithoutAFileInTheFolderTakesTheSchemaTheTextNames() {
+        final var types = """
+                <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:b">
+                  <xs:simpleType name="Count"><xs:restriction base="xs:int"/></xs:simpleType>
+                </xs:schema>
+                """;
+        for (final var location : List.of("", "schemaLocation=\"http://example.invalid/b.xsd\"",
+                "schemaLocation=\"../b.xsd\"")) {
+            final var schema = """
+                    <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:b="urn:b" targetNamespace="urn:a">
+                      <xs:import namespace="urn:b" %s/>
+                      <xs:element name="a" type="b:Count"/>
+                    </xs:schema>
+                    """.formatted(location);
+            final var folder = new Folder(Map.of("a.xsd", schema, "b.xsd", types));
+            for (final var pairs : List.of("urn:a a.xsd urn:b b.xsd", "urn:b b.xsd urn:a a.xsd")) {
+                final var text = "<a xmlns=\"urn:a\" xmlns:i=\"" + SchemaHints.INSTANCE + "\" i:schemaLocation=\""
+                        + pairs + "\">%s</a>";
+                assertEquals(List.of(), this.validator.validate(text.formatted("12"), folder), pairs + location);
+                assertTrue(this.validator.validate(text.formatted("twelve"), folder).stream()
+                        .anyMatch(problem -> problem.severity() == Severity.ERROR), pairs + location);
+            }
+        }
+    }
+
+    @Test
+    void aSchemaThatUsesOneElsewhereIsLeftOutUnlessItHasAnotherError() {
+        final var schema = """
+                <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                  %s
+                  <xs:element name="people">
+                    <xs:complexType><xs:attribute %s/></xs:complexType>
+                  </xs:element>
+                </xs:schema>
+                """;
+        final var elsewhere = "<xs:import namespace=\"http://www.w3.org/XML/1998/namespace\""
+                + " schemaLocation=\"http://www.w3.org/2001/xml.xsd\"/>";
+        final var text = people("people.xsd", "");
+        assertEquals(List.of(), this.validator.validate(text,
+                new Folder(Map.of("people.xsd", schema.formatted(elsewhere, "ref=\"xml:lang\"")))));
+
+        for (final var wrong : List.of(schema.formatted(elsewhere, "name=\"a\" use=\"wrong\""),
+                schema.formatted("", "name=\"a\" type=\"Unknown\""))) {
+            final var problems = this.validator.validate(text, new Folder(Map.of("people.xsd", wrong)));
+            assertEquals(List.of(Severity.WARNING), problems.stream().map(Diagnostic::severity).toList(), wrong);
+        }
+    }
+
+    @Test
+    void anIncludeElsewhereIsLeftOut() {
+        final var including = PEOPLE.replaceFirst(">",
+                "><xs:include schemaLocation=\"http://example.invalid/i.xsd\"/>");
+        final var folder = new Folder(Map.of("people.xsd", including));
+        assertEquals(List.of(), this.validator.validate(people("people.xsd", "<person age=\"1\"/>"), folder));
+        assertEquals(1, this.validator.validate(people("people.xsd", "<wrong/>"), folder).size());
     }
 
     @Test
@@ -158,7 +269,7 @@ final class XmlSchemaValidationTest {
                 """;
         final var importing = new Folder(Map.of("people.xsd", imports));
         assertEquals(List.of(), this.validator.validate(people("people.xsd", ""), importing),
-                "a schema that is not loaded is left out as long as nothing of it is used");
+                "a schema that is not loaded is left out");
         assertEquals(List.of("people.xsd"), importing.read);
         final var text = "<!DOCTYPE people SYSTEM \"http://example.invalid/p.dtd\">"
                 + people("people.xsd", "<person age=\"1\"/>");

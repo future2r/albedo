@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.editor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -61,8 +62,10 @@ class UndoHistoryTest {
     @Test
     void startsAnewWithTheTextAsItIs() {
         this.history.edited();
+        final var before = this.history.version();
         this.history.restart();
         check(true, false, false);
+        assertTrue(this.history.version() > before, "work on the text before is out of date");
         assertEquals(this.history.version(), this.history.state());
     }
 

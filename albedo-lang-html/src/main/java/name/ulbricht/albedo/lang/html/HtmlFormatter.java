@@ -18,8 +18,8 @@ import name.ulbricht.albedo.spi.Formatter;
 /// except in SVG, MathML and the elements whose content is kept.
 ///
 /// A text whose top holds text or inline elements is left as it is; a text with a tag or a comment without its end,
-/// or with elements that are not nested properly, is not formatted. A start tag of an HTML element that ends with
-/// `/>` does not stop it: the element stays open, as in a browser.
+/// or with elements that are not nested properly or deeper than [Tree#MAX_DEPTH], is not formatted. A start tag of an
+/// HTML element that ends with `/>` does not stop it: the element stays open, as in a browser.
 final class HtmlFormatter implements Formatter {
 
     /// How many spaces one level is indented.
@@ -60,13 +60,16 @@ final class HtmlFormatter implements Formatter {
 
     // writes some parts, each on a line of its own
     private static void write(final String text, final List<Tree.Node> nodes, final int depth, final String unit,
-            final StringBuilder out) {
+            final StringBuilder out) throws FormatException {
+        if (depth > Tree.MAX_DEPTH) {
+            throw new FormatException(Texts.get("format.depth"), nodes.getFirst().start());
+        }
         var first = true;
         var blank = false;
         for (final var node : nodes) {
             if (node instanceof final Tree.Leaf leaf && leaf.item().kind() == Markup.Kind.TEXT) {
                 // only white space stands between blocks
-                blank = !first && text.substring(leaf.start(), leaf.end()).chars().filter(c -> c == '\n').count() > 1;
+                blank = !first && endsWithBlankLine(text, leaf.start(), leaf.end());
                 continue;
             }
             if (!out.isEmpty()) {
@@ -76,7 +79,6 @@ final class HtmlFormatter implements Formatter {
                 }
             }
             first = false;
-            blank = false;
             out.append(unit.repeat(depth));
             switch (node) {
                 case Tree.Element element when laidOut(text, element) -> {
@@ -89,6 +91,9 @@ final class HtmlFormatter implements Formatter {
                 case Tree.Element element -> verbatim(text, element, unit.repeat(depth), out);
                 default -> out.append(text, node.start(), node.end());
             }
+            // the white space after an element without an end tag is in the element
+            blank = node instanceof final Tree.Element element && element.endTag().isEmpty()
+                    && endsWithBlankLine(text, element.startTag().end(), element.end());
         }
     }
 
@@ -117,6 +122,17 @@ final class HtmlFormatter implements Formatter {
         }
         out.append(text, element.start(), lineStart).append(indentation).append(text, endTag.get().start(),
                 element.end());
+    }
+
+    // whether the white space at the end of a range has more than one line break
+    private static boolean endsWithBlankLine(final String text, final int start, final int end) {
+        var breaks = 0;
+        for (var index = end; index > start && breaks < 2 && Markup.isSpace(text.charAt(index - 1)); index--) {
+            if (text.charAt(index - 1) == '\n') {
+                breaks++;
+            }
+        }
+        return breaks > 1;
     }
 
     private static boolean isIndentation(final char c) {

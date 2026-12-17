@@ -11,13 +11,16 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 import javafx.event.Event;
@@ -36,6 +39,7 @@ import javafx.scene.control.TextField;
 import javafx.scene.control.ToggleButton;
 import javafx.scene.control.TreeItem;
 import javafx.scene.input.KeyCode;
+import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.ScrollEvent;
@@ -141,15 +145,24 @@ final class MainViewTest {
         final var file = Files.writeString(this.directory.resolve("data.gone"), "text").toAbsolutePath();
         final var settings = new SettingsStore(InMemoryPreferences.root());
         settings.session(new Session(Optional.empty(), List.of(file), Optional.of(file), Map.of(file, "gone")));
-        final var window = onFx(() -> MainView.load(settings, new LanguageRegistry(List.of(TestLanguage.of("alpha"))),
-                this.tasks, this.watcher));
+        final var model = onFx(() -> new MainViewModel(settings,
+                new LanguageRegistry(List.of(TestLanguage.of("alpha"))), this.tasks, this.watcher));
         onFx(() -> {
-            window.restore();
+            model.restore();
             return null;
         });
-        eventually("the file is open", () -> window.tabs().tabs().size() == 1);
-        final var session = onFx(() -> window.session(window.tabs().tabs(), null));
+        eventually("the file is open", () -> model.tabs().tabs().size() == 1);
+        final var session = onFx(() -> model.session(model.tabs().tabs(), null));
         assertEquals(Map.of(file, "gone"), session.languages());
+
+        // also under another name
+        final var renamed = file.resolveSibling("other.gone");
+        onFx(() -> {
+            model.tabs().moved(file, renamed);
+            model.moved(file, renamed);
+            return null;
+        });
+        assertEquals(Map.of(renamed, "gone"), onFx(() -> model.session(model.tabs().tabs(), null)).languages());
     }
 
     @Test
@@ -383,15 +396,41 @@ final class MainViewTest {
             new Scene(this.window.root());
             this.window.root().applyCss();
             final var editor = this.window.tabs().selectedProperty().get().editor();
-            final var mac = System.getProperty("os.name").startsWith("Mac");
             final Consumer<Node> deleteLine = node -> Event.fireEvent(node,
-                    new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.K, true, !mac, false, mac));
+                    new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.K, true, !MAC, false, MAC));
             deleteLine.accept(this.window.tree().view());
             final var fromTree = editor.text();
             deleteLine.accept(editor.area());
             return List.of(fromTree, editor.text());
         });
         assertEquals(List.of("a\nb", "b"), texts);
+    }
+
+    @Test
+    // the headless platform of JavaFX cannot map a character to a key, which a shortcut such as Ctrl+/ needs
+    @DisabledIfSystemProperty(named = "glass.platform", matches = "Headless", disabledReason = "no key for a character")
+    void theKeyForCommentsStaysInTheEditorToo() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("text.alpha"), "a\nb");
+        await(onFx(() -> this.window.tabs().open(List.of(file))));
+        final var runs = onFx(() -> {
+            final var toggle = menu("menu.edit").getItems().stream()
+                    .filter(item -> Messages.get("menu.edit.toggleComment").equals(item.getText())).findFirst()
+                    .orElseThrow();
+            // the key of "/" depends on the keyboard, so a key that every keyboard has stands for it
+            toggle.setAccelerator(new KeyCodeCombination(KeyCode.F12));
+            final var count = new AtomicInteger();
+            toggle.setOnAction(_ -> count.incrementAndGet());
+            // the menu bar registers its shortcuts with its scene
+            new Scene(this.window.root());
+            this.window.root().applyCss();
+            final Consumer<Node> press = node -> Event.fireEvent(node,
+                    new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.F12, false, false, false, false));
+            press.accept(this.window.tree().view());
+            final var fromTree = count.get();
+            press.accept(this.window.tabs().selectedProperty().get().editor().area());
+            return List.of(fromTree, count.get());
+        });
+        assertEquals(List.of(0, 1), runs);
     }
 
     @Test
@@ -404,16 +443,15 @@ final class MainViewTest {
             this.window.root().applyCss();
             final var editor = this.window.tabs().newFile().editor();
             final var area = editor.area();
-            final var mac = System.getProperty("os.name").startsWith("Mac");
             final var wrapItem = (CheckMenuItem) menu("menu.view").getItems().getFirst();
             final var result = new ArrayList<Object>();
             Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.Z, false, false, true, false));
             result.add(wrapItem.isSelected());
             result.add(area.isWrapText());
-            Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ADD, false, !mac, false, mac));
+            Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ADD, false, !MAC, false, MAC));
             result.add(tenths(area.getFont().getSize()));
-            Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.DIGIT0, false, !mac, false,
-                    mac));
+            Event.fireEvent(area, new KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.DIGIT0, false, !MAC, false,
+                    MAC));
             result.add(tenths(area.getFont().getSize()));
             return result;
         });
@@ -722,6 +760,39 @@ final class MainViewTest {
 
     private Menu codeMenu() {
         return menu("menu.code");
+    }
+
+    @Test
+    void noTwoItemsOfAMenuHaveTheSameMnemonic() throws Exception {
+        final var before = Locale.getDefault();
+        try {
+            for (final var locale : List.of(Locale.ENGLISH, Locale.GERMAN)) {
+                Locale.setDefault(locale);
+                final var view = onFx(() -> MainView.load(new SettingsStore(InMemoryPreferences.root()),
+                        new LanguageRegistry(List.of()), this.tasks, this.watcher));
+                final var bar = onFx(() -> (MenuBar) ((BorderPane) view.root()).getTop());
+                assertEquals(List.of(), onFx(() -> sameMnemonics("bar", bar.getMenus())), locale.toString());
+            }
+        } finally {
+            Locale.setDefault(before);
+        }
+    }
+
+    // the texts of the items of a menu and its submenus whose mnemonic another item of the same menu has, too
+    private static List<String> sameMnemonics(final String menu, final List<? extends MenuItem> items) {
+        final var found = new ArrayList<String>();
+        final var letters = new HashSet<String>();
+        for (final var item : items) {
+            final var text = String.valueOf(item.getText());
+            final var at = text.indexOf('_') + 1;
+            if (at > 0 && !letters.add(text.substring(at, at + 1).toLowerCase(Locale.ROOT))) {
+                found.add(menu + ": " + text);
+            }
+            if (item instanceof final Menu submenu) {
+                found.addAll(sameMnemonics(text, submenu.getItems()));
+            }
+        }
+        return found;
     }
 
     private Menu menu(final String key) {

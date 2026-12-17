@@ -13,14 +13,15 @@ import name.ulbricht.albedo.spi.TokenType;
 /// is an escape, and a quote in a field without quotes or text after a closing quote is an error.
 ///
 /// A quoted field may go on over several lines, so a line starts in the column and inside the quotes that the line
-/// before left. A CSV text takes its delimiter from its first line, which passes it on to the next ones.
+/// before left. A CSV text takes its delimiter from the first line of its heading with one outside of quotes, which
+/// passes it on to the next ones.
 final class TableHighlighter implements Highlighter {
 
     private final char delimiter;
 
     /// Creates a highlighter.
     ///
-    /// @param delimiter the delimiter, or 0 to find it in the first line
+    /// @param delimiter the delimiter, or 0 to find it in the heading
     TableHighlighter(final char delimiter) {
         this.delimiter = delimiter;
     }
@@ -33,7 +34,7 @@ final class TableHighlighter implements Highlighter {
     @Override
     public LineResult highlight(final String line, final State state) {
         final var start = (Position) state;
-        final var delimiter = start.delimiter() == 0 ? Dialect.delimiterOf(line) : start.delimiter();
+        final var delimiter = start.delimiter() == 0 ? Dialect.delimiterOf(line, start.quoted()) : start.delimiter();
         final var dialect = new Dialect(delimiter);
         final var heading = start.heading();
         final var tokens = new ArrayList<Token>();
@@ -48,7 +49,9 @@ final class TableHighlighter implements Highlighter {
             if (inQuotes) {
                 final var close = quoted(line, index, from, type, tokens);
                 if (close < 0) {
-                    return new LineResult(tokens, new Position(delimiter, heading, column, true));
+                    // within the first field no delimiter was found yet
+                    return new LineResult(tokens, new Position(column == 0 ? start.delimiter() : delimiter, heading,
+                            column, true));
                 }
                 inQuotes = false;
                 index = endOfField(line, close + 1, delimiter);
@@ -130,7 +133,7 @@ final class TableHighlighter implements Highlighter {
 
     /// Where a line starts.
     ///
-    /// @param delimiter the delimiter, or 0 before the first line has told it
+    /// @param delimiter the delimiter, or 0 before the heading has told it
     /// @param heading whether the line belongs to the first row
     /// @param column the index of the column at the start of the line
     /// @param quoted whether the line starts inside the quotes of a field

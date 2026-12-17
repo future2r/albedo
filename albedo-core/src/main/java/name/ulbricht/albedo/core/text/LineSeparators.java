@@ -1,6 +1,6 @@
 package name.ulbricht.albedo.core.text;
 
-import java.util.EnumMap;
+import java.util.LinkedHashMap;
 
 /// The line separators found in a text.
 ///
@@ -14,7 +14,8 @@ public record LineSeparators(LineSeparator dominant, boolean mixed) {
     /// @param fallback the separator of a text that has only one line
     /// @return the separators
     public static LineSeparators of(final CharSequence text, final LineSeparator fallback) {
-        final var counts = new EnumMap<LineSeparator, Integer>(LineSeparator.class);
+        // in the order in which they are found, so that the first one wins a tie
+        final var counts = new LinkedHashMap<LineSeparator, Integer>();
         for (var i = 0; i < text.length(); i++) {
             final var c = text.charAt(i);
             if (c == '\n') {
@@ -31,8 +32,7 @@ public record LineSeparators(LineSeparator dominant, boolean mixed) {
         if (counts.isEmpty()) {
             return new LineSeparators(fallback, false);
         }
-        // the first separator wins a tie: it is the one detect() finds
-        var dominant = LineSeparator.detect(text).orElse(fallback);
+        var dominant = counts.firstEntry().getKey();
         for (final var entry : counts.entrySet()) {
             if (entry.getValue() > counts.getOrDefault(dominant, 0)) {
                 dominant = entry.getKey();

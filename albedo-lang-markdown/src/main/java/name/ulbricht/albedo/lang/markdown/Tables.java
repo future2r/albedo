@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 final class Tables {
 
     private static final Pattern DELIMITER = Pattern.compile(
-            "\\s*\\|?\\s*:?-+:?\\s*(?:\\|\\s*:?-+:?\\s*)*\\|?\\s*");
+            "\\s*\\|?\\s*:?-+:?\\s*(?:\\|\\s*:?-+:?\\s*)*+\\|?\\s*");
 
     private Tables() {
     }
@@ -127,7 +127,11 @@ final class Tables {
     }
 
     /// Tells whether the character at an index follows an odd number of backslashes.
-    private static boolean escaped(final String line, final int index) {
+    ///
+    /// @param line the line
+    /// @param index the index of the character, or the length of the line
+    /// @return `true` if it does
+    static boolean escaped(final String line, final int index) {
         var count = 0;
         for (var at = index - 1; at >= 0 && line.charAt(at) == '\\'; at--) {
             count++;

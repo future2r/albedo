@@ -18,6 +18,7 @@ import java.util.concurrent.Executor;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -366,14 +367,32 @@ public final class EditorTabs {
                         return CompletableFuture.<Void>completedFuture(null);
                     }
                     if (tab.editor().isModified()) {
-                        tab.showChanged(() -> reload(tab, file), () -> tab.document().modifiedTime(time.get()),
-                                () -> compare(tab, file));
+                        showChanged(tab, time.get());
                         // a comparison that is shown follows the file
-                        return tab.comparison().map(view -> readForComparison(tab, file, view))
+                        return tab.comparison().map(view -> readForComparison(tab, file, view).thenAccept(_ -> { }))
                                 .orElseGet(() -> CompletableFuture.completedFuture(null));
                     }
-                    return reload(tab, file);
+                    return reload(tab);
                 }, FX);
+    }
+
+    /// Asks in a bar above the editor what to do with the unsaved changes of a document whose file was changed.
+    ///
+    /// @param time the time the file was last modified, which the document takes if the user keeps the changes
+    private void showChanged(final EditorTab tab, final FileTime time) {
+        tab.showChanged(() -> reload(tab), () -> {
+            tab.document().modifiedTime(time);
+            // no text of the history is that of the file any longer
+            markModified(tab);
+        }, () -> compareWithFile(tab));
+    }
+
+    /// Lets a document count as modified although its text is the same. The text is analysed again, since what was
+    /// found before counts as outdated now.
+    private void markModified(final EditorTab tab) {
+        tab.editor().markModified();
+        tab.update();
+        this.analysis.analyse(tab);
     }
 
     /// Shows a document next to its file on the disk, in the place of its editor; the document stays editable, and
@@ -392,37 +411,52 @@ public final class EditorTabs {
         // a comparison that is shown gives the editor back first, so that the new one can take it
         tab.hideComparison();
         final var view = CompareView.load(tab.editor(), highlighter, this.tasks);
-        tab.showComparison(view, () -> reload(tab, file), () -> compare(tab, file));
-        return readForComparison(tab, file, view);
+        tab.showComparison(view, () -> reload(tab), () -> compareWithFile(tab));
+        return readForComparison(tab, file, view).thenAccept(read -> {
+            if (!read && tab.comparison().orElse(null) == view) {
+                // there is nothing to compare with
+                tab.closeComparison();
+            }
+        });
     }
 
     /// Reads a file in the charset of its document and shows it in a comparison, as long as that is shown.
-    private CompletableFuture<Void> readForComparison(final EditorTab tab, final Path file, final CompareView view) {
+    ///
+    /// @return completes on the JavaFX thread with `false` if the file could not be read
+    private CompletableFuture<Boolean> readForComparison(final EditorTab tab, final Path file,
+            final CompareView view) {
         return readAgain(tab, file, tab.document().encoding().charset()).handleAsync((loaded, error) -> {
             if (error != null) {
                 failed(Messages.format("error.open", file), error);
             } else if (tabs().contains(tab) && tab.comparison().orElse(null) == view) {
                 view.disk(loaded.model());
             }
-            return null;
+            return error == null;
         }, FX);
     }
 
-    /// Reads a file again in the charset of its document; the caret stays in its line. Text typed while the file
-    /// is read is not replaced: the user is asked as for a modified document.
-    private CompletableFuture<Void> reload(final EditorTab tab, final Path file) {
+    /// Reads the file of a document again in the charset of the document; the caret stays in its line. Text typed
+    /// while the file is read is not replaced: the user is asked as for a modified document.
+    private CompletableFuture<Void> reload(final EditorTab tab) {
+        final var file = tab.document().path().orElseThrow();
         final var version = tab.editor().version();
+        final var time = tab.document().modifiedTime();
         return readAgain(tab, file, tab.document().encoding().charset()).handleAsync((loaded, error) -> {
             if (error != null) {
                 failed(Messages.format("error.open", file), error);
-            } else if (tabs().contains(tab) && tab.editor().version() != version) {
-                tab.showChanged(() -> reload(tab, file), () -> tab.document().modifiedTime(loaded.time()),
-                        () -> compare(tab, file));
             } else if (tabs().contains(tab)) {
-                replace(tab, loaded, tab.editor()::showFile);
+                final var sameFile = !tab.isWriting() && tab.document().modifiedTime().equals(time);
+                if (sameFile && tab.editor().version() == version) {
+                    replace(tab, loaded, tab.editor()::showFile);
+                } else if (sameFile && tab.editor().isModified()) {
+                    showChanged(tab, loaded.time());
+                } else {
+                    // the file was read again or saved meanwhile: what was read here may be older
+                    return check(tab, file);
+                }
             }
-            return null;
-        }, FX);
+            return CompletableFuture.<Void>completedFuture(null);
+        }, FX).thenCompose(done -> done);
     }
 
     /// Reads the file of a document again in the background, shown as a task.
@@ -437,7 +471,8 @@ public final class EditorTabs {
         tab.document().reloaded(loaded.content());
         tab.document().modifiedTime(loaded.time());
         show.accept(loaded.model());
-        this.analysis.analyse(tab);
+        detectLanguage(tab);
+        this.conventions.lookUpEditorConfig(tab);
         this.analysis.validateNeighbours(tab);
         tab.hideChanged();
         tab.update();
@@ -622,17 +657,40 @@ public final class EditorTabs {
         Optional.ofNullable(this.selected.get()).ifPresent(this::close);
     }
 
-    /// Saves a document in its file; a new document asks for a file.
+    /// Saves a document in its file; a new document asks for a file. If the file was changed on the disk without being
+    /// noticed, nothing is saved and the bar above the editor asks what to do; saving while it is shown overwrites the
+    /// file.
     ///
     /// @param tab the document
     /// @return `true` once it is saved, `false` if the user cancelled or saving failed
     public CompletableFuture<Boolean> save(final EditorTab tab) {
         final var file = tab.document().path();
-        return file.isPresent() ? write(tab, file.get()) : saveAs(tab);
+        return file.isPresent() ? isChanged(tab, file.get()).thenComposeAsync(changed -> {
+            changed.ifPresent(time -> showChanged(tab, time));
+            // a file that was renamed meanwhile is not written at its old place
+            return changed.isPresent() || !tab.document().path().equals(file)
+                    ? CompletableFuture.completedFuture(false) : write(tab, file.get());
+        }, FX) : saveAs(tab);
     }
 
-    /// Saves a document in a file the user chooses. Another document open in that file is closed first; if it has
-    /// unsaved changes, only after the user confirmed to discard them.
+    /// Looks in the background whether the file of a document was changed on the disk and nobody noticed: its folder
+    /// may not be watched, as after it was deleted and created again.
+    ///
+    /// @return completes on the JavaFX thread with the time the file was changed, empty if it is the known one, if the
+    ///     bar tells about the change already or if the document itself is being written
+    private CompletableFuture<Optional<FileTime>> isChanged(final EditorTab tab, final Path file) {
+        final var document = tab.document();
+        final var known = document.modifiedTime();
+        if (known.isEmpty() || tab.isChangedShown() || tab.isWriting()) {
+            return CompletableFuture.completedFuture(Optional.empty());
+        }
+        return this.tasks.submit(() -> Files.exists(file) ? Optional.of(Files.getLastModifiedTime(file))
+                : Optional.<FileTime>empty()).handleAsync((time, error) -> error != null || time.equals(known)
+                        || tab.isWriting() || !known.equals(document.modifiedTime()) ? Optional.empty() : time, FX);
+    }
+
+    /// Saves a document in a file the user chooses. Another document open in that file is closed once the file is
+    /// saved; if it has unsaved changes, the user confirms first to discard them.
     ///
     /// @param tab the document
     /// @return `true` once it is saved, `false` if the user cancelled or saving failed
@@ -644,36 +702,37 @@ public final class EditorTabs {
 
     /// Saves a document in a chosen file; the method behind [#saveAs(EditorTab)] after its dialog.
     CompletableFuture<Boolean> saveAs(final EditorTab tab, final Path file) {
-        if (!closeOther(tab, file)) {
+        final var other = tabs().stream().filter(open -> open != tab && open.document().isFile(file)).findFirst();
+        if (other.isPresent() && !mayReplace(other.get(), file)) {
             return CompletableFuture.completedFuture(false);
         }
+        final var version = other.map(open -> open.editor().version());
         return write(tab, file).thenApplyAsync(saved -> {
             if (saved) {
+                other.ifPresent(open -> {
+                    if (open.editor().isModified() && open.editor().version() != version.get()) {
+                        // edited while the file was written: the user decides about the changes
+                        tab.document().modifiedTime().ifPresent(time -> showChanged(open, time));
+                    } else {
+                        remove(open);
+                    }
+                });
                 this.used.accept(file);
             }
             return saved;
         }, FX);
     }
 
-    /// Closes the other document open in a file, so a document can be saved in it.
-    ///
-    /// @return `true` if no other document is open in the file any longer
-    private boolean closeOther(final EditorTab tab, final Path file) {
-        final var other = tabs().stream().filter(open -> open != tab && open.document().isFile(file)).findFirst();
-        if (other.isEmpty()) {
-            return true;
-        }
-        if (other.get().isWriting()) {
+    /// Tells whether another document may be saved in the file of an open one, which is closed then; the user
+    /// confirms it if that one has unsaved changes.
+    private boolean mayReplace(final EditorTab other, final Path file) {
+        if (other.isWriting()) {
             this.errors.accept(Messages.format("error.save", file), Messages.get("error.saving"));
             return false;
         }
-        if (other.get().editor().isModified() && !ConfirmDialog.ask(window(), this.themes,
-                Messages.format("replace.open.header", other.get().name()), Messages.get("replace.open.text"),
-                Messages.get("replace.open.confirm"))) {
-            return false;
-        }
-        remove(other.get());
-        return true;
+        return !other.editor().isModified() || ConfirmDialog.ask(window(), this.themes,
+                Messages.format("replace.open.header", other.name()), Messages.get("replace.open.text"),
+                Messages.get("replace.open.confirm"));
     }
 
     /// Closes a document; if it has unsaved changes, the user decides whether to save them first.
@@ -681,16 +740,7 @@ public final class EditorTabs {
     /// @param tab the document
     /// @return `true` once it is closed, `false` if it stays open
     public CompletableFuture<Boolean> close(final EditorTab tab) {
-        if (!tab.editor().isModified()) {
-            remove(tab);
-            return CompletableFuture.completedFuture(true);
-        }
-        return settle(tab).thenApply(settled -> {
-            if (settled) {
-                remove(tab);
-            }
-            return settled;
-        });
+        return close(tab::equals);
     }
 
     /// Closes all documents, after asking for each one with unsaved changes; they are closed only once none is left to
@@ -698,43 +748,41 @@ public final class EditorTabs {
     ///
     /// @return `true` once all are closed, `false` if the user kept one open or saving failed
     public CompletableFuture<Boolean> closeAll() {
-        return settleAll(new HashMap<>()).thenApply(settled -> {
+        return close(_ -> true);
+    }
+
+    private CompletableFuture<Boolean> close(final Predicate<EditorTab> which) {
+        return settle(which, new HashMap<>()).thenApply(settled -> {
             if (settled) {
-                tabs().forEach(this::remove);
+                tabs().stream().filter(which).forEach(this::remove);
             }
             return settled;
         });
     }
 
-    /// Lets the user decide about every document with unsaved changes, one after the other.
+    /// Lets the user decide about every document with unsaved changes among some, one after the other. A document
+    /// that was edited while it was saved has unsaved changes still and is asked for again.
     ///
-    /// @param settled the documents decided about, with the version of their text then: one that was edited since is
-    ///     asked for again
+    /// @param which the documents
+    /// @param discarded the documents whose changes may get lost, with the version of their text then: one that was
+    ///     edited since is asked for again
     /// @return `true` once all may be closed, `false` as soon as one has to stay open
-    private CompletableFuture<Boolean> settleAll(final Map<EditorTab, Long> settled) {
-        final var next = tabs().stream().filter(tab -> tab.editor().isModified()
-                && !Objects.equals(settled.get(tab), tab.editor().version())).findFirst();
+    private CompletableFuture<Boolean> settle(final Predicate<EditorTab> which,
+            final Map<EditorTab, Long> discarded) {
+        final var next = tabs().stream().filter(which).filter(tab -> tab.editor().isModified()
+                && !Objects.equals(discarded.get(tab), tab.editor().version())).findFirst();
         if (next.isEmpty()) {
             return CompletableFuture.completedFuture(true);
         }
         final var tab = next.get();
-        return settle(tab).thenCompose(done -> {
-            if (!done) {
-                return CompletableFuture.completedFuture(false);
-            }
-            settled.put(tab, tab.editor().version());
-            return settleAll(settled);
-        });
-    }
-
-    /// Asks what to do with the unsaved changes of a document and saves them if the user wants to.
-    ///
-    /// @return `true` once the document may be closed, `false` if it has to stay open
-    private CompletableFuture<Boolean> settle(final EditorTab tab) {
         select(tab);
         return switch (this.unsaved.apply(tab.name())) {
-            case SAVE -> save(tab);
-            case DISCARD -> CompletableFuture.completedFuture(true);
+            case SAVE -> save(tab).thenCompose(saved -> saved ? settle(which, discarded)
+                    : CompletableFuture.completedFuture(false));
+            case DISCARD -> {
+                discarded.put(tab, tab.editor().version());
+                yield settle(which, discarded);
+            }
             case CANCEL -> CompletableFuture.completedFuture(false);
         };
     }
@@ -764,8 +812,7 @@ public final class EditorTabs {
         tab.chooseSeparator();
         if (separator != document.lineSeparator() || document.mixedSeparators()) {
             document.lineSeparator(separator);
-            tab.editor().markModified();
-            tab.update();
+            markModified(tab);
         }
     }
 
@@ -777,8 +824,7 @@ public final class EditorTabs {
         final var document = tab.document();
         if (bom != document.encoding().bom() && (!bom || Bom.supports(document.encoding().charset()))) {
             document.encoding(document.encoding().withBom(bom));
-            tab.editor().markModified();
-            tab.update();
+            markModified(tab);
         }
     }
 
@@ -787,8 +833,7 @@ public final class EditorTabs {
     ///
     /// @param tab the document, which must have a file
     public void reopenWithEncoding(final EditorTab tab) {
-        final var file = tab.document().path();
-        if (file.isEmpty()) {
+        if (tab.document().path().isEmpty()) {
             return;
         }
         final var charset = EncodingDialog.choose(window(), this.themes, Messages.get("encoding.reopen.title"),
@@ -796,15 +841,32 @@ public final class EditorTabs {
         if (charset.isEmpty() || tab.editor().isModified() && !askReopen(tab)) {
             return;
         }
+        reopen(tab, charset.get());
+    }
+
+    /// Reads the file of a document again in a charset; text typed while the file was read is discarded only after the
+    /// user confirmed it.
+    ///
+    /// @return completes on the JavaFX thread when the text is shown or the user kept the one before
+    CompletableFuture<Void> reopen(final EditorTab tab, final Charset charset) {
+        final var file = tab.document().path().orElseThrow();
         final var version = tab.editor().version();
-        readAgain(tab, file.get(), charset.get()).whenCompleteAsync((loaded, error) -> {
+        final var time = tab.document().modifiedTime();
+        return readAgain(tab, file, charset).handleAsync((loaded, error) -> {
             if (error != null) {
-                failed(Messages.format("error.open", file.get()), error);
-            } else if (tabs().contains(tab) && (tab.editor().version() == version || askReopen(tab))) {
-                // text typed while the file was read is discarded only after the user confirmed it
-                replace(tab, loaded, tab.editor()::load);
+                failed(Messages.format("error.open", file), error);
+            } else if (tabs().contains(tab)) {
+                if (tab.isWriting() || !tab.document().isFile(file) || !tab.document().modifiedTime().equals(time)
+                        || tab.editor().version() != version && !tab.editor().isModified()) {
+                    // the file was read again, saved or renamed meanwhile: what was read here may be older
+                    return reopen(tab, charset);
+                }
+                if (tab.editor().version() == version || askReopen(tab)) {
+                    replace(tab, loaded, tab.editor()::load);
+                }
             }
-        }, FX);
+            return CompletableFuture.<Void>completedFuture(null);
+        }, FX).thenCompose(done -> done);
     }
 
     /// Asks whether the changes of a document may get lost when its file is read again.
@@ -830,10 +892,10 @@ public final class EditorTabs {
     }
 
     /// Saves a document in a charset. Its language first adjusts the text to the charset, such as a declaration of
-    /// the charset in the text, as one edit; it can be undone unless it changes more than a million characters. A
+    /// the charset in the text, as one edit; it can be undone unless it is a very large one. A
     /// file in UTF-16 or UTF-32 gets a byte order mark; otherwise the mark is kept where the charset allows it. If the
-    /// document is not saved, it keeps its encoding, and the adjustment is taken back unless the text was edited
-    /// since.
+    /// document is not saved, it keeps its encoding, and the adjustment is taken back; if the text was edited since,
+    /// the language adjusts it to the encoding the document keeps.
     ///
     /// @param tab the tab of the document
     /// @param charset the charset
@@ -847,7 +909,7 @@ public final class EditorTabs {
         final var before = editor.lines();
         final var unchanged = editor.version();
         final var adjusted = language.isEmpty() ? CompletableFuture.completedFuture(true)
-                : this.changes.transform(tab, title, text -> language.get().declareCharset(text, charset));
+                : this.changes.transformAside(tab, title, text -> language.get().declareCharset(text, charset));
         return adjusted.thenCompose(ready -> {
             if (!ready) {
                 return CompletableFuture.completedFuture(false);
@@ -860,8 +922,11 @@ public final class EditorTabs {
                     document.encoding(previous);
                     tab.update();
                     // the text does not claim a charset it is not saved in
-                    if (declared != unchanged && editor.version() == declared) {
-                        this.changes.transform(tab, title, _ -> String.join("\n", before));
+                    if (declared != unchanged) {
+                        final var edited = editor.version() != declared;
+                        this.changes.transformAside(tab, title, text -> edited
+                                ? language.get().declareCharset(text, previous.charset())
+                                : String.join("\n", before));
                     }
                 }
                 return saved;
@@ -871,6 +936,7 @@ public final class EditorTabs {
 
     private CompletableFuture<Boolean> write(final EditorTab tab, final Path file) {
         final var document = tab.document();
+        final var before = document.path();
         if (document.replacedBytes() && !ConfirmDialog.ask(window(), this.themes,
                 Messages.format("replaced.header", tab.name()),
                 Messages.format("replaced.text", document.encoding().charset().name()),
@@ -886,7 +952,8 @@ public final class EditorTabs {
         final var config = document.isFile(file) ? CompletableFuture.completedFuture(document.editorConfig())
                 : this.tasks.submit(() -> this.editorConfigs.lookup(file));
         return config.thenComposeAsync(found -> cleanUp(tab, found), FX)
-                .thenCompose(_ -> write(tab, file, false, false));
+                .thenCompose(_ -> document.path().equals(before) ? write(tab, file, false, false)
+                        : CompletableFuture.completedFuture(false));
     }
 
     /// Removes white space at the end of lines and ends the text with a line separator or without one, as the
@@ -898,7 +965,7 @@ public final class EditorTabs {
         if (!trim && finalNewline.isEmpty()) {
             return CompletableFuture.completedFuture(true);
         }
-        return this.changes.transform(tab, Messages.format("task.cleanUp", tab.name()), text -> String.join("\n",
+        return this.changes.transformAside(tab, Messages.format("task.cleanUp", tab.name()), text -> String.join("\n",
                 Whitespace.cleanUp(List.of(text.split("\n", -1)), trim, finalNewline)));
     }
 
@@ -952,13 +1019,15 @@ public final class EditorTabs {
                 } else if (editor.version() == version) {
                     // the file holds substitutes: show them, so the editor shows what was saved; the model is built
                     // in the background, and only if the text was still not edited meanwhile
-                    this.tasks.submit(() -> EditorView.model(written.substitutes())).thenAcceptAsync(model -> {
+                    tab.update();
+                    return this.tasks.submit(() -> EditorView.model(written.substitutes())).thenApplyAsync(model -> {
                         if (editor.version() == version) {
                             editor.showFile(model);
                             this.analysis.analyse(tab);
                             this.analysis.validateNeighbours(tab);
                             tab.update();
                         }
+                        return true;
                     }, FX);
                 }
                 // otherwise the text was edited while it was saved: it differs from the file and stays modified
@@ -1006,7 +1075,9 @@ public final class EditorTabs {
         final var configFile = this.conventions.editorConfigFile(document);
         this.conventions.language(document, choice);
         // a language module that fails here leaves the document without its features, as plain text
-        tab.editor().highlighter(choice.language().flatMap(PluginCalls::highlighter));
+        final var highlighter = choice.language().flatMap(PluginCalls::highlighter);
+        tab.editor().highlighter(highlighter);
+        tab.comparison().ifPresent(view -> view.highlighter(highlighter));
         tab.languageRules(choice.language().map(PluginCalls::editingRules).orElse(EditingRules.NONE));
         this.conventions.applyIndent(tab);
         tab.update();
@@ -1057,8 +1128,7 @@ public final class EditorTabs {
         this.conventions.applyIndent(tab);
     }
 
-    /// Detects the language of a document again when typing pauses, as long as the language is only a guess from
-    /// the content or plain text that nothing else decided.
+    /// Detects the language of a document again when typing pauses.
     private void detectWhileTyping(final EditorTab tab) {
         final var pause = new PauseTransition(DETECT_DELAY);
         pause.setOnFinished(_ -> {
@@ -1066,19 +1136,25 @@ public final class EditorTabs {
                 // closed while typing paused
                 return;
             }
-            final var current = tab.document().language();
-            final var detected = current.followsContent()
-                    ? this.resolver.changed(current, tab.editor().head(LanguageResolver.HEAD))
-                    : current;
-            if (detected.equals(current)) {
-                this.analysis.analyse(tab);
-            } else {
-                language(tab, detected);
-            }
+            detectLanguage(tab);
             // what is typed counts for the documents that are compared with this one before it is saved
             this.analysis.validateNeighbours(tab);
         });
         tab.editor().addEditListener(pause::playFromStart);
+    }
+
+    /// Analyses the changed text of a document, after its language was detected again if that is only a guess from the
+    /// content or plain text that nothing else decided.
+    private void detectLanguage(final EditorTab tab) {
+        final var current = tab.document().language();
+        final var detected = current.followsContent()
+                ? this.resolver.changed(current, tab.editor().head(LanguageResolver.HEAD))
+                : current;
+        if (detected.equals(current)) {
+            this.analysis.analyse(tab);
+        } else {
+            language(tab, detected);
+        }
     }
 
     /// Returns the corrections offered at the caret of a document. If the text was edited since its last check, it
@@ -1103,8 +1179,8 @@ public final class EditorTabs {
     }
 
     /// Formats the text of a document with the formatter of its language, in the background; the result
-    /// replaces the text as one edit, unless the text was edited meanwhile; it can be undone unless it changes more
-    /// than a million characters.
+    /// replaces the text as one edit, unless the text was edited meanwhile; it can be undone unless it is
+    /// a very large one.
     ///
     /// @param tab the document
     /// @param settings the values of the options of the formatter; the indentation the user, the EditorConfig files
@@ -1116,8 +1192,8 @@ public final class EditorTabs {
     }
 
     /// Runs a command of the language of a document, in the background, with the text, the caret and the selection
-    /// the document has now. A new text replaces the text as one edit; it can be undone unless it changes more than a
-    /// million characters. A text for the clipboard is put there. Neither happens if the text was edited meanwhile. If
+    /// the document has now. A new text replaces the text as one edit; it can be undone unless it is a very
+    /// large one. A text for the clipboard is put there. Neither happens if the text was edited meanwhile. If
     /// the command cannot work on the text, its message is shown and the caret moves to where it failed.
     ///
     /// @param tab the document
@@ -1170,6 +1246,10 @@ public final class EditorTabs {
     }
 
     private void remove(final EditorTab tab) {
+        if (!tabs().contains(tab)) {
+            // closed already while it was saved
+            return;
+        }
         // a comparison stops following the document
         tab.hideChanged();
         this.pane.getTabs().remove(tab.tab());

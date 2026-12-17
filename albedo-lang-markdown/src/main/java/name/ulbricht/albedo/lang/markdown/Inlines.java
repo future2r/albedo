@@ -2,6 +2,7 @@ package name.ulbricht.albedo.lang.markdown;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import name.ulbricht.albedo.spi.Token;
@@ -20,10 +21,19 @@ final class Inlines {
                     + "[A-Za-z0-9])?)>");
 
     private static final Pattern HTML = Pattern.compile(
-            "<!--.*?-->|</?[A-Za-z][A-Za-z0-9-]*(?:\\s+[A-Za-z_:][\\w.:-]*(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'"
-                    + "|[^\\s\"'=<>`]+))?)*\\s*/?>");
+            "<!--.*?-->|</?[A-Za-z][A-Za-z0-9-]*(?:\\s+[A-Za-z_:][\\w.:-]*+(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'"
+                    + "|[^\\s\"'=<>`]+))?+)*+\\s*/?>");
 
     private static final Pattern BARE = Pattern.compile("(?:https?://|www\\.)[^\\s<]*[^\\s<?!.,:*_~)'\"]");
+
+    /// The characters of the named entities that are common in titles.
+    private static final Map<String, String> ENTITIES = Map.ofEntries(Map.entry("amp", "&"), Map.entry("lt", "<"),
+            Map.entry("gt", ">"), Map.entry("quot", "\""), Map.entry("apos", "'"), Map.entry("nbsp", "\u00A0"),
+            Map.entry("copy", "\u00A9"), Map.entry("reg", "\u00AE"), Map.entry("trade", "\u2122"),
+            Map.entry("hellip", "\u2026"), Map.entry("ndash", "\u2013"), Map.entry("mdash", "\u2014"),
+            Map.entry("auml", "\u00E4"), Map.entry("ouml", "\u00F6"), Map.entry("uuml", "\u00FC"),
+            Map.entry("Auml", "\u00C4"), Map.entry("Ouml", "\u00D6"), Map.entry("Uuml", "\u00DC"),
+            Map.entry("szlig", "\u00DF"));
 
     private static final String PUNCTUATION = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~";
 
@@ -46,12 +56,40 @@ final class Inlines {
         return new Result(scan.tokens(base), List.copyOf(scan.links));
     }
 
+    /// Returns the text of a piece of Markdown as it is shown: links become their text, escapes and entities their
+    /// characters, and the markup of code, emphasis and HTML goes.
+    ///
+    /// @param text the text as written, on one line
+    /// @return the shown text, without white space at its start and end
+    static String plain(final String text) {
+        final var scan = new Scan(text, 0, text.length());
+        scan.atoms();
+        scan.links();
+        scan.bare();
+        scan.emphasis();
+        return scan.plain().strip();
+    }
+
     /// Tells whether a character is ASCII punctuation, which a backslash escapes.
     ///
     /// @param character the character
     /// @return `true` if it is
     static boolean punctuation(final char character) {
         return PUNCTUATION.indexOf(character) >= 0;
+    }
+
+    /// Returns the character of an entity such as `&amp;` or `&#65;`; a name that is not one of the common ones stays
+    /// as it is.
+    private static String entity(final String entity) {
+        if (entity.charAt(1) != '#') {
+            return ENTITIES.getOrDefault(entity.substring(1, entity.length() - 1), entity);
+        }
+        final var hexadecimal = Character.toLowerCase(entity.charAt(2)) == 'x';
+        final var codePoint = Integer.parseInt(entity, hexadecimal ? 3 : 2, entity.length() - 1,
+                hexadecimal ? 16 : 10);
+        final var valid = codePoint != 0 && Character.isValidCodePoint(codePoint)
+                && Character.getType(codePoint) != Character.SURROGATE;
+        return valid ? Character.toString(codePoint) : "\uFFFD";
     }
 
     /// The tokens and the links of a piece of a line.
@@ -107,6 +145,9 @@ final class Inlines {
 
         private final boolean[] atomic;
 
+        /// The characters of markup that are not shown.
+        private final boolean[] hidden;
+
         private final boolean[] emphasis;
 
         private final boolean[] strong;
@@ -121,6 +162,7 @@ final class Inlines {
             this.to = to;
             this.types = new TokenType[line.length()];
             this.atomic = new boolean[line.length()];
+            this.hidden = new boolean[line.length()];
             this.emphasis = new boolean[line.length()];
             this.strong = new boolean[line.length()];
             this.bases = new TokenType[line.length()];
@@ -128,6 +170,8 @@ final class Inlines {
 
         /// Marks escapes, entities, code spans, autolinks and HTML, which nothing else may split.
         void atoms() {
+            // a comment that starts after the last end of one is none
+            final var commentEnd = this.line.lastIndexOf("-->", this.to - 3);
             var at = this.from;
             while (at < this.to) {
                 final var character = this.line.charAt(at);
@@ -141,10 +185,15 @@ final class Inlines {
                 } else if (character == '<' && matchAt(AUTOLINK, at)) {
                     final var end = markMatch(AUTOLINK, at, TokenType.LINK);
                     this.links.add(new Link(at + 1, at + 1, at + 1, end - 1, Link.Kind.ADDRESS));
+                    hide(at, at + 1);
+                    hide(end - 1, end);
                     at = end;
-                } else if (character == '<' && matchAt(HTML, at)) {
+                } else if (character == '<' && (at + 4 <= commentEnd || !this.line.startsWith("<!--", at))
+                        && matchAt(HTML, at)) {
                     final var comment = this.line.startsWith("<!--", at);
-                    at = markMatch(HTML, at, comment ? TokenType.COMMENT : TokenType.KEYWORD);
+                    final var end = markMatch(HTML, at, comment ? TokenType.COMMENT : TokenType.KEYWORD);
+                    hide(at, end);
+                    at = end;
                 } else {
                     at++;
                 }
@@ -170,6 +219,10 @@ final class Inlines {
                 }
                 if (end - at == length) {
                     mark(start, end, TokenType.CODE);
+                    final var code = this.line.substring(run, at);
+                    final var padding = code.startsWith(" ") && code.endsWith(" ") && !code.isBlank() ? 1 : 0;
+                    hide(start, run + padding);
+                    hide(at - padding, end);
                     return end;
                 }
                 at = end;
@@ -177,28 +230,38 @@ final class Inlines {
             return run;
         }
 
-        /// Marks links and images: `[text](destination "title")`, `[text][label]` and `[label][]`.
+        /// Marks links and images: `[text](destination "title")`, `[text][label]` and `[label][]`. The text of a link
+        /// or an image may hold images, but no links.
         void links() {
+            // the end of the text of the link or image around the current character
+            var textEnd = this.from;
             for (var at = this.from; at < this.to; at++) {
                 if (this.line.charAt(at) != '[' || this.atomic[at]) {
                     continue;
                 }
-                final var close = closing(at, '[', ']');
+                final var image = at > this.from && this.line.charAt(at - 1) == '!' && !this.atomic[at - 1];
+                final var nested = at < textEnd;
+                if (nested && !image) {
+                    continue;
+                }
+                final var limit = nested ? textEnd : this.to;
+                final var close = closing(at, limit, '[', ']');
                 if (close < 0) {
                     continue;
                 }
-                final var image = at > this.from && this.line.charAt(at - 1) == '!' && !this.atomic[at - 1];
                 final var after = close + 1;
-                if (after < this.to && this.line.charAt(after) == '(') {
-                    final var end = closing(after, '(', ')');
+                if (after < limit && this.line.charAt(after) == '(') {
+                    final var end = closing(after, limit, '(', ')');
                     if (end >= 0) {
                         inline(image ? at - 1 : at, at, close, after, end);
-                        at = end;
+                        textEnd = Math.max(textEnd, close);
                     }
-                } else if (after < this.to && this.line.charAt(after) == '[') {
-                    final var end = closing(after, '[', ']');
+                } else if (after < limit && this.line.charAt(after) == '[') {
+                    final var end = closing(after, limit, '[', ']');
                     if (end >= 0 && this.line.substring(after + 1, end).indexOf('[') < 0) {
                         final var collapsed = end == after + 1;
+                        hide(image ? at - 1 : at, at + 1);
+                        hide(close, end + 1);
                         mark(image ? at - 1 : at, at + 1, TokenType.PUNCTUATION);
                         mark(close, close + 1, TokenType.PUNCTUATION);
                         mark(after, after + 1, TokenType.PUNCTUATION);
@@ -207,7 +270,7 @@ final class Inlines {
                         base(at + 1, close, TokenType.NAME);
                         this.links.add(collapsed ? new Link(at + 1, close, at + 1, close, Link.Kind.REFERENCE)
                                 : new Link(at + 1, close, after + 1, end, Link.Kind.REFERENCE));
-                        at = end;
+                        textEnd = Math.max(textEnd, close);
                     }
                 }
             }
@@ -215,6 +278,8 @@ final class Inlines {
 
         /// Marks an inline link from its opening bracket (or `!`) to its closing parenthesis.
         private void inline(final int start, final int open, final int close, final int paren, final int end) {
+            hide(start, open + 1);
+            hide(close, end + 1);
             mark(start, open + 1, TokenType.PUNCTUATION);
             mark(close, close + 1, TokenType.PUNCTUATION);
             mark(paren, paren + 1, TokenType.PUNCTUATION);
@@ -254,10 +319,10 @@ final class Inlines {
             this.links.add(bare);
         }
 
-        /// Returns the index of the bracket that closes the one at an index, or -1.
-        private int closing(final int start, final char open, final char close) {
+        /// Returns the index of the bracket before a limit that closes the one at an index, or -1.
+        private int closing(final int start, final int limit, final char open, final char close) {
             var depth = 0;
-            for (var at = start; at < this.to; at++) {
+            for (var at = start; at < limit; at++) {
                 if (this.atomic[at] && at != start) {
                     continue;
                 }
@@ -354,6 +419,8 @@ final class Inlines {
                     : opener.remaining >= 2 && closer.remaining >= 2 ? 2 : 1;
             final var contentStart = opener.start + opener.remaining;
             final var closerStart = closer.start + closer.length - closer.remaining;
+            hide(contentStart - used, contentStart);
+            hide(closerStart, closerStart + used);
             mark(contentStart - used, contentStart, TokenType.PUNCTUATION);
             mark(closerStart, closerStart + used, TokenType.PUNCTUATION);
             if (closer.character != '~') {
@@ -367,6 +434,28 @@ final class Inlines {
             for (var between = index + 1; between < runs.size() && runs.get(between) != closer; between++) {
                 runs.get(between).remaining = 0;
             }
+        }
+
+        /// Returns the shown text: what is not hidden, with the characters that escapes and entities stand for.
+        String plain() {
+            final var plain = new StringBuilder();
+            var at = this.from;
+            while (at < this.to) {
+                if (this.hidden[at]) {
+                    at++;
+                } else if (this.types[at] == TokenType.ESCAPE && this.line.charAt(at) == '\\') {
+                    plain.append(this.line.charAt(at + 1));
+                    at += 2;
+                } else if (this.types[at] == TokenType.ESCAPE) {
+                    final var end = this.line.indexOf(';', at) + 1;
+                    plain.append(entity(this.line.substring(at, end)));
+                    at = end;
+                } else {
+                    plain.append(this.line.charAt(at));
+                    at++;
+                }
+            }
+            return plain.toString();
         }
 
         /// Returns the tokens: every character gets its marked type, emphasis or the type of its text.
@@ -427,6 +516,12 @@ final class Inlines {
             for (var at = start; at < end; at++) {
                 this.types[at] = type;
                 this.atomic[at] = true;
+            }
+        }
+
+        private void hide(final int start, final int end) {
+            for (var at = start; at < end; at++) {
+                this.hidden[at] = true;
             }
         }
 

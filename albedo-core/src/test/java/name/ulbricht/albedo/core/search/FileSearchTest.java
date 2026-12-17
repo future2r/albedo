@@ -103,6 +103,19 @@ final class FileSearchTest {
     }
 
     @Test
+    void aFileWithALineTooLongForTheExpressionIsLeftOut() throws IOException {
+        // the alternatives in the group need more stack than there is for so long a line
+        final var file = write("a.txt", "ab".repeat(500_000), StandardCharsets.UTF_8);
+        write("b.txt", "abc", StandardCharsets.UTF_8);
+
+        final var summary = search(Pattern.compile("(a|b)*c"), FileFilter.ALL, Map.of());
+
+        assertEquals(List.of("b.txt"), names());
+        assertEquals(new FileSearch.Summary(2, 1, 1, List.of(new Skipped(file, Skipped.Reason.LINE_TOO_LONG)), false),
+                summary);
+    }
+
+    @Test
     void theFilterChoosesFilesAndFolders() throws IOException {
         write("a.json", "€uro", StandardCharsets.UTF_8);
         write("a.txt", "€uro", StandardCharsets.UTF_8);

@@ -117,7 +117,7 @@
                 <Menu fx:id="theme" text="%menu.view.theme"/>
             </Menu>
             <Menu text="%menu.help">
-                <MenuItem fx:id="plugins" text="%menu.help.plugins" onAction="#showPlugins"/>
+                <MenuItem text="%menu.help.plugins" onAction="#showPlugins"/>
                 <SeparatorMenuItem/>
                 <MenuItem text="%menu.help.about" onAction="#about"/>
             </Menu>

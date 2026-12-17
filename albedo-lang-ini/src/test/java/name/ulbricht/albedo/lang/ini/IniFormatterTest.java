@@ -49,7 +49,7 @@ final class IniFormatterTest {
     void separatorsOfABlockCanBeAligned() {
         final var aligned = FormatSettings.defaults().with(IniFormatter.ALIGN, true);
         assertEquals("a   = 1\nbbb = 2\n\nc = 3", this.formatter.format("a=1\nbbb=2\n\nc=3", aligned));
-        assertEquals("a:   1\nbbb: 2", this.formatter.format("a:1\nbbb:2", aligned));
+        assertEquals("a:   1\nbbb: 2", this.formatter.format("a: 1\nbbb : 2", aligned));
         assertEquals("a = 1\n[s]\nbb = 2", this.formatter.format("a=1\n[s]\nbb=2", aligned), "a section ends a block");
     }
 
@@ -71,10 +71,26 @@ final class IniFormatterTest {
     }
 
     @Test
+    void valuesThatGoOnAfterBlankLinesKeepTheirIndentation() {
+        assertEquals("help = first\n\n    second: part = 2\n\n  [more]\nb = 1", this.formatter.format(
+                "help=first\n \n    second: part = 2 \n\n  [more]\nb=1", FormatSettings.defaults()));
+        assertEquals("a = 1\n\nb = 2", this.formatter.format("  a=1\n\n  b=2", FormatSettings.defaults()),
+                "a line that is not deeper is an entry of its own");
+    }
+
+    @Test
     void anIniEntryWithBothSeparatorsStaysAsWritten() {
         assertEquals("C:\\Tools=1\nurl:  http://host?a=b",
                 this.formatter.format("  C:\\Tools=1\nurl:  http://host?a=b ", FormatSettings.defaults()));
         assertEquals("a = b:c", new IniFormatter(Dialect.EDITORCONFIG).format("a=b:c", FormatSettings.defaults()));
+    }
+
+    @Test
+    void anEntryWithoutWhiteSpaceAfterItsColonStaysAsWritten() {
+        final var text = "[paths]\nC:\\Tools\nhttp://example.com/a\nhost:2222\nempty:";
+        for (final var align : List.of(false, true)) {
+            assertEquals(text, this.formatter.format(text, FormatSettings.defaults().with(IniFormatter.ALIGN, align)));
+        }
     }
 
     @Test

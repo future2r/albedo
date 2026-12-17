@@ -22,6 +22,9 @@ import name.ulbricht.albedo.spi.Validator;
 /// Where a correction is clear, the problem brings it.
 final class HtmlValidator implements Validator {
 
+    /// How many elements still open at the end of the text a fix closes at most; those further out bring no fix.
+    static final int MAX_CLOSED = 100;
+
     @Override
     public List<Diagnostic> validate(final String text) {
         final var tree = Tree.of(text);
@@ -171,16 +174,21 @@ final class HtmlValidator implements Validator {
                         .withFixes(Fix.insert(Texts.format("fix.insertEndTags", tags), item.start(), tags));
             }
             case UNCLOSED -> {
+                final var diagnostic = new Diagnostic(item.nameStart(), name.length(), Severity.WARNING,
+                        Texts.format("diagnostic.unclosed", name));
                 // this element and those in it, so each warning brings its own correction
+                final var most = Math.min(problem.elements().size(), MAX_CLOSED);
                 var count = 1;
-                while (problem.elements().get(count - 1).startTag() != item) {
+                while (count <= most && problem.elements().get(count - 1).startTag() != item) {
                     count++;
+                }
+                if (count > most) {
+                    yield diagnostic;
                 }
                 final var tags = endTags(problem.elements().subList(0, count));
                 final var insert = text.endsWith("\n") ? tags + "\n" : tags;
-                yield new Diagnostic(item.nameStart(), name.length(), Severity.WARNING,
-                        Texts.format("diagnostic.unclosed", name)).withFixes(
-                                Fix.insert(Texts.format("fix.closeElements", tags), text.length(), insert));
+                yield diagnostic.withFixes(
+                        Fix.insert(Texts.format("fix.closeElements", tags), text.length(), insert));
             }
             case SELF_CLOSING -> {
                 // `<div />` becomes `<div></div>`
@@ -207,9 +215,13 @@ final class HtmlValidator implements Validator {
                 case START -> {
                     if (Elements.key(item.name()).equals("html")) {
                         final var lineStart = text.lastIndexOf('\n', item.start() - 1) + 1;
+                        // at the start of the line, unless that is inside a comment
+                        final var inside = items.stream().anyMatch(other -> other.kind() == Markup.Kind.COMMENT
+                                && other.start() < lineStart && lineStart < other.end());
+                        final var at = inside ? item.start() : lineStart;
                         diagnostics.add(new Diagnostic(item.nameStart(), item.name().length(), Severity.WARNING,
                                 Texts.get("diagnostic.doctype")).withFixes(
-                                        Fix.insert(Texts.get("fix.doctype"), lineStart, "<!DOCTYPE html>\n")));
+                                        Fix.insert(Texts.get("fix.doctype"), at, "<!DOCTYPE html>\n")));
                     }
                     return;
                 }

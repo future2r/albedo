@@ -34,7 +34,7 @@ final class MarkdownOutliner implements Outliner {
             }
             final var end = next < headings.size() ? headings.get(next).offset() : limit;
             final var bounded = Math.min(Math.max(end, heading.titleOffset()), limit);
-            final var name = Slugs.plain(heading.title());
+            final var name = Inlines.plain(heading.title());
             symbols.add(new Symbol(name.isEmpty() ? "#".repeat(heading.level()) : name, "", SymbolKind.OBJECT,
                     heading.offset(), bounded, heading.titleOffset(), children(headings, at + 1, next, bounded)));
             at = next;

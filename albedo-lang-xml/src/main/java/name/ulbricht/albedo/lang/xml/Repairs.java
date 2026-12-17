@@ -16,6 +16,8 @@ import name.ulbricht.albedo.spi.Fix;
 /// - elements still open at the end of the text: add their end tags;
 /// - an `&` that starts no reference: write `&amp;`;
 /// - a `<` that starts no tag: write `&lt;`.
+///
+/// Outside of the root element, where no characters are allowed, neither of the last two helps.
 final class Repairs {
 
     private Repairs() {
@@ -27,11 +29,11 @@ final class Repairs {
     /// @param error the index where the parser stopped
     /// @return the corrections, in the order of the menu; empty if none fits
     static List<Fix> at(final String text, final int error) {
-        final var open = new ArrayDeque<Open>();
+        final var open = new ArrayDeque<OpenElement>();
         final var items = Markup.items(text);
         for (final var item : items) {
             final var fixes = switch (item.kind()) {
-                case TEXT -> ampersand(text, item.start(), item.end(), error);
+                case TEXT -> open.isEmpty() ? List.<Fix>of() : ampersand(text, item.start(), item.end(), error);
                 case START, EMPTY -> tag(text, item, error, open);
                 case END -> endTag(text, item, error, open);
                 default -> List.<Fix>of();
@@ -68,10 +70,11 @@ final class Repairs {
     }
 
     // a start tag: a `<` without a name is a character of the text; an ampersand in an attribute value
-    private static List<Fix> tag(final String text, final Markup.Item item, final int error, final Deque<Open> open) {
+    private static List<Fix> tag(final String text, final Markup.Item item, final int error,
+            final Deque<OpenElement> open) {
         final var nameEnd = Names.end(text, item.start() + 1);
         if (nameEnd == item.start() + 1) {
-            return near(text, item.start(), error)
+            return !open.isEmpty() && near(text, item.start(), error)
                     ? List.of(Fix.replace(Texts.get("fix.escapeLt"), item.start(), 1, "&lt;"))
                     : null;
         }
@@ -80,14 +83,14 @@ final class Repairs {
             return fixes;
         }
         if (item.kind() == Markup.Kind.START) {
-            open.push(new Open(text.substring(item.start() + 1, nameEnd), indentation(text, item.start())));
+            open.push(new OpenElement(text.substring(item.start() + 1, nameEnd), item.start()));
         }
         return List.of();
     }
 
     // an end tag that does not close the element that is open
     private static List<Fix> endTag(final String text, final Markup.Item item, final int error,
-            final Deque<Open> open) {
+            final Deque<OpenElement> open) {
         final var nameStart = item.start() + 2;
         final var name = text.substring(nameStart, Names.end(text, nameStart));
         if (!open.isEmpty() && open.peek().name().equals(name)) {
@@ -122,8 +125,16 @@ final class Repairs {
     }
 
     // the end tags of the elements still open, each on a line of its own with the indentation of its start tag
-    private static Fix closeAll(final String text, final Deque<Open> open) {
-        final var lines = open.stream().map(element -> element.indentation() + "</" + element.name() + ">").toList();
+    private static Fix closeAll(final String text, final Deque<OpenElement> open) {
+        final var lines = new ArrayList<String>();
+        // from the innermost element outwards, so one that starts before the line of the last one is on a line above
+        var lineStart = text.length();
+        for (final var element : open) {
+            if (element.start() < lineStart) {
+                lineStart = element.lineStart(text);
+            }
+            lines.add(element.indentation(text, lineStart) + "</" + element.name() + ">");
+        }
         final var tags = open.stream().map(element -> "</" + element.name() + ">").toList();
         final var endsLine = text.endsWith("\n");
         final var added = (endsLine ? "" : "\n") + String.join("\n", lines) + (endsLine ? "\n" : "");
@@ -138,22 +149,5 @@ final class Repairs {
         final var breaks = text.substring(mistake, Math.min(error, text.length())).chars().filter(c -> c == '\n')
                 .count();
         return breaks <= 1;
-    }
-
-    /// Returns the spaces and tabs at the start of the line that holds an index.
-    private static String indentation(final String text, final int index) {
-        final var start = text.lastIndexOf('\n', index - 1) + 1;
-        var end = start;
-        while (end < index && (text.charAt(end) == ' ' || text.charAt(end) == '\t')) {
-            end++;
-        }
-        return text.substring(start, end);
-    }
-
-    /// An element whose end tag has not come yet.
-    ///
-    /// @param name its name
-    /// @param indentation the indentation of the line of its start tag
-    private record Open(String name, String indentation) {
     }
 }

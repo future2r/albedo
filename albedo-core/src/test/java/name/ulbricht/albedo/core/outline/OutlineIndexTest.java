@@ -87,6 +87,17 @@ final class OutlineIndexTest {
     }
 
     @Test
+    void theIndexHoldsOnlySoManyLevels() {
+        var symbol = new Symbol("in", "", SymbolKind.ENTRY, 0, 1, 0, List.of());
+        for (var i = 0; i < 10 * OutlineIndex.MAX_DEPTH; i++) {
+            symbol = new Symbol("out", "", SymbolKind.ENTRY, 0, 1, 0, List.of(symbol));
+        }
+        final var index = OutlineIndex.of(new Outline(List.of(symbol), true), OUTLINER, List.of("x"));
+        assertEquals(OutlineIndex.MAX_DEPTH, index.nodes().size());
+        assertFalse(index.complete());
+    }
+
+    @Test
     void theEmptyIndexIsNotAvailable() {
         assertFalse(OutlineIndex.EMPTY.available());
         assertTrue(OutlineIndex.PENDING.available() && OutlineIndex.PENDING.pending());

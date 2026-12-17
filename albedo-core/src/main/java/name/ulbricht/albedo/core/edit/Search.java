@@ -7,8 +7,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
+import name.ulbricht.albedo.core.task.TaskService;
+
 /// Finds and replaces text in the lines of a document. A match lies within one line and has at least one
-/// character.
+/// character. A regular expression may take very long for a long line, so the search stops even within a line when
+/// the work of a [TaskService] that runs it should stop.
 public final class Search {
 
     private Search() {
@@ -62,7 +65,7 @@ public final class Search {
     public static List<Match> all(final List<String> lines, final Pattern pattern, final int most) {
         final var matches = new ArrayList<Match>();
         for (var index = 0; index < lines.size() && matches.size() < most; index++) {
-            final var matcher = pattern.matcher(lines.get(index));
+            final var matcher = matcher(pattern, lines.get(index));
             while (matches.size() < most && matcher.find()) {
                 if (matcher.end() > matcher.start()) {
                     matches.add(new Match(index, matcher.start(), matcher.end()));
@@ -70,29 +73,6 @@ public final class Search {
             }
         }
         return List.copyOf(matches);
-    }
-
-    /// Counts the matches in the text and tells the place of one of them.
-    ///
-    /// @param lines the lines of the text
-    /// @param pattern what to look for
-    /// @param current a match, or empty
-    /// @return the number of matches and the place of the given one among them
-    public static Count count(final List<String> lines, final Pattern pattern, final Optional<Match> current) {
-        var total = 0;
-        var position = 0;
-        for (var index = 0; index < lines.size(); index++) {
-            final var matcher = pattern.matcher(lines.get(index));
-            while (matcher.find()) {
-                if (matcher.end() > matcher.start()) {
-                    total++;
-                    if (current.isPresent() && current.get().equals(new Match(index, matcher.start(), matcher.end()))) {
-                        position = total;
-                    }
-                }
-            }
-        }
-        return new Count(total, position);
     }
 
     /// Returns the text that replaces a match; a regular expression may refer to its groups with `$1`.
@@ -161,7 +141,7 @@ public final class Search {
         final var count = new int[1];
         final var lines = text.split("\n", -1);
         for (var index = 0; index < lines.length; index++) {
-            lines[index] = pattern.matcher(lines[index]).replaceAll(result -> {
+            lines[index] = matcher(pattern, lines[index]).replaceAll(result -> {
                 if (result.end() == result.start()) {
                     return "";
                 }
@@ -172,12 +152,17 @@ public final class Search {
         return new Replaced(String.join("\n", lines), count[0]);
     }
 
+    private static Matcher matcher(final Pattern pattern, final String line) {
+        TaskService.checkCancelled();
+        return pattern.matcher(new Stoppable(line));
+    }
+
     private static Optional<Match> first(final Pattern pattern, final String text, final int line, final int from,
             final int to) {
         if (from > text.length()) {
             return Optional.empty();
         }
-        final var matcher = pattern.matcher(text);
+        final var matcher = matcher(pattern, text);
         var at = from;
         while (at <= text.length() && matcher.find(at)) {
             if (matcher.start() >= to) {
@@ -193,7 +178,7 @@ public final class Search {
 
     private static Optional<Match> last(final Pattern pattern, final String text, final int line, final int from,
             final int to) {
-        final var matcher = pattern.matcher(text);
+        final var matcher = matcher(pattern, text);
         Match found = null;
         while (matcher.find()) {
             if (matcher.start() >= to) {
@@ -204,6 +189,44 @@ public final class Search {
             }
         }
         return Optional.ofNullable(found);
+    }
+
+    /// A line that checks for cancellation while a matcher reads it, since the matcher itself cannot be stopped.
+    private static final class Stoppable implements CharSequence {
+
+        // how many characters are read between two checks
+        private static final int INTERVAL = 4096;
+
+        private final String line;
+        private int rest = INTERVAL;
+
+        Stoppable(final String line) {
+            this.line = line;
+        }
+
+        @Override
+        public char charAt(final int index) {
+            if (--this.rest == 0) {
+                this.rest = INTERVAL;
+                TaskService.checkCancelled();
+            }
+            return this.line.charAt(index);
+        }
+
+        @Override
+        public int length() {
+            return this.line.length();
+        }
+
+        @Override
+        public CharSequence subSequence(final int start, final int end) {
+            return this.line.subSequence(start, end);
+        }
+
+        @Override
+        public String toString() {
+            return this.line;
+        }
     }
 
     /// What the user looks for.

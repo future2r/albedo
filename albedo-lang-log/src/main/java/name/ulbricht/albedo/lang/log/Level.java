@@ -6,20 +6,26 @@ import java.util.Set;
 
 import name.ulbricht.albedo.spi.TokenType;
 
-/// How serious an entry of a log is, with the words that the usual logging libraries write for it.
+/// How serious an entry of a log is, with the words that the usual logging libraries write for it, and the German names
+/// that `java.util.logging` writes on a German system.
 enum Level {
 
     /// Errors, from `ERR` up to `FATAL`, and `SEVERE` of `java.util.logging`.
-    ERROR(TokenType.ERROR, "FATAL", "EMERGENCY", "EMERG", "ALERT", "CRITICAL", "CRIT", "SEVERE", "ERROR", "ERR"),
+    ERROR(TokenType.ERROR, "FATAL", "EMERGENCY", "EMERG", "ALERT", "CRITICAL", "CRIT", "SEVERE", "ERROR", "ERR",
+            "SCHWERWIEGEND"),
 
     /// Warnings.
-    WARNING(TokenType.WARNING, "WARNING", "WARN"),
+    WARNING(TokenType.WARNING, "WARNING", "WARN", "WARNUNG"),
 
     /// Information, and `CONFIG` of `java.util.logging`.
-    INFO(TokenType.KEYWORD, "NOTICE", "INFO", "CONFIG"),
+    INFO(TokenType.KEYWORD, "NOTICE", "INFO", "CONFIG", "INFORMATION", "KONFIGURATION"),
 
     /// Details for debugging.
-    DEBUG(TokenType.COMMENT, "DEBUG", "TRACE", "VERBOSE", "FINE", "FINER", "FINEST");
+    DEBUG(TokenType.COMMENT, "DEBUG", "TRACE", "VERBOSE", "FINE", "FINER", "FINEST", "FEIN", "FEINER",
+            Level.TWO_WORDS);
+
+    /// The only name of a level that has a space in it: `FINEST` in German.
+    static final String TWO_WORDS = "AM FEINSTEN";
 
     private final TokenType type;
 

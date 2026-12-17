@@ -10,8 +10,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+
+import javafx.scene.control.TreeView;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.io.DocumentReader;
@@ -102,6 +105,49 @@ final class OutlineViewModelTest {
         });
         assertEquals(List.of("two[gamma[]]"), onFx(() -> names(this.model.shownProperty().get())),
                 "a part that holds the filter keeps its parts");
+    }
+
+    @Test
+    void theViewFollowsTheCaretInAStructureThatIsFoundAgainWithoutAChange() throws Exception {
+        final var tab = open("same.alpha", "[one]\nalpha=1\n[two]\nbeta=2\n");
+        eventually("found", () -> !this.model.shownProperty().get().isEmpty());
+        final var tree = onFx(() -> (TreeView<?>) OutlineView.load(this.model).node().lookup(".tree-view"));
+        final var before = onFx(() -> tab.outlineProperty().getValue());
+        onFx(() -> {
+            tab.editor().area().appendText("\n");
+            tab.editor().moveTo(1, 0);
+            return null;
+        });
+        eventually("found again", () -> tab.outlineProperty().getValue() != before
+                && !tab.outlineProperty().getValue().pending());
+        assertEquals("alpha", onFx(() -> selected(tree)));
+        onFx(() -> {
+            tab.editor().moveTo(3, 0);
+            return null;
+        });
+        assertEquals("beta", onFx(() -> selected(tree)));
+    }
+
+    @Test
+    void aFilterThatKeepsEveryPartOpensThemOnlyForItself() throws Exception {
+        open("one.alpha", "[one]\nalpha=1\n");
+        eventually("found", () -> !this.model.shownProperty().get().isEmpty());
+        final var opened = onFx(() -> {
+            final var tree = (TreeView<?>) OutlineView.load(this.model).node().lookup(".tree-view");
+            tree.getRoot().getChildren().getFirst().setExpanded(false);
+            final var states = new ArrayList<Boolean>();
+            for (final var text : List.of("one", "on", "")) {
+                this.model.filterProperty().set(text);
+                states.add(tree.getRoot().getChildren().getFirst().isExpanded());
+            }
+            return states;
+        });
+        assertEquals(List.of(true, true, false), opened);
+    }
+
+    private static String selected(final TreeView<?> tree) {
+        final var item = tree.getSelectionModel().getSelectedItem();
+        return item == null ? "" : ((OutlineIndex.Node) item.getValue()).symbol().name();
     }
 
     @Test

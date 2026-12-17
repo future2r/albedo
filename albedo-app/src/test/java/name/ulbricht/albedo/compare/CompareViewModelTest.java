@@ -7,7 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
+import java.util.OptionalInt;
 
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
@@ -20,6 +23,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.StyleAttributeMap;
 
@@ -59,6 +63,20 @@ final class CompareViewModelTest {
         assertEquals(Messages.format("compare.count", 2), onFx(() -> this.model.statusProperty().get()));
         assertEquals("2 differences", onFx(() -> this.model.statusProperty().get()));
         assertEquals(-1, onFx(() -> this.model.currentProperty().get()), "none selected at first");
+    }
+
+    @Test
+    void tabsAreAsWideOnBothSides() throws Exception {
+        final var sizes = onFx(() -> {
+            final var editor = new EditorView();
+            editor.tabSize(OptionalInt.of(3));
+            final var view = CompareView.load(editor, Optional.empty(), this.tasks);
+            final var areas = view.node().lookupAll(".code-area").stream().map(CodeArea.class::cast).toList();
+            final var first = areas.stream().map(CodeArea::getTabSize).toList();
+            editor.tabSize(OptionalInt.of(5));
+            return List.of(first, areas.stream().map(CodeArea::getTabSize).toList());
+        });
+        assertEquals(List.of(List.of(3, 3), List.of(5, 5)), sizes);
     }
 
     @Test

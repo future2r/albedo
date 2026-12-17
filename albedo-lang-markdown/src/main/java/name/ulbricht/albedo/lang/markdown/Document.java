@@ -7,11 +7,15 @@ import java.util.regex.Pattern;
 
 import name.ulbricht.albedo.lang.markdown.LineScanner.Kind;
 import name.ulbricht.albedo.lang.markdown.LineScanner.Line;
+import name.ulbricht.albedo.lang.markdown.LineScanner.State;
 
 /// A whole Markdown text, line by line as [LineScanner] sees it, with its headings.
 final class Document {
 
-    private static final Pattern LABEL = Pattern.compile("\\[((?:[^\\]\\\\]|\\\\.)+)\\]:");
+    private static final Pattern LABEL = Pattern.compile("(?s)\\[((?:[^\\]\\\\]|\\\\.){1,999}+)\\]:");
+
+    // the line that ends the front matter
+    private static final Pattern FRONT_MATTER_END = Pattern.compile("\n(?:---|\\.\\.\\.)(?=\n|\\z)");
 
     private final String text;
 
@@ -22,20 +26,29 @@ final class Document {
         this.lines = lines;
     }
 
+    /// Tells whether a text starts with front matter: a first line `---` and a later line `---` or `...`, without
+    /// which the first one is a thematic break.
+    ///
+    /// @param text the text; lines are separated by `\n`
+    /// @return `true` if it does
+    static boolean hasFrontMatter(final String text) {
+        return text.startsWith("---\n") && FRONT_MATTER_END.matcher(text).find();
+    }
+
     /// Reads a text.
     ///
     /// @param text the text; lines are separated by `\n`
     /// @return the document
     static Document parse(final String text) {
         final var lines = new ArrayList<Entry>();
-        var state = LineScanner.START;
+        var state = hasFrontMatter(text) ? LineScanner.START : LineScanner.BODY;
         var offset = 0;
         var index = 0;
         while (offset <= text.length()) {
             final var end = text.indexOf('\n', offset);
             final var line = text.substring(offset, end < 0 ? text.length() : end);
             final var result = LineScanner.scan(line, state);
-            lines.add(new Entry(index, offset, line, result.line()));
+            lines.add(new Entry(index, offset, line, result.line(), result.next()));
             state = result.next();
             if (end < 0) {
                 break;
@@ -67,11 +80,7 @@ final class Document {
     /// @param index the index of the line
     /// @return `true` if it does
     static boolean continuesParagraph(final List<Entry> lines, final int index) {
-        if (index == 0 || lines.get(index).line().kind() != Kind.TEXT) {
-            return false;
-        }
-        final var before = lines.get(index - 1).line();
-        return before.kind() == Kind.TEXT || before.kind() == Kind.ITEM && before.contentStart() < before.contentEnd();
+        return index > 0 && lines.get(index).line().kind() == Kind.TEXT && lines.get(index - 1).next().open();
     }
 
     /// Returns the headings, those that start with `#` and those underlined by `=` or `-`.
@@ -87,16 +96,17 @@ final class Document {
                         entry.offset() + line.contentStart()));
             } else if (line.kind() == Kind.UNDERLINE) {
                 var first = entry.index() - 1;
-                while (first > 0 && this.lines.get(first - 1).line().kind() == Kind.TEXT) {
+                while (continuesParagraph(this.lines, first)) {
                     first--;
                 }
-                final var title = new StringBuilder();
-                for (var at = first; at < entry.index(); at++) {
-                    title.append(title.isEmpty() ? "" : " ").append(this.lines.get(at).text().strip());
-                }
                 final var start = this.lines.get(first);
+                final var from = start.line().innermost().contentStart();
+                final var title = new StringBuilder(start.text().substring(from).strip());
+                for (var at = first + 1; at < entry.index(); at++) {
+                    title.append(' ').append(this.lines.get(at).text().strip());
+                }
                 headings.add(new Heading(first, entry.index(), line.level(), title.toString(), start.offset(),
-                        start.offset() + start.line().contentStart()));
+                        start.offset() + from));
             }
         }
         return List.copyOf(headings);
@@ -125,7 +135,8 @@ final class Document {
     /// @param offset the index of its first character in the text
     /// @param text the line, without its line separator
     /// @param line what the line is
-    record Entry(int index, int offset, String text, Line line) {
+    /// @param next the state after the line
+    record Entry(int index, int offset, String text, Line line, State next) {
 
         /// Returns the index after the line, before its line separator.
         ///

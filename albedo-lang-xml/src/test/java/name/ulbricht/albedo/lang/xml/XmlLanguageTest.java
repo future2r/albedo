@@ -106,6 +106,9 @@ final class XmlLanguageTest {
         for (final var line : List.of("<a>", "  <b x=\"1\">  ", "<a><b>")) {
             assertTrue(rules.indent().opens().test(line), line);
         }
+        assertTrue(rules.indent().opens().test("<\u00DCbersicht>"), "a name may hold any letter");
+        assertTrue(rules.indent().opens().test("<gr\u00F6\u00DFe x=\"1\">"));
+        assertFalse(rules.indent().opens().test("<\u00DCbersicht/>"));
         for (final var line : List.of("<a/>", "<a>text</a>", "</a>", "<?xml version=\"1.0\"?>", "<!-- c -->", "text")) {
             assertFalse(rules.indent().opens().test(line), line);
         }

@@ -110,6 +110,57 @@ final class YamlFormatterTest {
     }
 
     @Test
+    void theContentOfABlockScalarStaysTheSame() throws FormatException {
+        assertEquals("&k a: |\n  # hash\nb: 1\n", format("&k a: |\n  # hash\nb:  1\n"));
+        assertEquals("a:\n  b: |\n    x\n       \nc: 1\n", format("a:\n    b: |\n      x\n         \nc: 1\n"),
+                "spaces beyond the indentation in the last line");
+        assertEquals("a: |\n  x\n\nb: 1\n", format("a: |\n  x\n  \nb: 1\n"), "a blank line");
+    }
+
+    @Test
+    void anAnchorOrATagOfAKeyDoesNotBelongToTheEmptyValueBefore() throws FormatException {
+        assertEquals("a:\n  - b: !t\n    c: !!str\n&k d: one\n  two\n",
+                format("a:\n   - b: !t\n     c: !!str\n&k d: one\n   two\n"));
+        assertEquals("a: !t\n  &k b: &v\n    &l c: 1\n  d: 2\n",
+                format("a: !t\n    &k b: &v\n      &l c: 1\n    d: 2\n"));
+        assertEquals("a: !t\n  &x one\n", format("a: !t\n  &x one\n"), "a value on the next line");
+    }
+
+    @Test
+    void aTagInAngleBracketsStays() throws FormatException {
+        assertEquals("t: !<tag:yaml.org,2002:map>\n  a: 1\n", format("t:   !<tag:yaml.org,2002:map>\n    a: 1\n"));
+    }
+
+    @Test
+    void anAnchorOrATagOnALineOfItsOwnStaysBelowItsKey() throws FormatException {
+        final var settings = FormatSettings.defaults().with(YamlFormatter.SEQUENCES, false);
+        assertEquals("a:\n  &x\n  - 1\n", this.formatter.format("a:\n    &x\n    - 1\n", settings));
+        assertEquals("a: !t\n  &x\n  - 1\n", this.formatter.format("a: !t\n    &x\n    - 1\n", settings));
+        assertEquals("a: &x\n- 1\n", this.formatter.format("a: &x\n    - 1\n", settings));
+        assertEquals("- !t\n  # note\n  &x\n  b: 1\n", format("- !t\n # note\n   &x\n    b: 1\n"));
+    }
+
+    @Test
+    void theHeaderOfABlockScalarOnALineOfItsOwn() throws FormatException {
+        assertEquals("a:\n  b: &x\n      |\n    text\n  c: 1\n",
+                format("a:\n    b: &x\n        |\n      text\n    c:  1\n"));
+        assertEquals("!t\n    # note\n    &x\n |\n text\n", format("    !t\n# note\n    &x\n |\n text\n"),
+                "an anchor on a line between keeps its place");
+        assertEquals("|\n text\n# c\n", format("   |\n text\n# c\n"), "at the top of a document");
+        assertEquals("a:\n  b:\n    |2\n     text\n", format("a:\n    b:\n          |2\n       text\n"));
+    }
+
+    @Test
+    void commentsAtTheEndOfTheTextStayInTheirMapping() throws FormatException {
+        assertEquals("a:\n  b: |\n    x\n  # c\n", format("a:\n    b: |\n      x\n    # c\n"));
+        assertEquals("a:\n  - b: |\n      x\n    # in the item\n  # in a\n# head\n",
+                format("a:\n    -   b: |\n          x\n        # in the item\n    # in a\n# head\n"));
+        assertEquals("a:\n  b:\n    # c\n", format("a:\n   b:\n      # c\n"), "below a key without a value");
+        assertEquals("a: |\n  x\n# c\n", format("  a: |\n    x\n # c\n"));
+        assertEquals("  # c\n", format("  # c\n"));
+    }
+
+    @Test
     void scalarsOnSeveralLinesAndFlowCollections() throws FormatException {
         assertEquals("""
                 a:
@@ -131,6 +182,17 @@ final class YamlFormatterTest {
     }
 
     @Test
+    void aFurtherLineOfAPlainValueMayLookLikeSomethingElse() throws FormatException {
+        assertEquals("a:\n  b: run\n    \"foo\"   [x]\n", format("a:\n    b:  run\n      \"foo\"   [x]\n"));
+    }
+
+    @Test
+    void aQuestionMarkWithoutAKeyStays() throws FormatException {
+        assertEquals("? # note\n: 1\n", format("? # note\n: 1\n"));
+        assertEquals("?  # note\n", format("?  # note\n"));
+    }
+
+    @Test
     void whiteSpaceInsideValuesStays() throws FormatException {
         assertEquals("a: 'x   y'\nb: {k:  v}\nc: \"q  \"\nkey: value", format("a  : 'x   y'   \nb: {k:  v}\n"
                 + "c: \"q  \"\t\nkey:  value"));
@@ -149,6 +211,12 @@ final class YamlFormatterTest {
         final var compose = format(YamlValidatorTest.COMPOSE);
         assertEquals(compose, format(compose), "formatting twice changes nothing");
         assertEquals(List.of(), new YamlValidator().validate(compose));
+    }
+
+    @Test
+    void anAliasWithAnAnchorIsNotFormatted() {
+        final var error = assertThrows(FormatException.class, () -> format("# c\n    &x *x"));
+        assertEquals(11, error.offset());
     }
 
     @Test

@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -166,6 +167,29 @@ final class TaskServiceTest {
         final var unseen = assertThrows(ExecutionException.class,
                 () -> tasks.submit(() -> null).get(5, TimeUnit.SECONDS));
         assertInstanceOf(RejectedExecutionException.class, unseen.getCause());
+    }
+
+    @Test
+    void submittedWorkStopsWhenItIsOutdatedOrTheServiceIsClosed() throws Exception {
+        final var tasks = new TaskService();
+        final var outdated = new AtomicBoolean();
+        final var started = new CountDownLatch(2);
+        final Callable<Void> endless = () -> {
+            started.countDown();
+            while (!Thread.currentThread().isInterrupted()) {
+                TaskService.checkCancelled();
+                Thread.onSpinWait();
+            }
+            throw new IllegalStateException("interrupted");
+        };
+        final var first = tasks.submit(endless, outdated::get);
+        final var second = tasks.submit(endless);
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        outdated.set(true);
+        assertThrows(CancellationException.class, () -> first.get(5, TimeUnit.SECONDS));
+        assertFalse(second.isDone());
+        tasks.close();
+        assertThrows(CancellationException.class, () -> second.get(5, TimeUnit.SECONDS));
     }
 
     @Test

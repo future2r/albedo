@@ -10,8 +10,10 @@ import java.util.regex.Pattern;
 public record LinePosition(int line, int column) {
 
     private static final Pattern POSITION = Pattern.compile("\\s*(\\d{1,9})\\s*(?:[:,]\\s*(\\d{1,9})\\s*)?");
-    // a name followed by ":line" and maybe ":column" or ", column"
-    private static final Pattern SUFFIX = Pattern.compile("(.*?):\\s*(\\d{1,9}\\s*(?:[:,]\\s*\\d{1,9}\\s*)?)?");
+    // a name followed by ":line" and maybe ":column" or ", column"; a separator after them stands before a column that
+    // is still to come, or before the message in the output of a compiler
+    private static final Pattern SUFFIX = Pattern.compile(
+            "(.*?):\\s*(?:(\\d{1,9}\\s*(?:[:,]\\s*\\d{1,9}\\s*)?)(?:[:,]\\s*)?)?");
 
     /// Checks the line and the column.
     ///
@@ -45,8 +47,8 @@ public record LinePosition(int line, int column) {
         return parse(text).filter(position -> position.line() <= lines);
     }
 
-    /// Splits what the user typed into a name and a position after it, such as `Main.java:12:5`. Only the last
-    /// colon that is followed by a position or by nothing starts the position.
+    /// Splits what the user typed into a name and a position after it, such as `Main.java:12:5`. The position starts
+    /// at the first colon behind which there is nothing but a position, or nothing at all.
     ///
     /// @param text what the user typed
     /// @return the name and the position; without a colon at the end, the whole text is the name

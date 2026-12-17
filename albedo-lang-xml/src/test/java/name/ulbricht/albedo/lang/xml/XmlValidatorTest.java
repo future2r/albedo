@@ -1,8 +1,10 @@
 package name.ulbricht.albedo.lang.xml;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 
@@ -44,6 +46,35 @@ final class XmlValidatorTest {
         assertEquals(Severity.ERROR, problems.getFirst().severity());
         assertTrue(problems.getFirst().message().endsWith("\"</b>\""), "without the full stop of the parser");
         assertEquals(List.of(2), problems.stream().map(problem -> lineOf("<a>\n  <b>\n</a>", problem)).toList());
+    }
+
+    @Test
+    void manyOpenElementsOnOneLineAreClosedQuickly() {
+        final var count = 300_000;
+        final var text = "  " + "<a>".repeat(count);
+        final var fixes = assertTimeoutPreemptively(Duration.ofSeconds(20),
+                () -> Repairs.at(text, text.length() - 1));
+        assertEquals("\n  </a>".repeat(count), fixes.getFirst().replacements().getFirst().text());
+        assertEquals("\n    </b>\n    </c>\n  </a>", Repairs.at("  <a>\n    <c><b>", 15).getFirst().replacements()
+                .getFirst().text(), "each with the indentation of its line");
+    }
+
+    @Test
+    void outsideOfTheRootElementNoCharacterCanBeEscaped() {
+        for (final var text : List.of("<?xml version=\"1.0\"?>\n&r>text</r>", "<r/>\n&amp &", "<r/>\n< a")) {
+            final var problems = this.validator.validate(text);
+            assertEquals(1, problems.size(), text);
+            assertEquals(List.of(), problems.getFirst().fixes(), text);
+        }
+    }
+
+    @Test
+    void anElementMayHaveAnyNumberOfAttributes() {
+        final var text = new StringBuilder("<a");
+        for (var i = 0; i < 1000; i++) {
+            text.append(" a").append(i).append("=\"\"");
+        }
+        assertEquals(List.of(), this.validator.validate(text.append("/>").toString()));
     }
 
     @Test

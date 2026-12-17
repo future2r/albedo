@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -16,6 +17,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -48,6 +50,19 @@ final class DiskWatcherTest {
     }
 
     @Test
+    void changesThatGoOnAndOnAreReportedMeanwhile() throws Exception {
+        this.watcher.watch(this.directory);
+        final var log = this.directory.resolve("app.log");
+        final var end = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT);
+        Set<Path> reported = null;
+        while (reported == null && System.nanoTime() < end) {
+            Files.writeString(log, "line\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            reported = this.changes.poll(10, TimeUnit.MILLISECONDS);
+        }
+        assertEquals(Set.of(this.directory.toAbsolutePath()), reported);
+    }
+
+    @Test
     void aFailingListenerDoesNotStopTheWatcher() throws Exception {
         final var failed = new CountDownLatch(1);
         try (var failing = new DiskWatcher(changed -> {
@@ -77,6 +92,27 @@ final class DiskWatcherTest {
     }
 
     @Test
+    void theReasonsCountOnWhenTheFolderIsDeletedAndCreatedAgain() throws Exception {
+        final var folder = Files.createDirectory(this.directory.resolve("folder"));
+        this.watcher.watch(folder);
+        this.watcher.watch(folder);
+        Files.delete(folder);
+        for (var i = 0; i < 200 && this.watcher.isWatched(folder); i++) {
+            Thread.sleep(50);
+        }
+        assertFalse(this.watcher.isWatched(folder), "gone");
+        Files.createDirectory(folder);
+        // one of the two watches it again, then the other one lets it go
+        this.watcher.unwatch(folder);
+        this.watcher.watch(folder);
+        assertTrue(this.watcher.isWatched(folder));
+        this.watcher.unwatch(folder);
+        assertTrue(this.watcher.isWatched(folder));
+        this.watcher.unwatch(folder);
+        assertFalse(this.watcher.isWatched(folder));
+    }
+
+    @Test
     void aReleasedFolderCanBeRenamedAndIsWatchedAgainOnlyWhereItStillIs() throws Exception {
         final var folder = Files.createDirectories(this.directory.resolve("folder").resolve("inner"));
         this.watcher.watch(folder);
@@ -90,6 +126,62 @@ final class DiskWatcherTest {
         assertFalse(this.watcher.isWatched(folder));
         assertEquals(this.directory.resolve("renamed"), renamed);
         this.watcher.unwatch(folder);
+    }
+
+    @Test
+    void aFolderWatchedUnderTwoNamesReportsBothUntilEachIsUnwatched() throws Exception {
+        final var folder = Files.createDirectory(this.directory.resolve("folder")).toAbsolutePath();
+        final var link = this.directory.resolve("link").toAbsolutePath();
+        linkFolder(link, folder);
+        try {
+            this.watcher.watch(folder);
+            this.watcher.watch(link);
+            Files.writeString(folder.resolve("a.txt"), "a");
+            assertTrue(reported(Set.of(folder, link)), "both names");
+            this.watcher.unwatch(folder);
+            Files.writeString(folder.resolve("b.txt"), "b");
+            assertTrue(reported(Set.of(link)), "the name that is still watched");
+        } finally {
+            Files.delete(link);
+        }
+    }
+
+    @Test
+    void aReleasedFolderIsWatchedAgainUnderItsOtherNameToo() throws Exception {
+        final var folder = Files.createDirectory(this.directory.resolve("folder")).toAbsolutePath();
+        final var link = this.directory.resolve("link").toAbsolutePath();
+        linkFolder(link, folder);
+        try {
+            this.watcher.watch(folder);
+            this.watcher.watch(link);
+            this.watcher.released(folder, () -> null);
+            Files.writeString(folder.resolve("a.txt"), "a");
+            assertTrue(reported(Set.of(folder, link)));
+        } finally {
+            Files.delete(link);
+        }
+    }
+
+    // waits for a report of exactly these folders; changes made before may be reported first
+    private boolean reported(final Set<Path> folders) throws InterruptedException {
+        for (var changed = this.changes.poll(TIMEOUT, TimeUnit.SECONDS); changed != null;
+                changed = this.changes.poll(TIMEOUT, TimeUnit.SECONDS)) {
+            if (changed.equals(folders)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void linkFolder(final Path link, final Path folder) throws Exception {
+        try {
+            Files.createSymbolicLink(link, folder);
+        } catch (final IOException | UnsupportedOperationException e) {
+            // without the right to create symbolic links, Windows still creates junctions
+            Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"), e::toString);
+            assertEquals(0, new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), folder.toString())
+                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor());
+        }
     }
 
     @Test

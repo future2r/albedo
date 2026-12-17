@@ -1,8 +1,11 @@
 package name.ulbricht.albedo.lang.markdown;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.List;
-import java.util.TreeMap;
+
+import java.util.regex.Pattern;
 
 import name.ulbricht.albedo.lang.markdown.Document.Entry;
 import name.ulbricht.albedo.lang.markdown.LineScanner.Kind;
@@ -13,8 +16,9 @@ import name.ulbricht.albedo.spi.Formatter;
 /// Lays out a Markdown text without changing what it shows: white space at the end of lines goes (a hard line break
 /// keeps its two spaces), several blank lines become one, headings, fences and thematic breaks outside of lists and
 /// quotes get a blank line around them, headings that start with `#` get a single space and lose their closing
-/// `#`, and ordered lists are numbered on ([Numbering]). Options write every bullet as `-`, write underlined headings
-/// with `#` and align the columns of tables. Code blocks, HTML and front matter stay as they are.
+/// `#`, and ordered lists are numbered on ([Numbering]). Options write every bullet as `-`, unless that makes an
+/// item something else, write underlined headings with `#` and align the columns of tables. Code blocks, HTML and front
+/// matter stay as they are.
 final class MarkdownFormatter implements Formatter {
 
     /// Write every bullet as `-`.
@@ -25,6 +29,9 @@ final class MarkdownFormatter implements Formatter {
 
     /// Align the columns of tables.
     static final FormatOption<Boolean> TABLES = FormatOption.flag("align-tables", Texts.get("option.tables"), true);
+
+    // what would be read as the closing `#` of a heading
+    private static final Pattern CLOSING = Pattern.compile("(?<![^ \\t])#+\\z");
 
     @Override
     public List<FormatOption<?>> options() {
@@ -49,16 +56,21 @@ final class MarkdownFormatter implements Formatter {
 
         private final List<String> out = new ArrayList<>();
 
-        /// The bullet of the current list at a column: the one written and the one it replaced.
-        private final TreeMap<Integer, char[]> bullets = new TreeMap<>();
+        /// The last items of the lists around the current line, the innermost first.
+        private final Deque<Item> items = new ArrayDeque<>();
 
         private boolean blankAfter;
 
         private int paragraph = -1;
 
+        // the index after the blank lines looked at last, and whether they lie in an indented code block
+        private int blankEnd;
+
+        private boolean blankCode;
+
         Run(final Document document, final FormatSettings settings) {
             this.document = document;
-            this.dashes = settings.get(DASHES);
+            this.dashes = settings.get(DASHES) && document.lines().stream().noneMatch(Run::changesWithDash);
             this.atx = settings.get(ATX);
             this.tables = settings.get(TABLES);
         }
@@ -72,8 +84,40 @@ final class MarkdownFormatter implements Formatter {
             while (!this.out.isEmpty() && this.out.get(this.out.size() - 1).isEmpty()) {
                 this.out.remove(this.out.size() - 1);
             }
+            if (!this.out.isEmpty() && this.out.get(0).equals("---") && startsFrontMatter()) {
+                this.out.add(0, "");
+            }
             final var result = String.join("\n", this.out);
             return this.document.text().endsWith("\n") && !result.isEmpty() ? result + "\n" : result;
+        }
+
+        /// Tells whether the thematic break that the written text starts with needs a blank line before it, so that
+        /// it does not become the start of front matter.
+        private boolean startsFrontMatter() {
+            final var first = this.document.lines().get(0);
+            return first.line().kind() != Kind.FRONT_MATTER && (!first.text().equals("---")
+                    || Document.hasFrontMatter(String.join("\n", this.out)));
+        }
+
+        /// Tells whether a line is an item that would be something else with `-` as its bullet, or with the `*` that
+        /// keeps two lists apart: a thematic break, such as `* ---`, or the row of dashes of a table, such as `* |`.
+        private static boolean changesWithDash(final Entry entry) {
+            final var written = new StringBuilder(entry.text());
+            // the first bullet that only bullets follow
+            var start = -1;
+            for (var line = entry.line(); line != null && line.kind() == Kind.ITEM; line = line.inner()) {
+                if (Character.isDigit(written.charAt(line.markerStart()))) {
+                    start = -1;
+                } else {
+                    start = start < 0 ? line.markerStart() : start;
+                    written.setCharAt(line.markerStart(), '-');
+                }
+            }
+            if (start < 0) {
+                return false;
+            }
+            final var dash = written.substring(start);
+            return LineScanner.isBreak(dash) || Tables.delimiter(dash) || LineScanner.isBreak("*" + dash.substring(1));
         }
 
         /// Writes the line at an index and returns the index of the next line to write.
@@ -99,10 +143,10 @@ final class MarkdownFormatter implements Formatter {
                     if (top) {
                         blankBefore();
                     }
-                    add(text.stripTrailing());
+                    add(stripped(text));
                 }
                 case FENCE_CLOSE -> {
-                    add(text.stripTrailing());
+                    add(stripped(text));
                     this.blankAfter = top;
                 }
                 case HEADING -> {
@@ -114,7 +158,7 @@ final class MarkdownFormatter implements Formatter {
                     if (top) {
                         blankBefore();
                     }
-                    add(text.stripTrailing());
+                    add(stripped(text));
                     this.blankAfter = top;
                 }
                 case ITEM -> add(item(entry));
@@ -130,7 +174,7 @@ final class MarkdownFormatter implements Formatter {
                 default -> add(trailing(lines, index));
             }
             if (!text.isBlank() && line.kind() != Kind.ITEM && !Document.continuesParagraph(lines, index)) {
-                forget(LineScanner.indentation(text));
+                leave(entry.next().contentBefore(Integer.MAX_VALUE));
             }
             return index + 1;
         }
@@ -139,7 +183,8 @@ final class MarkdownFormatter implements Formatter {
             if (top) {
                 blankBefore();
             }
-            add(indent + "#".repeat(level) + (title.isEmpty() ? "" : " " + title));
+            add(indent + "#".repeat(level) + (title.isEmpty() ? "" : " " + CLOSING.matcher(title)
+                    .replaceFirst("\\\\$0")));
             this.blankAfter = top;
         }
 
@@ -149,8 +194,10 @@ final class MarkdownFormatter implements Formatter {
                 for (final var part : this.out.subList(this.paragraph, this.out.size())) {
                     title.append(title.isEmpty() ? "" : " ").append(part.strip());
                 }
+                // a hard line break has no place in a heading of one line
                 if (title.indexOf("  ") < 0 && this.out.subList(this.paragraph, this.out.size()).stream()
-                        .allMatch(part -> LineScanner.indentation(part) == 0)) {
+                        .allMatch(part -> LineScanner.indentation(part) == 0 && !part.endsWith("  ")
+                                && !part.endsWith("\\"))) {
                     this.out.subList(this.paragraph, this.out.size()).clear();
                     this.paragraph = -1;
                     this.blankAfter = false;
@@ -159,37 +206,44 @@ final class MarkdownFormatter implements Formatter {
                 }
             }
             this.paragraph = -1;
-            add(entry.text().stripTrailing());
+            add(stripped(entry.text()));
             this.blankAfter = top;
         }
 
-        /// Writes a list item with its bullet; the numbers follow at the end.
+        /// Writes the list items that start on a line with their bullets; the numbers follow at the end.
         private String item(final Entry entry) {
-            final var line = entry.line();
-            final var text = trailing(this.document.lines(), entry.index());
-            final var column = line.markerStart();
-            this.bullets.tailMap(column, false).clear();
-            final var original = text.charAt(column);
-            if (Character.isDigit(original)) {
-                this.bullets.remove(column);
-                return text;
+            final var text = new StringBuilder(trailing(this.document.lines(), entry.index()));
+            var column = entry.next().contentBefore(entry.line().level());
+            for (var line = entry.line(); line != null && line.kind() == Kind.ITEM; line = line.inner()) {
+                final var before = leave(column);
+                final var original = text.charAt(line.markerStart());
+                final var written = this.dashes && !Character.isDigit(original) ? bullet(original, before) : original;
+                text.setCharAt(line.markerStart(), written);
+                this.items.push(new Item(line.level(), written, original));
+                column = line.level();
             }
-            final var current = this.bullets.get(column);
-            final char written;
-            if (current != null && current[1] == original) {
-                written = current[0];
-            } else if (this.dashes && (current == null || current[0] != '-')) {
-                written = '-';
-            } else {
-                written = original;
-            }
-            this.bullets.put(column, new char[] {written, original});
-            return text.substring(0, column) + written + text.substring(column + 1);
+            return text.toString();
         }
 
-        /// Ends the lists whose items a line at an indentation does not continue.
-        private void forget(final int indentation) {
-            this.bullets.tailMap(indentation, true).clear();
+        /// Returns the bullet to write: `-`, or another one if the list before, which ends here, is written with it.
+        private static char bullet(final char original, final Item before) {
+            if (before == null || before.written() != '-' && before.original() != original) {
+                return '-';
+            }
+            if (before.original() == original) {
+                return before.written();
+            }
+            return original == '-' ? '*' : original;
+        }
+
+        /// Leaves the items whose content starts further right than a column, that of the item which goes on; returns
+        /// the outermost of them, which a new item follows, or `null` if there is none.
+        private Item leave(final int column) {
+            Item last = null;
+            while (!this.items.isEmpty() && this.items.peek().content() > column) {
+                last = this.items.pop();
+            }
+            return last;
         }
 
         /// Writes a table from its header, which was written already, to its last row; returns the next index.
@@ -202,11 +256,13 @@ final class MarkdownFormatter implements Formatter {
             final var header = this.out.get(this.out.size() - 1);
             if (!this.tables) {
                 for (var at = index; at < end; at++) {
-                    add(lines.get(at).text().stripTrailing());
+                    add(stripped(lines.get(at).text()));
                 }
                 return end;
             }
-            final var indent = header.substring(0, LineScanner.indentation(header));
+            final var dashes = lines.get(index).text();
+            // the header may stand further right, as text of a paragraph
+            final var indent = dashes.substring(0, LineScanner.indentation(dashes));
             final var rows = new ArrayList<String>();
             rows.add(header.strip());
             for (var at = index; at < end; at++) {
@@ -219,29 +275,41 @@ final class MarkdownFormatter implements Formatter {
             return end;
         }
 
-        /// Returns a line without white space at its end, but with two spaces where they break the line.
+        /// Returns a line without white space at its end, but with two spaces where they break the line, and with one
+        /// after a backslash, which would break the line without it.
         private static String trailing(final List<Entry> lines, final int index) {
             final var text = lines.get(index).text();
-            final var stripped = text.stripTrailing();
+            final var kind = lines.get(index).line().innermost().kind();
+            if (kind == Kind.HTML || kind == Kind.COMMENT) {
+                return text;
+            }
+            final var stripped = stripped(text);
             final var spaces = text.length() - stripped.length() >= 2 && text.endsWith("  ");
             final var next = index + 1 < lines.size() ? lines.get(index + 1).line().kind() : Kind.BLANK;
-            final var continued = next == Kind.TEXT
-                    || next == Kind.QUOTE && lines.get(index).line().kind() == Kind.QUOTE;
-            return spaces && continued && !stripped.isEmpty() ? stripped + "  " : stripped;
+            final var state = lines.get(index).next();
+            if (!(next == Kind.TEXT && state.open() || next == Kind.QUOTE && state.lazy())) {
+                return stripped;
+            }
+            final var backslash = text.length() > stripped.length() && Tables.escaped(text, stripped.length());
+            return spaces ? stripped + "  " : backslash ? stripped + " " : stripped;
+        }
+
+        private static String stripped(final String text) {
+            return text.substring(0, LineScanner.end(text));
         }
 
         /// Tells whether a blank line lies between two lines of an indented code block, which it belongs to.
-        private static boolean insideCode(final List<Entry> lines, final int index) {
-            var before = index - 1;
-            while (before >= 0 && lines.get(before).line().kind() == Kind.BLANK) {
-                before--;
+        private boolean insideCode(final List<Entry> lines, final int index) {
+            if (index >= this.blankEnd) {
+                this.blankEnd = index + 1;
+                while (this.blankEnd < lines.size() && lines.get(this.blankEnd).line().kind() == Kind.BLANK) {
+                    this.blankEnd++;
+                }
+                this.blankCode = index > 0 && this.blankEnd < lines.size()
+                        && lines.get(index - 1).line().kind() == Kind.INDENTED_CODE
+                        && lines.get(this.blankEnd).line().kind() == Kind.INDENTED_CODE;
             }
-            var after = index + 1;
-            while (after < lines.size() && lines.get(after).line().kind() == Kind.BLANK) {
-                after++;
-            }
-            return before >= 0 && after < lines.size() && lines.get(before).line().kind() == Kind.INDENTED_CODE
-                    && lines.get(after).line().kind() == Kind.INDENTED_CODE;
+            return this.blankCode;
         }
 
         private void blankBefore() {
@@ -258,5 +326,13 @@ final class MarkdownFormatter implements Formatter {
             this.blankAfter = false;
             this.out.add(line);
         }
+    }
+
+    /// The last item of a list.
+    ///
+    /// @param content the column of its content
+    /// @param written the bullet written
+    /// @param original the bullet it replaced, or the first digit of its number
+    private record Item(int content, char written, char original) {
     }
 }

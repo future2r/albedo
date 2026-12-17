@@ -8,6 +8,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.function.BooleanSupplier;
 
 /// Runs work in the background, each piece on its own virtual thread.
 ///
@@ -17,10 +18,13 @@ import java.util.concurrent.RejectedExecutionException;
 public final class TaskService implements AutoCloseable {
 
     private static final ScopedValue<Task<?>> CURRENT = ScopedValue.newInstance();
+    // tells whether the work that runs the calling code should stop
+    private static final ScopedValue<BooleanSupplier> STOPPED = ScopedValue.newInstance();
 
     private final ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
     private final List<Task<?>> running = new CopyOnWriteArrayList<>();
     private final List<Runnable> listeners = new CopyOnWriteArrayList<>();
+    private volatile boolean closed;
 
     /// Creates the service.
     public TaskService() {
@@ -29,15 +33,27 @@ public final class TaskService implements AutoCloseable {
     /// Runs work in the background, unseen by the user.
     ///
     /// @param <T> the type of the result
-    /// @param work the work
+    /// @param work the work; [#checkCancelled()] stops it once the service is closed
     /// @return the result, or the exception or error the work threw; after [#close()] a
     ///     [RejectedExecutionException]
     public <T> CompletableFuture<T> submit(final Callable<T> work) {
+        return submit(work, () -> false);
+    }
+
+    /// Runs work in the background, unseen by the user, whose result may no longer be needed before it is done.
+    ///
+    /// @param <T> the type of the result
+    /// @param work the work; [#checkCancelled()] stops it once it is outdated or the service is closed
+    /// @param outdated tells whether the result is no longer needed; called on the thread of the work
+    /// @return the result, or the exception or error the work threw; after [#close()] a
+    ///     [RejectedExecutionException]
+    public <T> CompletableFuture<T> submit(final Callable<T> work, final BooleanSupplier outdated) {
         final var result = new CompletableFuture<T>();
         try {
             this.executor.execute(() -> {
                 try {
-                    result.complete(work.call());
+                    result.complete(ScopedValue.where(STOPPED, () -> this.closed || outdated.getAsBoolean())
+                            .call(work::call));
                 } catch (final Throwable e) {
                     // errors too, such as a stack overflow: whoever waits for the result must not wait forever
                     result.completeExceptionally(e);
@@ -95,18 +111,21 @@ public final class TaskService implements AutoCloseable {
         }
     }
 
-    /// Stops the calling code if its task was cancelled; without a task, nothing happens.
+    /// Stops the calling code if its task was cancelled, or if it was submitted and is outdated or its service was
+    /// closed; code that no service runs goes on.
     ///
-    /// @throws CancellationException if the task was cancelled
+    /// @throws CancellationException if the work should stop
     public static void checkCancelled() {
-        if (CURRENT.isBound()) {
-            checkCancelled(CURRENT.get());
+        if (STOPPED.isBound() && STOPPED.get().getAsBoolean()) {
+            throw new CancellationException();
         }
     }
 
-    /// Stops taking work, cancels the running tasks and waits until their work has ended.
+    /// Stops taking work, cancels the running tasks and waits until all work has ended. Submitted work is not
+    /// interrupted: it stops where it checks for cancellation.
     @Override
     public void close() {
+        this.closed = true;
         this.executor.shutdown();
         this.running.forEach(Task::cancel);
         this.executor.close();
@@ -117,8 +136,10 @@ public final class TaskService implements AutoCloseable {
         T value = null;
         Throwable error = null;
         try {
-            checkCancelled(task);
-            value = ScopedValue.where(CURRENT, task).call(work::call);
+            value = ScopedValue.where(CURRENT, task).where(STOPPED, task::isCancelled).call(() -> {
+                checkCancelled();
+                return work.call();
+            });
         } catch (final InterruptedException e) {
             error = task.isCancelled() ? new CancellationException() : e;
         } catch (final Throwable e) {
@@ -151,12 +172,6 @@ public final class TaskService implements AutoCloseable {
                 final var thread = Thread.currentThread();
                 thread.getUncaughtExceptionHandler().uncaughtException(thread, e);
             }
-        }
-    }
-
-    private static void checkCancelled(final Task<?> task) {
-        if (task.isCancelled()) {
-            throw new CancellationException();
         }
     }
 

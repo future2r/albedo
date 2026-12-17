@@ -3,6 +3,8 @@ package name.ulbricht.albedo.lang.xml;
 import java.io.InputStream;
 import java.io.Reader;
 import java.io.StringReader;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -40,6 +42,8 @@ final class Schemas {
     private static final int KEPT = 8;
     // a schema without anything in it, for one that is left out
     private static final String EMPTY = "<xs:schema xmlns:xs=\"http://www.w3.org/2001/XMLSchema\"/>";
+    // how the message of the factory starts, in every language, for a name that no schema declares
+    private static final String UNKNOWN_NAME = "src-resolve:";
 
     private static final Map<List<String>, Compiled> CACHE = new LinkedHashMap<>(KEPT, 0.75f, true) {
 
@@ -66,7 +70,8 @@ final class Schemas {
     /// @param files the texts of the files read for it, by their names
     /// @param missing the names of the files in the folder that it asked for but are missing
     /// @param schema the schema; empty if it could not be compiled
-    /// @param problem what is wrong, also with a schema that could be compiled without a file it imports
+    /// @param problem what is wrong, also with a schema that could be compiled without a file it imports; empty
+    ///     without a schema if a name is unknown, perhaps since it is declared in a schema that was left out
     record Compiled(Map<String, String> files, Set<String> missing, Optional<Schema> schema,
             Optional<Problem> problem) {
     }
@@ -101,7 +106,7 @@ final class Schemas {
 
     private static Compiled compileNow(final Map<String, String> files, final ValidationContext context) {
         final var read = new LinkedHashMap<>(files);
-        final var resolver = new Resolver(context, read);
+        final var resolver = new Resolver(context, files, read);
         final var first = files.keySet().iterator().next();
         try {
             final var factory = SchemaFactory.newDefaultInstance();
@@ -126,7 +131,7 @@ final class Schemas {
             });
             factory.setResourceResolver(resolver);
             final var sources = files.entrySet().stream()
-                    .map(entry -> (Source) new StreamSource(new StringReader(entry.getValue()), BASE + entry.getKey()))
+                    .map(entry -> (Source) new StreamSource(new StringReader(entry.getValue()), id(entry.getKey())))
                     .toArray(Source[]::new);
             final var schema = factory.newSchema(sources);
             // an import that is missing is only a warning of the factory, but the schema lacks it
@@ -138,8 +143,11 @@ final class Schemas {
                 return new Compiled(Map.copyOf(read), resolver.missing(), Optional.empty(),
                         Optional.of(missing(missing.get(), first)));
             }
+            if (resolver.unresolved > 0 && problem.getMessage().startsWith(UNKNOWN_NAME)) {
+                return new Compiled(Map.copyOf(read), resolver.missing(), Optional.empty(), Optional.empty());
+            }
             final var name = Optional.ofNullable(problem.getSystemId()).filter(id -> id.startsWith(BASE))
-                    .map(id -> id.substring(BASE.length())).orElse(first);
+                    .flatMap(id -> SchemaHints.fileName(id.substring(BASE.length()))).orElse(first);
             return new Compiled(Map.copyOf(read), resolver.missing(), Optional.empty(), Optional.of(
                     new Problem(name, Texts.format("schema.invalid", name, Wellformedness.message(problem)))));
         } catch (final SAXException problem) {
@@ -148,24 +156,33 @@ final class Schemas {
         }
     }
 
+    // the system identifier of a file; as a URI it has no blanks and nothing but ASCII
+    private static String id(final String name) {
+        return BASE + URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
     // a schema the others include or import is missing; the one named first is blamed, since it is not known which
     // one asked for it
     private static Problem missing(final String name, final String first) {
         return new Problem(first, Texts.format("schema.missing", name));
     }
 
-    /// Finds the schemas that a schema includes or imports in the folder; one elsewhere is left out, and the factory
+    /// Finds the schemas that a schema includes or imports in the folder. For one elsewhere or without a location the
+    /// schema of its namespace that the text names takes its place; if there is none, it is left out, and the factory
     /// may not load it itself. Document types and entities that a schema refers to are never loaded: they are empty.
     private static final class Resolver implements LSResourceResolver {
 
         private final ValidationContext context;
+        // the schemas the text names
+        private final Map<String, String> named;
         private final Map<String, String> read;
         private final Set<String> missing = new LinkedHashSet<>();
         // how many schemas were left out, which tells their stand-ins apart
         private int unresolved;
 
-        Resolver(final ValidationContext context, final Map<String, String> read) {
+        Resolver(final ValidationContext context, final Map<String, String> named, final Map<String, String> read) {
             this.context = context;
+            this.named = named;
             this.read = read;
         }
 
@@ -186,7 +203,7 @@ final class Schemas {
             }
             final var location = systemId == null ? ""
                     : systemId.startsWith(BASE) ? systemId.substring(BASE.length()) : systemId;
-            final var name = SchemaHints.fileName(location);
+            final var name = SchemaHints.fileName(location).or(() -> named(namespaceURI));
             if (name.isEmpty()) {
                 // a schema elsewhere, such as on the web, is left out: an empty one of its namespace stands for it
                 this.unresolved++;
@@ -199,13 +216,27 @@ final class Schemas {
             if (text.isEmpty()) {
                 // an empty text makes the factory fail for an include, and the name tells why
                 this.missing.add(name.get());
-                return new Input(publicId, BASE + name.get(), "");
+                return new Input(publicId, id(name.get()), "");
             }
             this.read.put(name.get(), text.get());
-            return new Input(publicId, BASE + name.get(), text.get());
+            return new Input(publicId, id(name.get()), text.get());
+        }
+
+        // the first schema the text names that declares a namespace, or none if the namespace is null
+        private Optional<String> named(final String namespace) {
+            return this.named.entrySet().stream()
+                    .filter(entry -> targetNamespace(entry.getValue()).equals(Optional.ofNullable(namespace)))
+                    .map(Map.Entry::getKey).findFirst();
+        }
+
+        private static Optional<String> targetNamespace(final String schema) {
+            return Markup.items(schema).stream()
+                    .filter(item -> item.kind() == Markup.Kind.START || item.kind() == Markup.Kind.EMPTY).findFirst()
+                    .flatMap(root -> Markup.attributes(schema, root).stream()
+                            .filter(attribute -> attribute.name().equals("targetNamespace")).findFirst())
+                    .map(Markup.Attribute::value);
         }
     }
-
 
     /// The text of a schema for the factory.
     private static final class Input implements LSInput {

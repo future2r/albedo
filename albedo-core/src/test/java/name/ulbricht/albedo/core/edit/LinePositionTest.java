@@ -38,6 +38,12 @@ final class LinePositionTest {
         assertEquals(new LinePosition.Suffixed("Main", Optional.empty(), true), LinePosition.split("Main:"),
                 "a colon alone means a position is coming");
         assertEquals(new LinePosition.Suffixed("Main", Optional.empty(), true), LinePosition.split("Main:0"));
+        assertEquals(new LinePosition.Suffixed("Main", Optional.of(new LinePosition(12, 1)), true),
+                LinePosition.split("Main:12:"), "a column is coming");
+        assertEquals(new LinePosition.Suffixed("Main", Optional.of(new LinePosition(12, 1)), true),
+                LinePosition.split("Main:12, "));
+        assertEquals(new LinePosition.Suffixed("Main", Optional.of(new LinePosition(12, 5)), true),
+                LinePosition.split("Main:12:5:"), "as a compiler writes it");
         assertEquals(new LinePosition.Suffixed("a:b", Optional.of(new LinePosition(3, 1)), true),
                 LinePosition.split("a:b:3"), "only the last colon");
         assertEquals(new LinePosition.Suffixed("C:\\docs", Optional.empty(), false), LinePosition.split("C:\\docs"));

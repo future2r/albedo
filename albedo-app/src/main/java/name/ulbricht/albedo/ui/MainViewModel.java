@@ -172,9 +172,7 @@ final class MainViewModel {
 
             @Override
             public void moved(final Path from, final Path to) {
-                MainViewModel.this.recent.moved(from, to);
-                MainViewModel.this.index.moved(normalize(from), normalize(to));
-                MainViewModel.this.quickOpen.indexChanged();
+                MainViewModel.this.moved(from, to);
             }
 
             @Override
@@ -186,7 +184,7 @@ final class MainViewModel {
         });
     }
 
-    /// Returns Quick Open, which finds a file of the folder or a line of the selected document.
+    /// Returns Quick Open, which finds a file of the folder or a line or a symbol of the selected document.
     ///
     /// @return the view model of Quick Open
     QuickOpenViewModel quickOpen() {
@@ -605,7 +603,7 @@ final class MainViewModel {
 
     /// Opens the plugin folder in the file manager, created first if it does not exist yet.
     ///
-    /// @return completes when it is shown; fails with what went wrong, together with the folder
+    /// @return completes when it is shown; fails with what went wrong
     CompletableFuture<Void> showPluginFolder() {
         final var folder = this.languages.pluginFolder().orElseThrow();
         return this.tasks.submit(() -> {
@@ -685,6 +683,24 @@ final class MainViewModel {
                     }
                 }, FX));
         this.tabs.restore(session.files(), session.selected(), session.languages());
+    }
+
+    /// Follows a file or folder that was renamed or moved, beside the open documents: in the recent files and folders,
+    /// in the index, and with the languages that no plugin brings now.
+    ///
+    /// @param from the file or folder before
+    /// @param to the file or folder now
+    void moved(final Path from, final Path to) {
+        this.recent.moved(from, to);
+        final var source = normalize(from);
+        final var target = normalize(to);
+        for (final var file : List.copyOf(this.unknownLanguages.keySet())) {
+            if (file.startsWith(source)) {
+                this.unknownLanguages.put(target.resolve(source.relativize(file)), this.unknownLanguages.remove(file));
+            }
+        }
+        this.index.moved(source, target);
+        this.quickOpen.indexChanged();
     }
 
     /// Returns what is open, to restore it on the next start: the files of the documents as they are now, so a new

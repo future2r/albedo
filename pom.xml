@@ -87,12 +87,13 @@
         <jvm.options>--enable-native-access=javafx.graphics</jvm.options>
         <!-- JVM options for the tests, set per module (may be empty); modules with JavaFX add ${jvm.options} -->
         <test.jvm.options/>
-        <!-- Modules for the runtime image: the main module and jdk.charsets, so the image knows every charset of the
-             JDK. The language modules are not in the image: they are plugins, and they can use only the modules the
-             application loads itself (java.xml comes with java.desktop); a module added here is not one of them. -->
-        <jlink.modules>${main.module},jdk.charsets</jlink.modules>
-        <!-- further jlink options; empty if jvm.options is empty -->
-        <jlink.options>"--add-options=${jvm.options}"</jlink.options>
+        <!-- Modules for the runtime image: the main module, jdk.charsets, so the image knows every charset of the JDK,
+             and jdk.localedata, so it formats dates and numbers in German. The language modules are not in the image:
+             they are plugins, and they can use only the modules the application loads itself (java.xml comes with
+             java.desktop); a module added here is not one of them. -->
+        <jlink.modules>${main.module},jdk.charsets,jdk.localedata</jlink.modules>
+        <!-- further jlink options: those of the JVM, and only the locales of the user interface -->
+        <jlink.options>"--add-options=${jvm.options}" --include-locales=en,de</jlink.options>
         <app.name>Albedo</app.name>
         <!-- jpackage accepts only numeric versions -->
         <app.version>1.0.1</app.version>
@@ -104,8 +105,6 @@
         <app.launcher.dir>${app.name}</app.launcher.dir>
         <!-- the files of the application folder that the ZIP marks as executable (Ant patterns, comma-separated) -->
         <app.executables>*/bin/${app.name},*/lib/runtime/bin/**,*/lib/runtime/lib/jspawnhelper,*/lib/runtime/lib/jexec,*.app/Contents/MacOS/${app.name},*.app/Contents/runtime/Contents/Home/bin/**,*.app/Contents/runtime/Contents/Home/lib/jspawnhelper</app.executables>
-        <!-- exec:exec runs only in albedo-dist, which has the application on its module path and the plugins in a folder -->
-        <exec.skip>true</exec.skip>
     </properties>
 
     <dependencyManagement>

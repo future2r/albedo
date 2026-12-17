@@ -46,6 +46,15 @@ final class FileFilterTest {
     }
 
     @Test
+    void twoStarsBeforeANameMatchAlsoInTheFolderItself() {
+        final var filter = FileFilter.of("src/**/*.java", "**/build/**");
+        assertTrue(filter.acceptsFile("src/Main.java"));
+        assertTrue(filter.acceptsFile("src/deep/down/Main.java"));
+        assertFalse(filter.acceptsFolder("build"));
+        assertFalse(filter.acceptsFolder("module/build"));
+    }
+
+    @Test
     void filtersWithTheSameGlobsAreEqual() {
         assertEquals(FileFilter.of("", "target, node_modules"), FileFilter.of(" ", "target,node_modules"));
         assertEquals(FileFilter.of("", "a").hashCode(), FileFilter.of("", " a ").hashCode());

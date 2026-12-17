@@ -45,6 +45,10 @@ final class LogLanguageTest {
         assertEquals(Match.LIKELY, this.language.detect(
                 "Dec 14, 2026 10:15:30 AM A main\nINFO: a\nDec 14, 2026 10:15:31 AM A main\nSEVERE: b\n"));
         assertEquals(Match.LIKELY, this.language.detect("[INFO] Scanning\n[WARNING] Old plugin\n"));
+        assertEquals(Match.LIKELY, this.language.detect("[INFO ] Scanning\n[WARN ] Old plugin\n"));
+        assertEquals(Match.LIKELY, this.language.detect("INFO:root:started\nERROR:app.db:failed\n"));
+        assertEquals(Match.LIKELY, this.language.detect("Dez. 14, 2026 10:15:30 AM A main\nINFORMATION: a\n"
+                + "Dez. 14, 2026 10:15:31 AM A main\nAM FEINSTEN: b\n"));
     }
 
     @Test

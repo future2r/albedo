@@ -98,6 +98,56 @@ final class WorkspaceTreeTest {
     }
 
     @Test
+    void aFileNewerThanTheTreeIsRevealed() throws Exception {
+        await(onFx(() -> this.tree.open(this.directory)));
+        assertTrue(await(onFx(() -> this.tree.reveal(this.directory.resolve("README.txt")))));
+        final var added = Files.writeString(this.directory.resolve("added.txt"), "");
+        assertTrue(await(onFx(() -> this.tree.reveal(added))));
+        assertEquals(added.toAbsolutePath(),
+                onFx(() -> this.tree.view().getSelectionModel().getSelectedItem().getValue()));
+        assertFalse(await(onFx(() -> this.tree.reveal(this.directory.resolve("missing.txt")))));
+        assertNull(onFx(() -> this.tree.view().getSelectionModel().getSelectedItem()), "the file before is unselected");
+    }
+
+    @Test
+    void theSelectedFileStaysSelectedWhenOthersComeAndGo() throws Exception {
+        final var folder = Files.createDirectory(this.directory.resolve("conf"));
+        Files.writeString(folder.resolve("a.txt"), "");
+        Files.writeString(folder.resolve("b.txt"), "");
+        Files.writeString(this.directory.resolve("z.txt"), "");
+        await(onFx(() -> this.tree.open(this.directory)));
+        await(onFx(() -> this.tree.reveal(folder.resolve("a.txt"))));
+        final var file = this.directory.resolve("README.txt");
+        assertTrue(await(onFx(() -> this.tree.reveal(file))));
+
+        Files.writeString(folder.resolve("c.txt"), "");
+        Files.writeString(folder.resolve("d.txt"), "");
+        listAgain(folder);
+        eventually("the new files are shown", () -> names(child(this.tree.view().getRoot(), "conf"))
+                .equals(List.of("a.txt", "b.txt", "c.txt", "d.txt")));
+        assertEquals(file.toAbsolutePath(), onFx(this::selected));
+
+        Files.delete(folder.resolve("a.txt"));
+        Files.delete(folder.resolve("c.txt"));
+        Files.writeString(folder.resolve("ab.txt"), "");
+        listAgain(folder);
+        eventually("the files that are left are shown", () -> names(child(this.tree.view().getRoot(), "conf"))
+                .equals(List.of("ab.txt", "b.txt", "d.txt")));
+        assertEquals(file.toAbsolutePath(), onFx(this::selected));
+    }
+
+    private void listAgain(final Path folder) throws Exception {
+        onFx(() -> {
+            this.tree.changedOnDisk(Set.of(folder.toAbsolutePath()));
+            return null;
+        });
+    }
+
+    private Path selected() {
+        return this.tree.view().getSelectionModel().getSelectedItem().getValue();
+    }
+
+    @Test
     void revealExpandsTheFoldersDownToAFile() throws Exception {
         await(onFx(() -> this.tree.open(this.directory)));
         final var file = this.directory.resolve("src").resolve("main").resolve("App.txt");
@@ -145,6 +195,20 @@ final class WorkspaceTreeTest {
         eventually("listed again", () -> names(child(this.tree.view().getRoot(), "src"))
                 .equals(List.of("main", "later.txt")));
         assertTrue(this.watcher.isWatched(src));
+    }
+
+    @Test
+    void aFolderCollapsedAndExpandedWhileItIsListedIsWatched() throws Exception {
+        await(onFx(() -> this.tree.open(this.directory)));
+        onFx(() -> {
+            final var src = child(this.tree.view().getRoot(), "src");
+            src.setExpanded(true);
+            src.setExpanded(false);
+            src.setExpanded(true);
+            return null;
+        });
+        eventually("listed", () -> names(child(this.tree.view().getRoot(), "src")).equals(List.of("main")));
+        eventually("watched", () -> this.watcher.isWatched(this.directory.resolve("src")));
     }
 
     @Test

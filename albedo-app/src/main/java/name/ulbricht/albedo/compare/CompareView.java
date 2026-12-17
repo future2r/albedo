@@ -24,6 +24,7 @@ public final class CompareView {
 
     private final CompareViewModel model;
     private final CompareController controller;
+    private final EditorView disk;
     private final Parent root;
 
     private CompareView(final EditorView document, final Optional<Highlighter> highlighter, final TaskService tasks) {
@@ -31,9 +32,11 @@ public final class CompareView {
         disk.area().setEditable(false);
         disk.fontOf(document);
         disk.whitespaceOf(document);
+        disk.tabSizeOf(document);
         // the lines of both sides stay next to each other
         document.suspendWrap(true);
         disk.highlighter(highlighter);
+        this.disk = disk;
         this.model = new CompareViewModel(document, disk, tasks);
         this.controller = new CompareController(this.model, document, disk);
         this.root = Views.load(CompareView.class, this.controller);
@@ -62,6 +65,13 @@ public final class CompareView {
     /// @param model the text of the file, created with [EditorView#model(String)]
     public void disk(final CodeTextModel model) {
         this.model.disk(model);
+    }
+
+    /// Colours the text on the disk in another language, as the document.
+    ///
+    /// @param highlighter the highlighter, or empty for plain text
+    public void highlighter(final Optional<Highlighter> highlighter) {
+        this.disk.highlighter(highlighter);
     }
 
     /// Moves to the next or the previous block, going round at the ends.

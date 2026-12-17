@@ -15,6 +15,10 @@ import java.util.Optional;
 /// text end there; those that need an end tag are mistakes.
 final class Tree {
 
+    /// How deep elements may be nested for what calls itself for every level; browsers stop nesting at about the same
+    /// depth.
+    static final int MAX_DEPTH = 500;
+
     private final String text;
     private final List<Markup.Item> items;
     private final List<Node> roots = new ArrayList<>();
@@ -167,13 +171,6 @@ final class Tree {
         return tree;
     }
 
-    /// Returns the text.
-    ///
-    /// @return the text
-    String text() {
-        return this.text;
-    }
-
     /// Returns the items of the text.
     ///
     /// @return the items, in the order of the text
@@ -218,8 +215,10 @@ final class Tree {
                 unclosed.add(element);
             }
         }
-        for (final var element : unclosed) {
-            this.problems.add(new Problem(Mistake.UNCLOSED, element.startTag, unclosed));
+        // an unmodifiable list is not copied again, so all the mistakes share this one
+        final var shared = List.copyOf(unclosed);
+        for (final var element : shared) {
+            this.problems.add(new Problem(Mistake.UNCLOSED, element.startTag, shared));
         }
     }
 

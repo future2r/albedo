@@ -64,6 +64,18 @@ final class XmlHighlighterTest {
     }
 
     @Test
+    void anInstructionInTheSubsetEndsThere() {
+        final var subset = this.highlighter.highlight("<!DOCTYPE a [", XmlHighlighter.Start.TEXT).next();
+        final var line = "<?note it's a draft?><!ENTITY e \"x\">";
+        assertEquals(List.of("<? PUNCTUATION", "note KEYWORD", "it ATTRIBUTE", "'s a draft STRING", "?> PUNCTUATION",
+                "<!ENTITY KEYWORD", "e NAME", "\"x\" STRING", "> PUNCTUATION"), pieces(line, subset));
+        assertEquals(subset, this.highlighter.highlight(line, subset).next());
+        final var open = this.highlighter.highlight("<?note it's", subset).next();
+        assertEquals(List.of("a ] > draft STRING", "?> PUNCTUATION", "] PUNCTUATION"), pieces("a ] > draft?>]", open),
+                "also in the next line");
+    }
+
+    @Test
     void theMarkOfAParameterEntityIsNoError() {
         final var subset = this.highlighter.highlight("<!DOCTYPE a [", XmlHighlighter.Start.TEXT).next();
         assertEquals(List.of("<!ENTITY KEYWORD", "% PUNCTUATION", "common NAME", "SYSTEM KEYWORD",

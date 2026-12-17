@@ -55,15 +55,6 @@ public final class LanguageRegistry {
         return new LanguageRegistry(builtIn());
     }
 
-    /// Creates a registry of the language modules on the module path and of the plugins in a folder, none of them
-    /// switched off. Reads files, so it must not run on the thread of the user interface.
-    ///
-    /// @param pluginFolder the plugin folder; it need not exist
-    /// @return the registry
-    public static LanguageRegistry load(final Path pluginFolder) {
-        return load(pluginFolder, Set.of());
-    }
-
     /// Creates a registry of the language modules on the module path and of the plugins in a folder. A plugin that
     /// cannot be loaded is left out and kept with its problem; a plugin that is switched off is not loaded at all.
     /// Reads files, so it must not run on the thread of the user interface.

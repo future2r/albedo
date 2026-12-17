@@ -9,6 +9,7 @@ import javafx.beans.property.ReadOnlyStringProperty;
 import javafx.beans.property.ReadOnlyStringWrapper;
 import javafx.beans.value.ObservableValue;
 
+import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.compare.CompareView;
 
 /// The state of the bar above an editor: it tells that the file of the document was changed on the disk while the
@@ -28,27 +29,35 @@ final class ChangedBarViewModel {
     private final ReadOnlyStringWrapper message = new ReadOnlyStringWrapper(this, "message");
     private final ReadOnlyBooleanWrapper changedOnDisk = new ReadOnlyBooleanWrapper(this, "changedOnDisk");
     private final ReadOnlyObjectWrapper<CompareView> comparison = new ReadOnlyObjectWrapper<>(this, "comparison");
+    private String name;
     private Actions actions;
 
     /// Creates the state of the bar.
     ///
-    /// @param message what the bar tells
+    /// @param name the name of the document
     /// @param changedOnDisk `true` if the file was changed on the disk, which the user may keep or not
     /// @param actions what the buttons do
-    ChangedBarViewModel(final String message, final boolean changedOnDisk, final Actions actions) {
-        this.message.set(message);
+    ChangedBarViewModel(final String name, final boolean changedOnDisk, final Actions actions) {
         this.changedOnDisk.set(changedOnDisk);
         this.actions = actions;
+        name(name);
     }
 
     /// Tells that the file was changed on the disk, also while the document is compared with it.
     ///
-    /// @param text what the bar tells
     /// @param newActions what the buttons do now
-    void changedOnDisk(final String text, final Actions newActions) {
-        this.message.set(text);
+    void changedOnDisk(final Actions newActions) {
         this.changedOnDisk.set(true);
         this.actions = newActions;
+        name(this.name);
+    }
+
+    /// Takes the name of the document into what the bar tells.
+    ///
+    /// @param newName the name, which changes when the file is renamed
+    void name(final String newName) {
+        this.name = newName;
+        this.message.set(Messages.format(this.changedOnDisk.get() ? "changed.text" : "compare.text", newName));
     }
 
     /// Shows or ends a comparison in the bar.

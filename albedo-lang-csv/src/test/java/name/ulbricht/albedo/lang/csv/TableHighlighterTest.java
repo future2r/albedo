@@ -68,6 +68,19 @@ final class TableHighlighterTest {
     }
 
     @Test
+    void aHeadingOverSeveralLinesTellsTheDelimiter() {
+        final var first = this.csv.highlight("\"Unit", this.csv.initialState());
+        final var second = this.csv.highlight("price\";Name", first.next());
+        assertEquals(List.of(new Token(0, 6, TokenType.HEADER_1), new Token(6, 1, TokenType.PUNCTUATION),
+                new Token(7, 4, TokenType.HEADER_2)), second.tokens());
+        final var row = this.csv.highlight("2,5;x", second.next());
+        assertEquals(new Token(0, 3, TokenType.COLUMN_1), row.tokens().getFirst());
+        assertEquals(first.next(), this.csv.highlight("a, b", first.next()).next(), "a line in quotes tells nothing");
+        final var open = this.csv.highlight("a|\"b", this.csv.initialState());
+        assertEquals(new TableHighlighter.Position('|', true, 1, true), open.next(), "a line with a delimiter does");
+    }
+
+    @Test
     void quotesOutOfPlaceAreErrors() {
         assertEquals(List.of(new Token(0, 1, TokenType.COLUMN_1), new Token(1, 1, TokenType.ERROR),
                 new Token(2, 1, TokenType.COLUMN_1)), this.csv.highlight("a\"b", second()).tokens());

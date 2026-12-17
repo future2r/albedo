@@ -32,7 +32,7 @@ public final class Comments {
             return lines;
         }
         final var result = new ArrayList<String>(lines.size());
-        if (filled.stream().allMatch(line -> line.stripLeading().startsWith(start))) {
+        if (filled.stream().allMatch(line -> line.startsWith(start, Indentation.indentation(line)))) {
             for (final var line : lines) {
                 if (line.isBlank()) {
                     result.add(line);

@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.search;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 
 import java.util.List;
 
@@ -37,6 +38,27 @@ final class ExcerptTest {
         assertEquals(new Piece("…", false), pieces.getLast());
         assertEquals(Excerpt.LENGTH, pieces.stream().skip(1).limit(pieces.size() - 2)
                 .mapToInt(piece -> piece.text().length()).sum());
+    }
+
+    @Test
+    void aCharacterOfTwoUnitsIsNotCut() {
+        final var smileys = "😀".repeat(200);
+        // the cuts before and after the match fall into a character
+        final var pieces = Excerpt.of(smileys + "x" + smileys, List.of(new Match(0, 400, 401)));
+        final var line = "x" + smileys + "tree" + smileys;
+        final var shifted = Excerpt.of(line, List.of(new Match(0, 402, 405)));
+        for (final var piece : List.of(pieces.get(1), pieces.get(3), shifted.get(1), shifted.get(3))) {
+            assertFalse(Character.isLowSurrogate(piece.text().charAt(0)), piece.text());
+            assertFalse(Character.isHighSurrogate(piece.text().charAt(piece.text().length() - 1)), piece.text());
+        }
+        assertEquals("x" + "😀".repeat(Excerpt.LONG / 2 - 1) + "…",
+                Excerpt.start("x" + "😀".repeat(Excerpt.LONG)));
+    }
+
+    @Test
+    void theStartOfALineIsShort() {
+        assertEquals("a tree", Excerpt.start("  a tree\t"));
+        assertEquals("y".repeat(Excerpt.LONG) + "…", Excerpt.start("y".repeat(Excerpt.LONG + 1)));
     }
 
     @Test

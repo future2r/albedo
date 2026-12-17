@@ -11,9 +11,10 @@ import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.spi.Formatter;
 
 /// Writes every row of a table anew: a field gets quotes only if its value needs them, blanks around quoted fields go,
-/// a quote out of place is quoted, and the rows are separated by one line break each. Blank lines stay, and so does a
-/// line break at the end. A text with a quote that has no partner is not formatted. In the heading of a CSV text a
-/// value that holds a comma, a semicolon or a vertical bar stays in quotes, so the first line keeps its delimiter.
+/// a quote out of place is quoted, and the rows are separated by one line break each. A row with nothing but `""`
+/// keeps these quotes, as it would be a blank line without them. Blank lines stay, and so does a line break at the end.
+/// A text with a quote that has no partner is not formatted. In the heading of a CSV text a value that holds a comma, a
+/// semicolon or a vertical bar stays in quotes, so the heading keeps its delimiter.
 final class TableFormatter implements Formatter {
 
     /// Quotes every field, whether it needs quotes or not.
@@ -50,11 +51,13 @@ final class TableFormatter implements Formatter {
         final var delimiter = String.valueOf(dialect.delimiter());
         final var lines = new ArrayList<String>();
         for (final var row : table.rows()) {
-            // the first line tells the delimiter of CSV: a delimiter it may count must stay in quotes there
+            // the heading tells the delimiter of CSV: a delimiter it may count must stay in quotes there
             final var heading = lines.isEmpty() && this.dialect.isEmpty();
             lines.add(row.blank() ? "" : row.fields().stream().map(field -> {
                 final var value = trim ? field.value().strip() : field.value();
-                return dialect.field(value, always || heading && Dialect.holdsAny(value, Dialect.CSV_DELIMITERS));
+                final var alone = row.fields().size() == 1 && field.quoted() && value.isEmpty();
+                return dialect.field(value, always || alone
+                        || heading && Dialect.holdsAny(value, Dialect.CSV_DELIMITERS));
             }).collect(Collectors.joining(delimiter)));
         }
         final var formatted = String.join("\n", lines);

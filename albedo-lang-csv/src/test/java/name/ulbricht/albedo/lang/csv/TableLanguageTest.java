@@ -76,6 +76,7 @@ final class TableLanguageTest {
         assertFalse(csv.where().test("Bob;30;Smith, "), "a comma in a table separated by semicolons");
         assertFalse(csv.where().test("Bob;Smith, "), "as many semicolons as commas tell nothing");
         assertTrue(csv.where().test("a;b,c;"));
+        assertTrue(csv.where().test("24\" wide,"), "a quote within a field opens nothing");
         final var tsv = new TsvLanguage().editingRules().quotes();
         assertTrue(tsv.where().test("a\t"));
         assertFalse(tsv.where().test("a,"));

@@ -69,7 +69,10 @@ final class IniHighlighterTest {
                 new Token(4, 1, TokenType.NUMBER)), this.ini.highlight("  b=1", entry.next()).tokens(),
                 "not deeper than the entry");
         final var blank = this.ini.highlight("", first.next());
-        assertEquals(this.ini.initialState(), blank.next(), "a blank line ends the value");
+        assertEquals(List.of(new Token(4, 5, TokenType.STRING)), this.ini.highlight("    x = 1", blank.next())
+                .tokens(), "a blank line does not end the value");
+        assertEquals(new Token(2, 1, TokenType.ATTRIBUTE), this.ini.highlight("  x = 1", blank.next()).tokens()
+                .getFirst(), "a line that is not deeper does");
         assertEquals(this.ini.initialState(), this.ini.highlight("[s]", first.next()).next());
     }
 

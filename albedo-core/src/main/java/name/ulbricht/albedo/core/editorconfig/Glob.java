@@ -9,11 +9,13 @@ import java.util.regex.PatternSyntaxException;
 /// The glob of a section of an EditorConfig file, matched against the path of a file relative to the folder of
 /// that EditorConfig file, with `/` as separator.
 ///
-/// `*` matches any characters but `/`, `**` any characters, `?` one character but `/`, `[abc]` and `[a-z]` one of
-/// the characters, `[!abc]` one character that is not among them, `{a,b}` one of the comma-separated globs and
-/// `{1..10}` an integer in the range; `\` takes the next character as it is. A glob without `/` matches a file name
-/// in any folder below; a glob with `/` matches the path from the folder of its file on. The search in files matches
-/// the same globs against paths relative to the opened folder.
+/// `*` matches any characters but `/`, `**` any characters, `**/` before a name any folders or none, `?` one
+/// character but `/`, `[abc]` and `[a-z]` one of the characters, `[!abc]` or `[^abc]` one character but `/` that is not
+/// among them, `{a,b}` one of the comma-separated globs and `{1..10}` an integer in the range; `\` takes the next
+/// character as it is. Of several ranges as alternatives in the same place, such as `{{1..5},{8..9}}`, only the first
+/// one counts.
+/// A glob without `/` matches a file name in any folder below; a glob with `/` matches the path from the folder of
+/// its file on. The search in files matches the same globs against paths relative to the opened folder.
 public final class Glob {
 
     private static final Pattern RANGE = Pattern.compile("([+-]?\\d+)\\.\\.([+-]?\\d+)");
@@ -35,10 +37,10 @@ public final class Glob {
         final var regex = new StringBuilder();
         final var ranges = new ArrayList<BigInteger[]>();
         if (hasSeparator(glob)) {
-            translate(glob.startsWith("/") ? glob.substring(1) : glob, regex, ranges);
+            translate(glob.startsWith("/") ? glob.substring(1) : glob, true, regex, ranges);
         } else {
             regex.append("(?:.*/)?");
-            translate(glob, regex, ranges);
+            translate(glob, true, regex, ranges);
         }
         try {
             return new Glob(Pattern.compile(regex.toString(), Pattern.DOTALL), ranges);
@@ -90,7 +92,9 @@ public final class Glob {
         return false;
     }
 
-    private static void translate(final String glob, final StringBuilder regex, final List<BigInteger[]> ranges) {
+    /// Translates a glob or one of the globs in braces; `start` tells whether a name starts where it starts.
+    private static void translate(final String glob, final boolean start, final StringBuilder regex,
+            final List<BigInteger[]> ranges) {
         var i = 0;
         while (i < glob.length()) {
             // a character such as an emoji takes two places in the text, which must not be torn apart
@@ -107,7 +111,10 @@ public final class Glob {
                     }
                 }
                 case '*' -> {
-                    if (i + 1 < glob.length() && glob.charAt(i + 1) == '*') {
+                    if (glob.startsWith("**/", i) && startsName(glob, start, i)) {
+                        regex.append("(?:.*/)?");
+                        i += 3;
+                    } else if (glob.startsWith("**", i)) {
                         regex.append(".*");
                         i += 2;
                     } else {
@@ -120,13 +127,17 @@ public final class Glob {
                     i++;
                 }
                 case '[' -> i = bracket(glob, i, regex);
-                case '{' -> i = braces(glob, i, regex, ranges);
+                case '{' -> i = braces(glob, i, startsName(glob, start, i), regex, ranges);
                 default -> {
                     regex.append(Pattern.quote(Character.toString(c)));
                     i += Character.charCount(c);
                 }
             }
         }
+    }
+
+    private static boolean startsName(final String glob, final boolean start, final int index) {
+        return index == 0 ? start : glob.charAt(index - 1) == '/';
     }
 
     /// Translates `[…]` at `open`; an unclosed bracket or one with `/` inside is a literal `[`.
@@ -137,7 +148,8 @@ public final class Glob {
             return open + 1;
         }
         var start = open + 1;
-        regex.append('[');
+        // neither what is not among the characters nor a range such as `[+-9]` takes a separator
+        regex.append("(?!/)[");
         if (glob.charAt(start) == '!' || glob.charAt(start) == '^') {
             regex.append('^');
             start++;
@@ -179,7 +191,7 @@ public final class Glob {
     }
 
     /// Translates `{…}` at `open`: a range of integers or alternatives; anything else is a literal `{`.
-    private static int braces(final String glob, final int open, final StringBuilder regex,
+    private static int braces(final String glob, final int open, final boolean start, final StringBuilder regex,
             final List<BigInteger[]> ranges) {
         final var close = closingBrace(glob, open);
         if (close < 0) {
@@ -206,7 +218,7 @@ public final class Glob {
             if (i > 0) {
                 regex.append('|');
             }
-            translate(alternatives.get(i), regex, ranges);
+            translate(alternatives.get(i), start, regex, ranges);
         }
         regex.append(')');
         return close + 1;

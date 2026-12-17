@@ -37,27 +37,6 @@ public enum LineSeparator {
         return of(System.lineSeparator()).orElse(LF);
     }
 
-    /// Finds the first line separator in a text.
-    ///
-    /// @param text the text
-    /// @return the first separator, or empty if the text has a single line
-    public static Optional<LineSeparator> detect(final CharSequence text) {
-        for (var i = 0; i < text.length(); i++) {
-            switch (text.charAt(i)) {
-                case '\n' -> {
-                    return Optional.of(LF);
-                }
-                case '\r' -> {
-                    return Optional.of(i + 1 < text.length() && text.charAt(i + 1) == '\n' ? CRLF : CR);
-                }
-                default -> {
-                    // not a separator
-                }
-            }
-        }
-        return Optional.empty();
-    }
-
     /// Replaces every line separator in a text by `\n`.
     ///
     /// @param text the text

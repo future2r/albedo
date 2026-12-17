@@ -156,6 +156,7 @@ public final class MainView {
             }
         });
         stage.show();
+        remember.run();
         restore();
     }
 

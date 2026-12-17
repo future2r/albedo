@@ -32,6 +32,9 @@ final class XmlHighlighter implements Highlighter {
         /// A processing instruction after its target.
         INSTRUCTION,
 
+        /// A processing instruction in the internal subset after its target.
+        SUBSET_INSTRUCTION,
+
         /// An attribute value, or a quoted literal in the document type.
         VALUE,
 
@@ -88,7 +91,7 @@ final class XmlHighlighter implements Highlighter {
                     case CONTENT -> content();
                     case COMMENT -> comment(this.index);
                     case CDATA -> cdata();
-                    case TAG, INSTRUCTION -> tag();
+                    case TAG, INSTRUCTION, SUBSET_INSTRUCTION -> tag();
                     case VALUE -> value();
                     case DOCTYPE -> doctype();
                     default -> subset();
@@ -136,11 +139,7 @@ final class XmlHighlighter implements Highlighter {
                 this.index = start + 9;
                 this.mode = Mode.DOCTYPE;
             } else if (this.text.startsWith("<?", start)) {
-                add(start, start + 2, TokenType.PUNCTUATION);
-                final var end = Names.end(this.text, start + 2);
-                add(start + 2, end, TokenType.KEYWORD);
-                this.index = end;
-                this.mode = Mode.INSTRUCTION;
+                instruction(Mode.INSTRUCTION);
             } else {
                 final var open = this.text.startsWith("</", start) ? 2 : 1;
                 final var end = Names.end(this.text, start + open);
@@ -154,6 +153,20 @@ final class XmlHighlighter implements Highlighter {
                 this.index = end;
                 this.mode = Mode.TAG;
             }
+        }
+
+        // the start of an instruction with its target
+        private void instruction(final Mode instruction) {
+            final var target = this.index + 2;
+            add(this.index, target, TokenType.PUNCTUATION);
+            final var end = Names.end(this.text, target);
+            add(target, end, TokenType.KEYWORD);
+            this.index = end;
+            this.mode = instruction;
+        }
+
+        private static boolean isInstruction(final Mode mode) {
+            return mode == Mode.INSTRUCTION || mode == Mode.SUBSET_INSTRUCTION;
         }
 
         // a reference, or an error for an ampersand that starts none
@@ -189,13 +202,13 @@ final class XmlHighlighter implements Highlighter {
         private void tag() {
             final var start = this.index;
             final var c = this.text.charAt(start);
-            final var instruction = this.mode == Mode.INSTRUCTION;
+            final var instruction = isInstruction(this.mode);
             if (Character.isWhitespace(c)) {
                 this.index++;
             } else if (instruction && this.text.startsWith("?>", start)) {
                 add(start, start + 2, TokenType.PUNCTUATION);
                 this.index = start + 2;
-                this.mode = Mode.CONTENT;
+                this.mode = this.mode == Mode.INSTRUCTION ? Mode.CONTENT : Mode.SUBSET;
             } else if (!instruction && (c == '>' || this.text.startsWith("/>", start))) {
                 final var end = c == '>' ? start + 1 : start + 2;
                 add(start, end, TokenType.PUNCTUATION);
@@ -247,11 +260,11 @@ final class XmlHighlighter implements Highlighter {
                 end++;
             }
             // in an instruction a quote is just a character, such as an apostrophe; its "?>" ends it all the same
-            final var close = this.back == Mode.INSTRUCTION ? this.text.indexOf("?>", start) : -1;
+            final var close = isInstruction(this.back) ? this.text.indexOf("?>", start) : -1;
             if (close >= 0 && close < end) {
                 add(from, close, TokenType.STRING);
                 this.index = close;
-                this.mode = Mode.INSTRUCTION;
+                this.mode = this.back;
             } else if (end < this.text.length() && this.text.charAt(end) == this.quote) {
                 add(from, end + 1, TokenType.STRING);
                 this.index = end + 1;
@@ -289,6 +302,8 @@ final class XmlHighlighter implements Highlighter {
                 this.back = Mode.SUBSET;
                 this.mode = Mode.COMMENT;
                 comment(start + 4);
+            } else if (this.text.startsWith("<?", start)) {
+                instruction(Mode.SUBSET_INSTRUCTION);
             } else if (this.text.startsWith("<!", start)) {
                 final var end = Names.end(this.text, start + 2);
                 add(start, end, TokenType.KEYWORD);

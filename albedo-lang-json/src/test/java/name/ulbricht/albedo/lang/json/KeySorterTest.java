@@ -2,7 +2,12 @@ package name.ulbricht.albedo.lang.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.time.Duration;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import name.ulbricht.albedo.spi.FormatException;
 import name.ulbricht.albedo.spi.Severity;
@@ -148,16 +153,28 @@ final class KeySorterTest {
     }
 
     @Test
+    void manyMembersOnOneLineAreSortedQuickly() {
+        final var count = 250_000;
+        final var text = IntStream.range(0, count).mapToObj(key -> "\"" + (999_999 - key) + "\":1")
+                .collect(Collectors.joining(",", "{", "}"));
+        final var sorted = IntStream.range(0, count).mapToObj(key -> "\"" + (1_000_000 - count + key) + "\":1")
+                .collect(Collectors.joining(",", "{", "}"));
+        assertEquals(sorted, assertTimeoutPreemptively(Duration.ofSeconds(20), () -> KeySorter.sortAll(text, false)));
+    }
+
+    @Test
     void outsideOfAnObjectNothingCanBeSorted() {
         assertThrows(FormatException.class, () -> KeySorter.sortAt("[1, 2]", false, 2));
         assertThrows(FormatException.class, () -> KeySorter.sortAt("{\"a\": 1}", false, 0), "before the bracket");
         assertThrows(FormatException.class, () -> KeySorter.sortAt("{\"a\": 1}", false, 8), "after the bracket");
         assertThrows(FormatException.class, () -> KeySorter.sortAt("  ", false, 1));
+        assertThrows(FormatException.class, () -> KeySorter.sortAt("// c\n", true, 1));
     }
 
     @Test
     void emptyTextsAndSmallObjectsStayAsTheyAre() throws FormatException {
         assertEquals("", KeySorter.sortAll("", false));
+        assertEquals("// c\n/* d */", KeySorter.sortAll("// c\n/* d */", true));
         assertEquals("{}", KeySorter.sortAll("{}", false));
         assertEquals("{ \"a\": 1 }", KeySorter.sortAll("{ \"a\": 1 }", false));
         assertEquals("\"text\"", KeySorter.sortAll("\"text\"", false));

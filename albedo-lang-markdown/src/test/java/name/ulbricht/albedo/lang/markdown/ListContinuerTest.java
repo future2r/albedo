@@ -1,7 +1,9 @@
 package name.ulbricht.albedo.lang.markdown;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
+import java.util.List;
 import java.util.Optional;
 
 import name.ulbricht.albedo.spi.Continuer.Continuation;
@@ -52,7 +54,20 @@ final class ListContinuerTest {
         assertEquals(Optional.empty(), this.continuer.continueAfter("2024 was", ""));
     }
 
+    @Test
+    void aLineMayHoldALineSeparator() {
+        assertEquals(next("2. "), this.continuer.continueAfter("1. a b", ""));
+        assertEquals(next("> "), this.continuer.continueAfter("> a\u0085b", ""));
+    }
+
     private static Optional<Continuation> next(final String start) {
         return Optional.of(Continuation.next(start));
+    }
+
+    @Test
+    void longLines() {
+        for (final var line : List.of("-".repeat(20_000), "- ".repeat(20_000), "> ".repeat(20_000) + "a")) {
+            assertDoesNotThrow(() -> new ListContinuer().continueAfter(line, ""));
+        }
     }
 }

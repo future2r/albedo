@@ -135,7 +135,9 @@ final class RecentList {
     }
 
     private void change(final List<Entry> changed) {
-        if (!changed.equals(this.entries)) {
+        // paths may compare without case, so a name that changed only in case counts as a change here
+        if (!changed.equals(this.entries) || !changed.stream().map(entry -> entry.path().toString()).toList()
+                .equals(this.entries.stream().map(entry -> entry.path().toString()).toList())) {
             this.version++;
             this.entries.setAll(changed);
         }

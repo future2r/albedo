@@ -8,10 +8,10 @@ import java.util.Optional;
 /// rates how well they fit, as the user types the name of a file to open.
 ///
 /// The case of letters does not count. A character rates higher at the start of a word (at the start, after `/`,
-/// `.`, `_`, `-` or a space, or an upper case letter after a lower case one) and right after the character before;
-/// a gap costs a little, and an upper case letter of the query that is found as it is rates a little higher. A
-/// query is looked for in the name of the file first; only if it is not found there, in the whole path, which rates
-/// far lower. A query with `/` or `\` is always looked for in the whole path.
+/// `.`, `_`, `-` or a space, an upper case letter after a lower case one, or a digit after a character that is no
+/// digit) and right after the character before; a gap costs a little, and an upper case letter of the query that is
+/// found as it is rates a little higher. A query is looked for in the name of the file first; only if it is not found
+/// there, in the whole path, which rates far lower. A query with `/` or `\` is always looked for in the whole path.
 public final class FuzzyMatch {
 
     /// How much more a match in the name of the file counts than one in the whole path.

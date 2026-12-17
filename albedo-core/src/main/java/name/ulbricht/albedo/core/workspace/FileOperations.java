@@ -1,15 +1,19 @@
 package name.ulbricht.albedo.core.workspace;
 
 import java.io.IOException;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.DosFileAttributeView;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 import name.ulbricht.albedo.core.task.Blocking;
 
@@ -96,7 +100,7 @@ public final class FileOperations {
             throw new FileAlreadyExistsException(target.toString());
         }
         // only the case differs, and the file system ignores it: the move goes through a name of its own
-        final var between = source.resolveSibling(name + ".albedo-" + System.nanoTime());
+        final var between = source.resolveSibling(".albedo" + UUID.randomUUID() + ".tmp");
         Files.move(source, between);
         try {
             return Files.move(between, target);
@@ -111,7 +115,8 @@ public final class FileOperations {
         }
     }
 
-    /// Deletes a file, or a folder with everything in it, for good. Links are deleted, not followed.
+    /// Deletes a file, or a folder with everything in it, for good, also what Windows marks as read-only. Links are
+    /// deleted, not followed.
     ///
     /// @param path the file or folder
     /// @throws IOException if something cannot be deleted; what was deleted before stays deleted
@@ -122,7 +127,7 @@ public final class FileOperations {
             @Override
             public FileVisitResult visitFile(final Path file, final BasicFileAttributes attributes)
                     throws IOException {
-                Files.delete(file);
+                deleteOne(file);
                 return FileVisitResult.CONTINUE;
             }
 
@@ -132,10 +137,35 @@ public final class FileOperations {
                 if (error != null) {
                     throw error;
                 }
-                Files.delete(directory);
+                deleteOne(directory);
                 return FileVisitResult.CONTINUE;
             }
         });
+    }
+
+    // Windows denies deleting what has the read-only attribute
+    private static void deleteOne(final Path path) throws IOException {
+        try {
+            Files.delete(path);
+        } catch (final AccessDeniedException e) {
+            if (!clearReadOnly(path)) {
+                throw e;
+            }
+            Files.delete(path);
+        }
+    }
+
+    private static boolean clearReadOnly(final Path path) {
+        final var dos = Files.getFileAttributeView(path, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        try {
+            if (dos == null || !dos.readAttributes().isReadOnly()) {
+                return false;
+            }
+            dos.setReadOnly(false);
+            return true;
+        } catch (IOException _) {
+            return false;
+        }
     }
 
     private static Path child(final Path directory, final String name) {

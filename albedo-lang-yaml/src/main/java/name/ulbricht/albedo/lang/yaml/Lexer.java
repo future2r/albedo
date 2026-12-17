@@ -10,6 +10,10 @@ import name.ulbricht.albedo.spi.Highlighter;
 /// A line is read from the state at its start, which the line before passed on: inside a flow collection, inside a
 /// quoted scalar that goes on, or inside the content of a block scalar. Whether a scalar is the key of an entry is
 /// decided within its line, since YAML allows only keys that fit on one line without `?`.
+///
+/// A line that goes on with a plain scalar of the line before is text, whatever it starts with: in `key: run\n  "x" y`
+/// the quotes are part of the value. A key with its `:` and an item after `- ` still start an entry there. YAML would
+/// read the item as text too, but whoever writes it means an item, and the wrong indentation is worth a message.
 final class Lexer {
 
     /// How many open brackets the state keeps; deeper ones are only counted.
@@ -36,7 +40,8 @@ final class Lexer {
     /// Where a line starts.
     ///
     /// @param mode what the line continues
-    /// @param parent in a block scalar, the indentation of the node it belongs to; -1 at the top of a document
+    /// @param parent in a block scalar, or after a line that ends before a value, such as `key:` or `key: &anchor`, the
+    ///     indentation of the node it belongs to; -1 at the top of a document and elsewhere
     /// @param indent in a block scalar, the indentation of its content; -1 while no line of it was found
     /// @param flow the open brackets, `[` and `{`, from the outermost one
     /// @param deeper how many more brackets are open beyond the kept ones
@@ -157,6 +162,7 @@ final class Lexer {
                 quoted(single, this.position, single ? Lexeme.Kind.SINGLE_MORE : Lexeme.Kind.DOUBLE_MORE);
             } else {
                 indentation();
+                continuation();
             }
             while (this.next == null && this.position < this.end) {
                 piece();
@@ -175,8 +181,46 @@ final class Lexer {
             } else {
                 plain = continued ? this.state.plain() : this.parent;
             }
-            return new Line(this.lexemes, new State(Mode.NORMAL, -1, -1, this.flow.toString(), this.deeper, plain),
-                    continued);
+            return new Line(this.lexemes, new State(Mode.NORMAL, awaiting(), -1, this.flow.toString(), this.deeper,
+                    plain), continued);
+        }
+
+        // the indentation of the node whose value the next line may start
+        private int awaiting() {
+            if (inFlow()) {
+                return -1;
+            }
+            final var last = this.lexemes.reversed().stream().map(Lexeme::kind)
+                    .filter(kind -> kind != Lexeme.Kind.COMMENT).findFirst();
+            if (last.isEmpty()) {
+                return this.state.mode() == Mode.NORMAL ? this.state.parent() : -1;
+            }
+            return switch (last.get()) {
+                case VALUE, ENTRY, KEY, ANCHOR, TAG, DOCUMENT_START -> this.parent;
+                default -> -1;
+            };
+        }
+
+        // reads a line that goes on with the plain scalar of the line before as text, whatever it starts with; leaves
+        // a line that starts an entry or a comment as it is
+        private void continuation() {
+            final var first = this.position;
+            if (this.state.mode() != Mode.NORMAL || this.state.plain() == NO_PLAIN || !this.lexemes.isEmpty()
+                    || first == this.end || first - this.start <= this.state.plain()) {
+                return;
+            }
+            final var character = this.text.charAt(first);
+            final var alone = first + 1 == this.end || white(this.text.charAt(first + 1));
+            if (character == '#' || (character == '-' || character == ':') && alone) {
+                return;
+            }
+            plain(Lexeme.Kind.PLAIN);
+            skipWhite();
+            if (this.position < this.end && this.text.charAt(this.position) == ':') {
+                // a key, which is read piece by piece
+                this.lexemes.clear();
+                this.position = first;
+            }
         }
 
         // whether the line is only the next line of a plain scalar that the line before started
@@ -197,14 +241,17 @@ final class Lexer {
             while (this.start + indent < this.end && this.text.charAt(this.start + indent) == ' ') {
                 indent++;
             }
-            if (this.text.substring(this.start + indent, this.end).isBlank()) {
+            final var known = this.state.indent();
+            if (this.text.substring(this.start + indent, this.end).isBlank()
+                    && (known < 0 || indent < known || this.start + known >= this.end)) {
+                // white space beyond the indentation is content instead
                 return new Line(List.of(), this.state, false);
             }
             if (indent == 0 && (marker("---") || marker("..."))) {
                 // a marker ends the document, and the block with it
                 return null;
             }
-            var content = this.state.indent();
+            var content = known;
             if (content < 0 && indent > this.state.parent()) {
                 content = indent;
             }
@@ -232,7 +279,8 @@ final class Lexer {
                 index = after;
             }
             this.position = index;
-            this.parent = index - this.start - 1;
+            // until a key or an indicator starts a node on this line
+            this.parent = this.state.mode() == Mode.NORMAL ? this.state.parent() : -1;
             if (index != this.start || inFlow()) {
                 return;
             }
@@ -327,7 +375,7 @@ final class Lexer {
                 }
                 case '&' -> add(Lexeme.Kind.ANCHOR, at, word(at + 1));
                 case '*' -> add(Lexeme.Kind.ALIAS, at, word(at + 1));
-                case '!' -> add(Lexeme.Kind.TAG, at, word(at + 1));
+                case '!' -> add(Lexeme.Kind.TAG, at, word(verbatim(at + 1)));
                 case '|', '>' -> {
                     if (inFlow()) {
                         plain(Lexeme.Kind.RESERVED);
@@ -383,11 +431,33 @@ final class Lexer {
                 final var kind = last.kind();
                 if (kind == Lexeme.Kind.PLAIN || kind == Lexeme.Kind.RESERVED || kind == Lexeme.Kind.ALIAS
                         || (kind == Lexeme.Kind.SINGLE || kind == Lexeme.Kind.DOUBLE) && !last.open()) {
-                    this.lexemes.set(this.lexemes.size() - 1, last.asKey());
-                    this.parent = last.start() - this.start;
+                    var first = this.lexemes.size() - 1;
+                    this.lexemes.set(first, last.asKey());
+                    // an anchor or a tag of the key starts the entry
+                    while (first > 0 && (this.lexemes.get(first - 1).kind() == Lexeme.Kind.ANCHOR
+                            || this.lexemes.get(first - 1).kind() == Lexeme.Kind.TAG)) {
+                        first--;
+                    }
+                    this.parent = this.lexemes.get(first).start() - this.start;
                 }
+            } else {
+                // the value of an explicit key
+                this.parent = at - this.start;
             }
             add(Lexeme.Kind.VALUE, at, at + 1);
+        }
+
+        // the end of the part of a tag in angle brackets, which may hold flow indicators; the same index if there is
+        // none or if it is not closed before the next white space
+        private int verbatim(final int from) {
+            if (from < this.end && this.text.charAt(from) == '<') {
+                for (var index = from; index < this.end && !white(this.text.charAt(index)); index++) {
+                    if (this.text.charAt(index) == '>') {
+                        return index + 1;
+                    }
+                }
+            }
+            return from;
         }
 
         // the end of the name of an anchor, an alias or a tag

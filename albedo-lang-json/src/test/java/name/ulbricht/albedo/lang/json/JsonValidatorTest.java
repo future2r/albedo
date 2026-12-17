@@ -1,7 +1,9 @@
 package name.ulbricht.albedo.lang.json;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 
@@ -88,6 +90,15 @@ final class JsonValidatorTest {
     }
 
     @Test
+    void aNameWithoutItsClosingQuoteIsNoDuplicate() {
+        for (final var text : List.of("{\"\": 1, \"", "{\"\": 1, \"\n\"", "{\"a\": 1, \"a", "{\"a\": 1, \"a\n: 2}")) {
+            assertEquals("String without its closing quote", this.json.validate(text).getFirst().message(), text);
+            assertEquals(List.of(), this.json.validate(text).stream()
+                    .filter(problem -> problem.severity() == Severity.WARNING).toList(), text);
+        }
+    }
+
+    @Test
     void namesThatAnObjectHasTwiceAreWarnings() {
         assertEquals(List.of(new Diagnostic(9, 3, Severity.WARNING, "Duplicate key \"a\", already in line 1")),
                 plain(this.json.validate("{\"a\": 1, \"a\": {\"a\": 2}}")));
@@ -142,6 +153,13 @@ final class JsonValidatorTest {
         assertFixed(this.json, "{\n  // note\n  \"a\": 1\n}", "Remove the comment", "{\n  \"a\": 1\n}");
         assertFixed(this.json, "{\"a\": 1 /* one */}", "Remove the comment", "{\"a\": 1}");
         assertFixed(this.json, "1\n// end", "Remove the comment", "1");
+    }
+
+    @Test
+    void manyCommentsOnOneLineAreCheckedQuickly() {
+        final var text = "[" + "/* c */1,".repeat(100_000) + "1]";
+        assertEquals(Lexer.MAX_PROBLEMS,
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> this.json.validate(text)).size());
     }
 
     @Test

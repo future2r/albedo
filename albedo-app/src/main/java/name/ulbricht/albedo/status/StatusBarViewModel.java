@@ -231,7 +231,7 @@ final class StatusBarViewModel {
     /// @return the entries
     List<MenuEntry> indentEntries() {
         final var tab = this.selected.getValue();
-        if (tab == null || tab.indentProperty().get() == null) {
+        if (tab == null) {
             return List.of();
         }
         final var current = tab.indentProperty().get();

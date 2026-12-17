@@ -56,8 +56,8 @@ final class FormatOptionsViewModel {
         }).toList();
     }
 
-    /// Returns settings with the values of the fields; an option whose value is the one of the settings stays as it
-    /// is, so settings without changes stay equal.
+    /// Returns settings with the values of the fields; an option whose value is the one of the settings, or whose field
+    /// was emptied, stays as it is, so settings without changes stay equal.
     ///
     /// @param settings the settings to change
     /// @return the settings with the values of the options replaced
@@ -74,7 +74,7 @@ final class FormatOptionsViewModel {
 
     private static <T> FormatSettings with(final FormatSettings settings, final FormatOption<T> option,
             final T value) {
-        return settings.get(option).equals(value) ? settings : settings.with(option, value);
+        return value == null || settings.get(option).equals(value) ? settings : settings.with(option, value);
     }
 
     /// The value of one option.
@@ -91,7 +91,7 @@ final class FormatOptionsViewModel {
     /// An option that is a number.
     ///
     /// @param option the option, with its range
-    /// @param value the number
+    /// @param value the number, `null` after the field was emptied
     record Numeric(FormatOption<Integer> option, ObjectProperty<Integer> value) implements Field {
     }
 }

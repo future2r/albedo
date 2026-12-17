@@ -14,7 +14,7 @@ import name.ulbricht.albedo.spi.Outliner;
 import name.ulbricht.albedo.spi.Validator;
 
 /// Comma-separated values as RFC 4180 describes them, where the first row is the heading. The delimiter is the comma,
-/// the semicolon or the vertical bar, whichever the first line has most of; a semicolon is what spreadsheets write
+/// the semicolon or the vertical bar, whichever the heading has most of; a semicolon is what spreadsheets write
 /// in countries with a decimal comma.
 public final class CsvLanguage implements Language {
 

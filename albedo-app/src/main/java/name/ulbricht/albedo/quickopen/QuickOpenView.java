@@ -4,8 +4,8 @@ import javafx.scene.Node;
 
 import name.ulbricht.albedo.Views;
 
-/// Quick Open: a box over the editors that finds a file of the opened folder by its name, or a line of the selected
-/// document. The layout is `QuickOpenView.fxml`, the state and the search the [QuickOpenViewModel].
+/// Quick Open: a box over the editors that finds a file of the opened folder by its name, or a line or a symbol of the
+/// selected document. The layout is `QuickOpenView.fxml`, the state and the search the [QuickOpenViewModel].
 public final class QuickOpenView {
 
     private final QuickOpenViewModel model;

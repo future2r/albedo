@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import name.ulbricht.albedo.core.io.DocumentReader;
@@ -46,6 +47,17 @@ final class FolderContextTest {
         assertEquals(Optional.of("a.t"), context.fileName());
         assertEquals(List.of("b.t", "c.x", "unsaved.t"), context.siblings(), "sorted, without folders and itself");
         assertTrue(context.used());
+    }
+
+    @Test
+    void foldersAreListedToo() throws IOException {
+        final var file = write("a.t", "own");
+        Files.createDirectory(this.directory.resolve("sub"));
+        Files.createDirectory(this.directory.resolve("docs"));
+        final var context = new FolderContext(file, Map.of("unsaved.t", List.of("u")), this.disk);
+        assertEquals(List.of("docs", "sub"), context.folders());
+        assertTrue(context.used(), "the text is checked again when the folder changes");
+        assertEquals(List.of(), new FolderContext(this.directory.resolve("gone/a.t"), Map.of(), this.disk).folders());
     }
 
     @Test
@@ -96,6 +108,21 @@ final class FolderContextTest {
     }
 
     @Test
+    void aFileThatCouldNotBeReadIsReadTheNextTime() {
+        final var file = write("b.t", "text");
+        final var locked = new AtomicBoolean(true);
+        final var texts = new DiskTexts(path -> {
+            if (locked.get()) {
+                throw new IOException("used by another program");
+            }
+            return Files.readString(path);
+        });
+        assertEquals(Optional.empty(), texts.text(file));
+        locked.set(false);
+        assertEquals(Optional.of("text"), texts.text(file));
+    }
+
+    @Test
     void theFilesReadAreNoted() {
         final var file = write("a.t", "own");
         write("b.t", "b");
@@ -123,6 +150,7 @@ final class FolderContextTest {
     void withoutAFileThereIsNothing() {
         assertEquals(Optional.empty(), ValidationContext.NONE.fileName());
         assertEquals(List.of(), ValidationContext.NONE.siblings());
+        assertEquals(List.of(), ValidationContext.NONE.folders());
         assertEquals(Optional.empty(), ValidationContext.NONE.read("a.t"));
     }
 

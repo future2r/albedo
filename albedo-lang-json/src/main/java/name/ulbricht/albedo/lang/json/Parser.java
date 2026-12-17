@@ -31,6 +31,8 @@ final class Parser {
     private Lexeme last;
     private int lastComment = -1;
     private int lastStart = -1;
+    // the problem that the text ends too early, if it does
+    private Problem cutOff;
     // where the line breaks are, once a line number was needed
     private int[] lineBreaks;
 
@@ -52,7 +54,8 @@ final class Parser {
     }
 
     /// Tells whether the first characters of a text can be the start of JSON: every error lies in the last piece,
-    /// where the characters may have been cut off.
+    /// where the characters may have been cut off, or is that something is missing at the end. Where comments are
+    /// allowed, they may stand between the last piece and the end.
     ///
     /// @param head the first characters
     /// @param comments whether comments are allowed
@@ -61,7 +64,8 @@ final class Parser {
         final var parser = new Parser(head, comments);
         parser.run();
         return parser.lastStart >= 0 && parser.result().stream()
-                .allMatch(problem -> problem.severity() != Severity.ERROR || problem.offset() >= parser.lastStart);
+                .allMatch(problem -> problem.severity() != Severity.ERROR || problem.offset() >= parser.lastStart
+                        || comments && problem == parser.cutOff);
     }
 
     private List<Problem> result() {
@@ -129,7 +133,8 @@ final class Parser {
             if (lexeme.kind() == Lexeme.Kind.BLOCK_COMMENT) {
                 this.lastComment = lexeme.start();
             }
-            if (!this.comments) {
+            // the removal looks at the whole line, so it is not made for more comments than are noted
+            if (!this.comments && this.problems.size() < Lexer.MAX_PROBLEMS) {
                 note(Problem.error(lexeme.start(), lexeme.end() - lexeme.start(), "error.comment")
                         .withFixes(removeComment(lexeme)));
             }
@@ -190,12 +195,15 @@ final class Parser {
                 if (name.kind() != Lexeme.Kind.STRING) {
                     throw error(name, "error.name");
                 }
-                final var key = Strings.decode(name.text(this.text));
-                final var member = new Member(name, names.getOrDefault(key, -1));
+                final var written = name.text(this.text);
+                final var key = Strings.decode(written);
+                // a name without its closing quote may go on, so it is not compared with the others
+                final var closed = Strings.isClosed(written);
+                final var member = new Member(name, closed ? names.getOrDefault(key, -1) : -1);
                 members.add(member);
                 if (member.first() >= 0) {
                     duplicates.add(members.size() - 1);
-                } else {
+                } else if (closed) {
                     names.put(key, members.size() - 1);
                 }
                 advance();
@@ -404,7 +412,9 @@ final class Parser {
         if (this.current != null) {
             return this.current;
         }
-        throw error(this.last, key);
+        final var stop = error(this.last, key);
+        this.cutOff = this.problems.getLast();
+        throw stop;
     }
 
     // notes a problem that does not end the check, up to as many as the lexer notes

@@ -1,5 +1,6 @@
 package name.ulbricht.albedo.lang.properties;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
@@ -31,15 +32,40 @@ final class Bundles {
         if (!fileName.toLowerCase(Locale.ROOT).endsWith(EXTENSION) || fileName.length() == EXTENSION.length()) {
             return Optional.empty();
         }
-        final var name = fileName.substring(0, fileName.length() - EXTENSION.length());
-        final var parts = List.of(name.split("_", -1));
-        // the first part after the base name that is a language starts the locale; the rest must fit after it
+        final var parts = parts(fileName);
+        return Optional.of(String.join("_", parts.subList(0, localeStart(parts))));
+    }
+
+    /// Tells whether a file of a bundle is for a country, an area or a variant of a language whose own file exists,
+    /// such as `messages_de_CH.properties` next to `messages_de.properties`. Such a file needs only the keys that
+    /// differ, since a program finds the others in the file of the language.
+    ///
+    /// @param fileName the name of the file, a Properties file
+    /// @param files the names of the files in its folder
+    /// @return `true` if the file of its language, or of its language and script, is among the files
+    static boolean hasLanguageFile(final String fileName, final Collection<String> files) {
+        final var parts = parts(fileName);
+        final var start = localeStart(parts);
+        var end = start + 1;
+        if (end < parts.size() && SCRIPT.matcher(parts.get(end)).matches()) {
+            end++;
+        }
+        return end < parts.size() && (files.contains(String.join("_", parts.subList(0, start + 1)) + EXTENSION)
+                || files.contains(String.join("_", parts.subList(0, end)) + EXTENSION));
+    }
+
+    private static List<String> parts(final String fileName) {
+        return List.of(fileName.substring(0, fileName.length() - EXTENSION.length()).split("_", -1));
+    }
+
+    // the first part after the base name that is a language starts the locale; the rest must fit after it
+    private static int localeStart(final List<String> parts) {
         for (var start = 1; start < parts.size(); start++) {
             if (isLanguage(parts.get(start)) && isLocale(parts.subList(start + 1, parts.size()))) {
-                return Optional.of(String.join("_", parts.subList(0, start)));
+                return start;
             }
         }
-        return Optional.of(name);
+        return parts.size();
     }
 
     /// Returns the other files of the bundle of a file.

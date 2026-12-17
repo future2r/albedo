@@ -40,6 +40,27 @@ final class LogHighlighterTest {
     }
 
     @Test
+    void theDefaultLayoutOfPythonStartsWithTheLevelAndTheLogger() {
+        assertEquals(List.of("WARNING WARNING", "PUNCTUATION :", "NAME root", "PUNCTUATION :", "STRING \"a\""),
+                tokens("WARNING:root:disk \"a\" is full"));
+        assertEquals(List.of("ERROR CRITICAL", "PUNCTUATION :", "NAME my-app.db", "PUNCTUATION :"),
+                tokens("CRITICAL:my-app.db:"));
+        assertEquals(List.of("COMMENT DEBUG", "PUNCTUATION :", "NAME __main__", "PUNCTUATION :"),
+                tokens("DEBUG:__main__:a: b"));
+    }
+
+    @Test
+    void aLevelWithoutALoggerIsNotTheDefaultLayoutOfPython() {
+        assertEquals(List.of("ERROR ERROR", "PUNCTUATION :"), tokens("ERROR: something: failed"));
+        assertEquals(List.of(), tokens("ERROR:something failed"));
+        assertEquals(List.of(), tokens("INFO:12:30"));
+        assertEquals(List.of(), tokens("INFO:http://example.com"));
+        assertEquals(List.of(), tokens("info:root:lower case"));
+        assertEquals(List.of(), tokens("  INFO:root:indented"));
+        assertEquals(List.of(), tokens("NOTE:root:no level"));
+    }
+
+    @Test
     void javaUtilLoggingWritesTwoLines() {
         assertEquals(List.of("NUMBER Dec 14, 2026 10:15:30 AM", "NAME com.example.App", "NAME main"),
                 tokens("Dec 14, 2026 10:15:30 AM com.example.App main"));
@@ -77,6 +98,26 @@ final class LogHighlighterTest {
     }
 
     @Test
+    void levelsInBracketsMayBePadded() {
+        assertEquals(List.of("PUNCTUATION [", "KEYWORD INFO", "PUNCTUATION ]"), tokens("[INFO ] Scanning"));
+        assertEquals(List.of("NUMBER 10:15:30", "PUNCTUATION [", "WARNING WARN", "PUNCTUATION ]", "NAME App",
+                "PUNCTUATION -"), tokens("10:15:30 [ WARN] App - old"));
+    }
+
+    @Test
+    void germanLevelsOfJavaUtilLoggingAreRecognized() {
+        assertEquals(List.of("ERROR SCHWERWIEGEND", "PUNCTUATION :"), tokens("SCHWERWIEGEND: Platte voll"));
+        assertEquals(List.of("WARNING WARNUNG", "PUNCTUATION :"), tokens("WARNUNG: Platte fast voll"));
+        assertEquals(List.of("KEYWORD INFORMATION", "PUNCTUATION :"), tokens("INFORMATION: gestartet"));
+        assertEquals(List.of("KEYWORD KONFIGURATION", "PUNCTUATION :"), tokens("KONFIGURATION: geladen"));
+        assertEquals(List.of("COMMENT FEIN", "PUNCTUATION :"), tokens("FEIN: a"));
+        assertEquals(List.of("COMMENT FEINER", "PUNCTUATION :"), tokens("FEINER: a"));
+        assertEquals(List.of("COMMENT AM FEINSTEN", "PUNCTUATION :"), tokens("AM FEINSTEN: a"));
+        assertEquals(List.of("NUMBER 10:15:30", "COMMENT AM FEINSTEN", "NAME App", "PUNCTUATION -"),
+                tokens("10:15:30 AM FEINSTEN App - a"));
+    }
+
+    @Test
     void aTimeStampInBracketsKeepsItsBrackets() {
         assertEquals(List.of("PUNCTUATION [", "NUMBER 2026-12-14 10:15:30", "PUNCTUATION ]", "KEYWORD INFO",
                 "PUNCTUATION :"), tokens("[2026-12-14 10:15:30] INFO: ready"));
@@ -100,6 +141,13 @@ final class LogHighlighterTest {
                 tokens("Caused by: java.io.IOException: closed"));
         assertEquals(List.of("COMMENT ... 3 more"), tokens("\t... 3 more"));
         assertEquals(List.of(), tokens("  a second line of a message"));
+    }
+
+    @Test
+    void aVeryLongLineWithDotsIsRead() {
+        final var packages = "a.".repeat(100_000);
+        assertEquals(List.of("ERROR " + packages + "Error"), tokens(packages + "Error: broken"));
+        assertEquals(List.of(), tokens(packages + "text"));
     }
 
     @Test

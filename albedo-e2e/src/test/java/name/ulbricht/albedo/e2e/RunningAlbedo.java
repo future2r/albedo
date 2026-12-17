@@ -37,6 +37,7 @@ import javafx.scene.control.MenuBar;
 import javafx.scene.control.MenuItem;
 import javafx.scene.image.PixelFormat;
 import javafx.scene.input.KeyCharacterCombination;
+import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
@@ -144,6 +145,14 @@ final class RunningAlbedo {
     /// @throws Exception if JavaFX does not answer
     String title() throws Exception {
         return onFx(() -> mainWindow().orElseThrow().getTitle());
+    }
+
+    /// Maximizes the main window, like the button in its title bar.
+    ///
+    /// @throws Exception if it is not maximized
+    void maximize() throws Exception {
+        act(() -> mainWindow().orElseThrow().setMaximized(true));
+        eventually("a maximized window", () -> onFx(() -> mainWindow().orElseThrow().isMaximized()));
     }
 
     /// Waits until a file is the selected document.
@@ -370,7 +379,7 @@ final class RunningAlbedo {
                 .map(MenuBar.class::cast).flatMap(bar -> bar.getMenus().stream());
         menus.flatMap(RunningAlbedo::items)
                 .filter(item -> item.getAccelerator() instanceof KeyCharacterCombination)
-                .forEach(item -> item.setAccelerator(null));
+                .forEach(item -> item.setAccelerator(KeyCombination.NO_MATCH));
     }
 
     /// Corrects the clicks into the main window: the robot of the headless platform of JavaFX 27 reports every press of

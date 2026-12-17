@@ -102,14 +102,14 @@ public final class QuickOpenViewModel {
         return this.query;
     }
 
-    /// The rows of the list: files, headings, a line to go to or a message.
+    /// The rows of the list: files, symbols, headings, a line to go to or a message.
     ///
     /// @return the rows, changed only by the view model
     public ObservableList<Row> rows() {
         return this.readOnlyRows;
     }
 
-    /// The index of the selected row; only files and a line can be selected.
+    /// The index of the selected row; only files, symbols and a line can be selected.
     ///
     /// @return the property; -1 while no row is selected
     public IntegerProperty selectedProperty() {
@@ -152,6 +152,8 @@ public final class QuickOpenViewModel {
     /// Hides Quick Open and leaves the focus where it is, as when the user went on elsewhere.
     public void hide() {
         this.shown.set(false);
+        // the next time the first row is selected again
+        this.selected.set(-1);
         this.matching = false;
         this.acceptLater = false;
         // a result that arrives later is not shown
@@ -523,7 +525,7 @@ public final class QuickOpenViewModel {
 
         /// Tells whether the row can be selected and opened.
         ///
-        /// @return `true` for a file or a line
+        /// @return `true` for a file, a symbol or a line
         default boolean selectable() {
             return false;
         }
@@ -613,7 +615,9 @@ public final class QuickOpenViewModel {
 
         @Override
         public String accessibleText() {
-            return String.join(", ", this.name, this.path, Messages.format("quickOpen.line", this.position.line()));
+            final var line = Messages.format("quickOpen.line", this.position.line());
+            return this.detail.isEmpty() ? String.join(", ", this.name, this.path, line)
+                    : String.join(", ", this.name, this.path, this.detail, line);
         }
     }
 

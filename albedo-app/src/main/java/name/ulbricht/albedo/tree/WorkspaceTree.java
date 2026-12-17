@@ -3,6 +3,7 @@ package name.ulbricht.albedo.tree;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -110,11 +111,11 @@ public final class WorkspaceTree {
         this.workspace.set(null);
     }
 
-    /// Expands the folders down to a file and selects it, if it lies in the opened folder.
+    /// Expands the folders down to a file and selects it, if it lies in the opened folder. A folder that does not show
+    /// it is listed again, since the file may be new. A file that is not in the tree selects nothing, so no other file
+    /// stays selected.
     ///
     /// @param file the file
-    /// A file outside of the opened folder selects nothing, so no other file stays selected.
-    ///
     /// @return `true` once the file is selected, `false` if it is not in the tree or a later call came first
     public CompletableFuture<Boolean> reveal(final Path file) {
         final var call = ++this.revealing;
@@ -154,10 +155,7 @@ public final class WorkspaceTree {
         final var target = directory.toAbsolutePath().normalize();
         var item = root;
         while (!item.getValue().equals(target)) {
-            final var next = item.getChildren().stream()
-                    .map(PathItem.class::cast)
-                    .filter(child -> child.directory && target.startsWith(child.getValue()))
-                    .findFirst();
+            final var next = item.towards(target).filter(child -> child.directory);
             if (next.isEmpty()) {
                 return CompletableFuture.completedFuture(null);
             }
@@ -184,17 +182,18 @@ public final class WorkspaceTree {
             select(item);
             return CompletableFuture.completedFuture(true);
         }
-        return item.load().thenCompose(_ -> {
-            final var next = item.getChildren().stream()
-                    .map(PathItem.class::cast)
-                    .filter(child -> target.startsWith(child.getValue()))
-                    .findFirst();
-            if (next.isEmpty()) {
-                return CompletableFuture.completedFuture(false);
-            }
-            item.setExpanded(true);
-            return reveal(next.get(), target, call);
-        });
+        return item.load().thenCompose(_ -> item.towards(target).isPresent()
+                ? CompletableFuture.<Void>completedFuture(null) : item.relist()).thenCompose(_ -> {
+                    final var next = item.towards(target);
+                    if (next.isEmpty()) {
+                        if (call == this.revealing) {
+                            this.view.getSelectionModel().clearSelection();
+                        }
+                        return CompletableFuture.completedFuture(false);
+                    }
+                    item.setExpanded(true);
+                    return reveal(next.get(), target, call);
+                });
     }
 
     private void select(final PathItem item) {
@@ -237,6 +236,9 @@ public final class WorkspaceTree {
         private CompletableFuture<Void> loading;
         private boolean loaded;
         private boolean watched;
+        // the latest listing after the first one, and how many there were
+        private CompletableFuture<Void> refreshing = CompletableFuture.completedFuture(null);
+        private int refreshes;
         private CompletableFuture<Void> watchStarted = CompletableFuture.completedFuture(null);
         private boolean forgotten;
 
@@ -268,6 +270,10 @@ public final class WorkspaceTree {
                 this.loading = startWatching().thenCompose(_ -> list()).thenAccept(entries -> {
                     this.loaded = true;
                     show(entries);
+                    if (isUnfolded()) {
+                        // collapsed and expanded again meanwhile, it is no longer watched
+                        resume();
+                    }
                 });
             }
             return this.loading;
@@ -281,18 +287,46 @@ public final class WorkspaceTree {
             }
             if (directories.contains(getValue())) {
                 if (isLost()) {
-                    this.watched = false;
+                    stopWatching();
                     resume();
                 } else {
-                    list().thenAccept(this::show);
+                    refresh();
                 }
             }
             getChildren().forEach(child -> ((PathItem) child).changed(directories));
         }
 
+        /// Returns the file or folder in this folder that is a path or leads to it, if the folder shows it.
+        Optional<PathItem> towards(final Path path) {
+            return getChildren().stream()
+                    .map(PathItem.class::cast)
+                    .filter(child -> path.startsWith(child.getValue()))
+                    .findFirst();
+        }
+
         /// Lists a folder again that was listed before.
         CompletableFuture<Void> relist() {
-            return this.loaded ? list().thenAccept(this::show) : CompletableFuture.completedFuture(null);
+            return this.loaded ? refresh() : CompletableFuture.completedFuture(null);
+        }
+
+        /// Lists the folder again and shows its content, unless a later call lists it once more.
+        ///
+        /// @return completes when the content is shown, if need be that of the later call
+        private CompletableFuture<Void> refresh() {
+            final var refresh = ++this.refreshes;
+            this.refreshing = list().thenCompose(entries -> {
+                if (refresh != this.refreshes) {
+                    return this.refreshing;
+                }
+                show(entries);
+                return CompletableFuture.completedFuture(null);
+            });
+            return this.refreshing;
+        }
+
+        /// Tells whether this folder and all folders above it are expanded.
+        private boolean isUnfolded() {
+            return isExpanded() && (getParent() == null || ((PathItem) getParent()).isUnfolded());
         }
 
         /// Stops watching this folder and those below it; the item is no longer in the tree.
@@ -314,7 +348,7 @@ public final class WorkspaceTree {
                 return;
             }
             if (!this.watched) {
-                startWatching().thenCompose(_ -> list()).thenAccept(this::show);
+                startWatching().thenComposeAsync(_ -> refresh(), FX);
             }
             getChildren().stream()
                     .map(PathItem.class::cast)
@@ -363,15 +397,38 @@ public final class WorkspaceTree {
                     item = null;
                 } else if (item != null && item.isLost()) {
                     // a folder that was deleted and created again
-                    item.watched = false;
+                    item.stopWatching();
                     item.resume();
                 }
                 items.add(item != null ? item : new PathItem(entry.path(), entry.directory()));
             }
             existing.values().forEach(PathItem::forget);
-            getChildren().setAll(items);
+            update(items);
             // an empty folder loses its arrow, which the tree learns only from an event
             Event.fireEvent(this, new TreeModificationEvent<>(valueChangedEvent(), this, getValue()));
+        }
+
+        /// Replaces the children, the changed ones one by one: after a change of several at once, the tree would
+        /// select another file.
+        private void update(final List<TreeItem<Path>> items) {
+            final var children = getChildren();
+            if (children.isEmpty()) {
+                children.setAll(items);
+                return;
+            }
+            // what stays keeps its order, since folders are always sorted in the same way
+            final var kept = new HashSet<>(items);
+            for (var index = children.size() - 1; index >= 0; index--) {
+                if (!kept.contains(children.get(index))) {
+                    children.remove(index);
+                }
+            }
+            for (var index = 0; index < items.size(); index++) {
+                final var item = items.get(index);
+                if (index == children.size() || children.get(index) != item) {
+                    children.add(index, item);
+                }
+            }
         }
     }
 

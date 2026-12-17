@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.io.UnsupportedEncodingException;
 import java.nio.file.AccessDeniedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.NoSuchFileException;
@@ -36,6 +37,12 @@ class ErrorsTest {
         assertEquals(Messages.get("error.binary"), Errors.details(new BinaryFileException(Path.of("a.txt"))));
         assertEquals(Messages.get("error.missing"),
                 Errors.details(new CompletionException(new NoSuchFileException("a.txt"))));
+    }
+
+    @Test
+    void namesTheEncodingThatCannotBeWritten() {
+        assertEquals(Messages.format("error.encoding", "ISO-2022-CN"),
+                Errors.details(new UnsupportedEncodingException("ISO-2022-CN")));
     }
 
     @Test

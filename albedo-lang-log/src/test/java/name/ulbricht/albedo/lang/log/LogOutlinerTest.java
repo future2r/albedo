@@ -52,6 +52,13 @@ final class LogOutlinerTest {
     }
 
     @Test
+    void entriesInTheDefaultLayoutOfPythonAreParts() {
+        assertEquals(List.of("Warning: old", "Error: failed: now"), this.outliner.outline(
+                "INFO:root:started\nWARNING:root:old\nERROR:app.db:failed: now\n").roots().stream()
+                .map(Symbol::name).toList());
+    }
+
+    @Test
     void longMessagesAreShortened() {
         final var name = this.outliner.outline("ERROR " + "x".repeat(100)).roots().getFirst().name();
         assertEquals(60, name.length());

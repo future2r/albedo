@@ -13,14 +13,14 @@ final class ListContinuer implements Continuer {
     /// The most digits the number of an ordered item may have.
     private static final int MAX_DIGITS = 9;
 
-    private static final Pattern BREAK = Pattern.compile("[ \\t]*([-*_])(?:[ \\t]*\\1){2,}[ \\t]*");
+    private static final Pattern BREAK = Pattern.compile("[ \\t]*([-*_])(?:[ \\t]*+\\1){2,}+[ \\t]*+");
 
     private static final Pattern ITEM = Pattern.compile(
-            "([ \\t]*)((?:>[ \\t]?)*)([ \\t]*)((?:[-+*]|\\d{1,9}[.)])[ \\t]+)(\\[[ xX]\\][ \\t]+)?(.*)");
+            "(?s)([ \\t]*)((?:>[ \\t]?)*+)([ \\t]*)((?:[-+*]|\\d{1,9}[.)])[ \\t]+)(\\[[ xX]\\][ \\t]+)?(.*)");
 
-    private static final Pattern NUMBER = Pattern.compile("(\\d{1,9})([.)])(.*)");
+    private static final Pattern NUMBER = Pattern.compile("(?s)(\\d{1,9})([.)])(.*)");
 
-    private static final Pattern QUOTE = Pattern.compile("([ \\t]*(?:>[ \\t]?)+)(.*)");
+    private static final Pattern QUOTE = Pattern.compile("(?s)([ \\t]*(?:>[ \\t]?)++)(.*)");
 
     @Override
     public Optional<Continuation> continueAfter(final String before, final String after) {

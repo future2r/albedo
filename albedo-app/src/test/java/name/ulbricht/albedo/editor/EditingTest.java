@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 import javafx.event.Event;
 import javafx.scene.Scene;
@@ -19,6 +20,7 @@ import name.ulbricht.albedo.core.testing.TestHighlighter;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.spi.Completer;
 import name.ulbricht.albedo.spi.Continuer.Continuation;
+import name.ulbricht.albedo.spi.IndentRule;
 import name.ulbricht.albedo.spi.Severity;
 
 import org.junit.jupiter.api.Test;
@@ -94,6 +96,23 @@ final class EditingTest {
     }
 
     @Test
+    void withTabsALevelOfSpacesIsAsWideAsATab() throws Exception {
+        final var texts = onFx(() -> {
+            final var editor = editor("      a\n\t\tb\n  c");
+            editor.editingRules(editor.editingRules().withIndent(IndentRule.keep("\t")));
+            editor.tabSize(OptionalInt.of(4));
+            editor.area().select(TextPos.ZERO, TextPos.ofLeading(2, 1));
+            editor.indent(true);
+            final var shifted = editor.text();
+            editor.load("        ");
+            editor.area().select(TextPos.ofLeading(0, 8));
+            type(editor, "}");
+            return List.of(shifted, editor.text());
+        });
+        assertEquals(List.of("  a\n\tb\nc", "    }"), texts);
+    }
+
+    @Test
     void theBracketAtTheCaretAndItsPartnerGetABackground() throws Exception {
         final var spans = onFx(() -> {
             final var editor = editor("f(a, {\n})");
@@ -115,6 +134,17 @@ final class EditingTest {
         });
         assertEquals(List.of(List.of(List.of(new Span(0, 3, "search-match"), new Span(8, 11, "search-match")),
                 List.of(), List.of(new Span(0, 3, "search-match"))), List.of(List.of())), spans);
+    }
+
+    @Test
+    void anotherTextDoesNotShowTheMatchesOfTheOneBefore() throws Exception {
+        final var spans = onFx(() -> {
+            final var editor = editor("one two");
+            editor.showMatches(List.of(new Match(0, 0, 3)));
+            editor.showFile("two one");
+            return editor.spansOf(0);
+        });
+        assertEquals(List.of(), spans);
     }
 
     @Test
@@ -169,6 +199,19 @@ final class EditingTest {
             return List.of(moved, editor.text());
         });
         assertEquals(List.of("a\nc\nb", "a\nb\nc"), texts);
+    }
+
+    @Test
+    void thereIsNothingToUndoOrRedoInATextThatWasLoaded() throws Exception {
+        final var text = onFx(() -> {
+            final var editor = new EditorView();
+            new Scene(new StackPane(editor.area())).getRoot().applyCss();
+            editor.load("a\nb");
+            editor.area().redo();
+            editor.area().undo();
+            return editor.text();
+        });
+        assertEquals("a\nb", text);
     }
 
     @Test

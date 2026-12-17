@@ -147,8 +147,8 @@ final class QuickOpenController {
         event.consume();
     }
 
-    /// Shows a file with its folder, a line to go to, a heading or a message; a click opens a file or goes to the
-    /// line.
+    /// Shows a file with its folder, a line or a symbol to go to, a heading or a message; a click opens a file or goes
+    /// to the line or the symbol.
     private final class RowCell extends ListCell<Row> {
 
         RowCell() {
@@ -172,7 +172,7 @@ final class QuickOpenController {
                 setAccessibleText(null);
                 return;
             }
-            // only files and lines can be selected
+            // only files, lines and symbols can be selected
             setDisable(!row.selectable());
             // the graphic has no name of its own for a screen reader
             setAccessibleText(row.accessibleText());
@@ -230,16 +230,12 @@ final class QuickOpenController {
             final var flow = new TextFlow();
             flow.getStyleClass().add(style);
             var start = 0;
-            for (var i = 0; i <= text.length(); i++) {
-                final var hit = i < text.length() && hits.contains(i);
-                if (i == text.length() || hit) {
-                    if (i > start) {
-                        flow.getChildren().add(piece(text.substring(start, i), false));
-                    }
-                    if (hit) {
-                        flow.getChildren().add(piece(text.substring(i, i + 1), true));
-                    }
-                    start = i + 1;
+            for (var i = 1; i <= text.length(); i++) {
+                final var hit = hits.contains(start);
+                // hits next to each other are one piece, which keeps a character of two units whole
+                if (i == text.length() || hits.contains(i) != hit) {
+                    flow.getChildren().add(piece(text.substring(start, i), hit));
+                    start = i;
                 }
             }
             flow.setMinWidth(0);

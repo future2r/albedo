@@ -53,7 +53,7 @@ public final class LastDirectories {
     /// @param kind the kind of dialog
     /// @param directory the directory
     public void remember(final Kind kind, final Path directory) {
-        this.node.put(key(kind), directory.toAbsolutePath().toString());
+        SettingsStore.put(this.node, key(kind), Optional.of(directory.toAbsolutePath()));
     }
 
     private static String key(final Kind kind) {

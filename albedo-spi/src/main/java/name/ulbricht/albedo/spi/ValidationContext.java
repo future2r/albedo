@@ -41,6 +41,14 @@ public interface ValidationContext {
     ///     cannot be read
     List<String> siblings();
 
+    /// Returns the folders in the folder of the text.
+    ///
+    /// @return the names of the folders, sorted; empty if the text has no file, the folder cannot be read or the
+    ///     context does not know them
+    default List<String> folders() {
+        return List.of();
+    }
+
     /// Reads the text of another file in the folder. If the file is open in an editor, its text there counts, with
     /// changes that are not saved yet; otherwise the file is read with the charset Albedo finds for it.
     ///

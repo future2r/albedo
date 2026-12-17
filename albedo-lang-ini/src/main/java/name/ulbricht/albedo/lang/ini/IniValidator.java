@@ -100,18 +100,18 @@ final class IniValidator implements Validator {
 
     private void checkEntries(final String text, final List<IniLines.Line> lines, final IniLines.Group group,
             final List<Diagnostic> diagnostics) {
-        final var keys = new HashMap<String, IniLines.Entry>();
+        final var keys = new HashMap<String, Lines>();
         for (final var entry : group.entries()) {
-            final var first = keys.putIfAbsent(IniLines.normalize(entry.key()), entry);
+            // an entry goes with the lines its value goes on in
+            final var own = new Lines(entry, IniLines.last(lines, entry));
+            final var first = keys.putIfAbsent(IniLines.normalize(entry.key()), own);
             if (first != null) {
-                final var line = String.valueOf(first.number() + 1);
-                // an entry goes with the lines its value goes on in
+                final var line = String.valueOf(first.entry().number() + 1);
                 diagnostics.add(atKey(entry, Severity.WARNING,
                         Texts.format("diagnostic.duplicateKey", entry.key(), line)).withFixes(
-                                IniLines.removal(Texts.get("fix.removeEntry"), text, entry,
-                                        IniLines.last(lines, entry)),
-                                IniLines.removal(Texts.format("fix.removeFirst", line), text, first,
-                                        IniLines.last(lines, first))));
+                                IniLines.removal(Texts.get("fix.removeEntry"), text, entry, own.last()),
+                                IniLines.removal(Texts.format("fix.removeFirst", line), text, first.entry(),
+                                        first.last())));
             }
             if (this.dialect == Dialect.EDITORCONFIG) {
                 checkProperty(text, entry, group.header().isEmpty(), diagnostics);
@@ -165,5 +165,12 @@ final class IniValidator implements Validator {
 
     private static Diagnostic atKey(final IniLines.Entry entry, final Severity severity, final String message) {
         return new Diagnostic(entry.keyStart(), entry.keyEnd() - entry.keyStart(), severity, message);
+    }
+
+    /// An entry with the lines its value goes on in.
+    ///
+    /// @param entry the entry
+    /// @param last its last line
+    private record Lines(IniLines.Entry entry, IniLines.Line last) {
     }
 }

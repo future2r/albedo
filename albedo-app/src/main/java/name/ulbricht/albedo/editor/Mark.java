@@ -66,7 +66,7 @@ public record Mark(int line, int start, int end, Severity severity, String messa
     ///
     /// @param diagnostics the problems, in any order
     /// @param lines the lines of the text that was checked
-    /// @return at most [#MAX] marks, ordered by line
+    /// @return at most [#MAX] marks, ordered by line and start
     public static List<Mark> of(final List<Diagnostic> diagnostics, final List<String> lines) {
         // the lines are walked once from the top, so the problems must come in their order
         final var sorted = diagnostics.stream().sorted(Comparator.comparingInt(Diagnostic::offset)).toList();
@@ -91,7 +91,8 @@ public record Mark(int line, int start, int end, Severity severity, String messa
                 final var to = Math.min(stop - currentStart, length);
                 marks.add(new Mark(current, from, Math.max(from, to), diagnostic.severity(), diagnostic.message(),
                         diagnostic.fixes()));
-                if (stop <= currentStart + length || current == lines.size() - 1 || marks.size() >= MAX) {
+                // a problem that ends with the line feed marks nothing in the next line
+                if (stop <= currentStart + length + 1 || current == lines.size() - 1 || marks.size() >= MAX) {
                     break;
                 }
                 currentStart += length + 1;
@@ -99,6 +100,8 @@ public record Mark(int line, int start, int end, Severity severity, String messa
                 from = 0;
             }
         }
+        // a problem may start within another one that goes on in later lines
+        marks.sort(Comparator.comparingInt(Mark::line).thenComparingInt(Mark::start));
         return List.copyOf(marks);
     }
 

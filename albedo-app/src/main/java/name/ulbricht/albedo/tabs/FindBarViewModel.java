@@ -7,8 +7,10 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import java.util.regex.Pattern;
 
 import javafx.animation.PauseTransition;
 import javafx.application.Platform;
@@ -37,7 +39,7 @@ import jfx.incubator.scene.control.richtext.TextPos;
 ///
 /// The text is searched in the background; a result counts only if the text was not edited meanwhile and no later
 /// search was started. Replacing all changes the text in the background too, as one edit; it can be undone unless it
-/// changes more than a million characters.
+/// is a very large one.
 final class FindBarViewModel {
 
     private static final Executor FX = Platform::runLater;
@@ -59,8 +61,10 @@ final class FindBarViewModel {
     private final ReadOnlyBooleanWrapper findInvalid = new ReadOnlyBooleanWrapper(this, "findInvalid");
     private final ReadOnlyBooleanWrapper replaceInvalid = new ReadOnlyBooleanWrapper(this, "replaceInvalid");
     private final ReadOnlyBooleanWrapper replacing = new ReadOnlyBooleanWrapper(this, "replacing");
-    // counts the searches: only the latest one shows its result
-    private long searches;
+    // counts the searches: only the latest one shows its result, and those before stop in the background
+    private volatile int searches;
+    // counts how often the matches were found again: only the latest time counts, too
+    private volatile int refreshes;
     // whether the bar is shown, so the matches follow the edits
     private boolean shown;
 
@@ -84,6 +88,8 @@ final class FindBarViewModel {
         final var pause = new PauseTransition(REFRESH_DELAY);
         pause.setOnFinished(_ -> refresh());
         this.editor.addEditListener(pause::playFromStart);
+        // another text was loaded
+        this.editor.area().modelProperty().subscribe((_, _) -> pause.playFromStart());
     }
 
     /// The text to find.
@@ -220,17 +226,38 @@ final class FindBarViewModel {
         if (pattern.isPresent() && selection != null && area.hasNonEmptySelection()) {
             final var start = selection.getMin();
             final var end = selection.getMax();
-            final var line = area.getPlainText(start.index());
-            final var found = start.index() == end.index()
-                    ? Search.find(List.of(line), pattern.get(), 0, start.offset(), true)
-                    : Optional.<Match>empty();
-            if (found.isPresent() && found.get().start() == start.offset() && found.get().end() == end.offset()) {
-                final var text = Search.replacement(query, pattern.get(), line, found.get(), this.replace.get());
-                area.replaceText(start, end, text);
-                return search(TextPos.ofLeading(start.index(), start.offset() + text.length()), true);
+            if (start.index() == end.index()) {
+                return replace(query, pattern.get(), start, end);
             }
         }
         return next(true);
+    }
+
+    /// Replaces a part of a line if it is a match, which is found out in the background, and selects the next match.
+    private CompletableFuture<Void> replace(final Query query, final Pattern pattern, final TextPos start,
+            final TextPos end) {
+        final var call = ++this.searches;
+        final var area = this.editor.area();
+        final var line = area.getPlainText(start.index());
+        final var replacement = this.replace.get();
+        final var version = this.editor.version();
+        return this.tasks.submit(() -> Search.find(List.of(line), pattern, 0, start.offset(), true)
+                .filter(found -> found.start() == start.offset() && found.end() == end.offset())
+                .map(found -> Search.replacement(query, pattern, line, found, replacement)),
+                () -> call != this.searches).handleAsync((text, error) -> {
+                    if (call != this.searches || version != this.editor.version()) {
+                        return CompletableFuture.<Void>completedFuture(null);
+                    }
+                    if (error != null) {
+                        failed();
+                        return CompletableFuture.<Void>completedFuture(null);
+                    }
+                    if (text.isEmpty()) {
+                        return next(true);
+                    }
+                    area.replaceText(start, end, text.get());
+                    return search(TextPos.ofLeading(start.index(), start.offset() + text.get().length()), true);
+                }, FX).thenCompose(next -> next);
     }
 
     /// Replaces every match, as one edit.
@@ -256,17 +283,20 @@ final class FindBarViewModel {
         }, FX);
     }
 
-    /// Finds the matches again after an edit, in the background, and shows them; the selection and the count stay.
+    /// Finds the matches again after an edit or in another text, in the background, and shows them; the selection and
+    /// the count stay. A search that is still running goes on, since it selects its match, too.
     private void refresh() {
         final var pattern = query().pattern();
         if (!this.shown || pattern.isEmpty()) {
             return;
         }
-        final var call = ++this.searches;
+        final var call = this.searches;
+        final var refresh = ++this.refreshes;
+        final BooleanSupplier outdated = () -> call != this.searches || refresh != this.refreshes;
         final var lines = this.editor.lines();
         final var version = this.editor.version();
-        this.tasks.submit(() -> Search.all(lines, pattern.get())).handleAsync((all, error) -> {
-            if (call == this.searches && version == this.editor.version()) {
+        this.tasks.submit(() -> Search.all(lines, pattern.get()), outdated).handleAsync((all, error) -> {
+            if (!outdated.getAsBoolean() && version == this.editor.version()) {
                 if (error == null) {
                     this.editor.showMatches(all);
                 } else {
@@ -318,7 +348,7 @@ final class FindBarViewModel {
             final var all = Search.all(lines, pattern.get());
             final var position = match.map(found -> Collections.binarySearch(all, found, ORDER) + 1).orElse(0);
             return new Result(match, all, new Count(all.size(), Math.max(position, 0)));
-        }).handleAsync((result, error) -> {
+        }, () -> call != this.searches).handleAsync((result, error) -> {
             if (call != this.searches || version != this.editor.version()) {
                 return null;
             }

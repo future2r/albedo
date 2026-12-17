@@ -55,8 +55,9 @@ final class Syntax {
         return count % 2 == 1;
     }
 
-    /// Returns how long the escape at an index is: a Unicode escape has 6 characters, every other escape 2;
-    /// a malformed Unicode escape has fewer than 6, a backslash at the end 1.
+    /// Returns how long the escape at an index is: a Unicode escape has 6 characters, every other escape 2, or 3 if
+    /// the escaped character is a surrogate pair; a malformed Unicode escape has fewer than 6, a backslash at the
+    /// end 1.
     ///
     /// @param text the text
     /// @param index the index of the backslash
@@ -66,7 +67,7 @@ final class Syntax {
             return 1;
         }
         if (text.charAt(index + 1) != 'u') {
-            return 2;
+            return 1 + Character.charCount(text.codePointAt(index + 1));
         }
         var end = index + 2;
         while (end < text.length() && end < index + 6 && isHex(text.charAt(end))) {
@@ -102,16 +103,16 @@ final class Syntax {
             final var length = escapeLength(raw, index);
             if (length == 6) {
                 result.append((char) Integer.parseInt(raw, index + 2, index + 6, 16));
-            } else if (length == 2) {
-                result.append(switch (raw.charAt(index + 1)) {
-                    case 't' -> '\t';
-                    case 'n' -> '\n';
-                    case 'r' -> '\r';
-                    case 'f' -> '\f';
-                    default -> raw.charAt(index + 1);
-                });
             } else if (isMalformed(raw, index)) {
                 result.append(raw, index, index + length);
+            } else if (length > 1) {
+                result.append(switch (raw.charAt(index + 1)) {
+                    case 't' -> "\t";
+                    case 'n' -> "\n";
+                    case 'r' -> "\r";
+                    case 'f' -> "\f";
+                    default -> raw.substring(index + 1, index + length);
+                });
             }
             index += length;
         }

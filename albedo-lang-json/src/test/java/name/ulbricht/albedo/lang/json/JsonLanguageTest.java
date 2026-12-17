@@ -55,6 +55,11 @@ final class JsonLanguageTest {
         final var jsonc = new JsoncLanguage();
         assertEquals(Match.LIKELY, jsonc.detect("// settings\n/* more */ {\"a\": 1}"));
         assertEquals(Match.LIKELY, jsonc.detect("/*/ more */ {\"a\": 1}"), "the comment does not end in its start");
+        for (final var end : List.of("// foo", "// foo\n", "/* x", "/* x */", "/* x */ // y\n  ")) {
+            assertEquals(Match.LIKELY, jsonc.detect("// c\n{\"a\": 1, " + end), "cut off after a comment");
+            assertEquals(Match.NONE, jsonc.detect("// c\n{\"a\": b " + end), "wrong before the comment");
+        }
+        assertEquals(Match.NONE, json.detect("{\"a\": 1, // foo"), "a comment is no JSON");
         assertEquals(Match.NONE, jsonc.detect("{\"a\": 1}"), "without comments it is plain JSON");
         assertEquals(Match.NONE, jsonc.detect("/* open"));
     }

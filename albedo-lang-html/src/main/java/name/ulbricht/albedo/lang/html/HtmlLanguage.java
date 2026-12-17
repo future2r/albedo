@@ -77,7 +77,8 @@ public final class HtmlLanguage implements Language {
         return Optional.of(Charset.forName("windows-1252"));
     }
 
-    /// Names the charset in the `meta` element, so that a browser reads the file in the charset it is saved in.
+    /// Names the charset in the `meta` element, so that a browser reads the file in the charset it is saved in, or in a
+    /// larger one with the same characters, such as windows-1252 for ISO-8859-1.
     @Override
     public String declareCharset(final String text, final Charset charset) {
         return Prescan.declare(text, charset);

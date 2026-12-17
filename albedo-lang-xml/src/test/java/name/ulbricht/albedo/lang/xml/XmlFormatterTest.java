@@ -36,6 +36,17 @@ final class XmlFormatterTest {
     }
 
     @Test
+    void anElementMayHaveAnyNumberOfAttributes() throws FormatException {
+        final var tag = new StringBuilder("<b");
+        for (var i = 0; i < 1000; i++) {
+            tag.append(" a").append(i).append("=\"\"");
+        }
+        tag.append("/>");
+        assertEquals("<a>\n  " + tag + "\n</a>",
+                this.formatter.format("<a>" + tag + "</a>", FormatSettings.defaults()));
+    }
+
+    @Test
     void contentWithTextStaysAsItIs() throws FormatException {
         assertEquals("<doc>\n    <p>Some <b>bold</b>\n   text</p>\n    <pre xml:space=\"preserve\">\n  <x/>\n</pre>\n"
                 + "    <c><![CDATA[ <raw> ]]></c>\n</doc>",
@@ -77,9 +88,9 @@ final class XmlFormatterTest {
 
     @Test
     void onlyXmlWhiteSpaceIsLeftOut() throws FormatException {
-        assertEquals("<a>　<b/></a>", this.formatter.format("<a>　<b/></a>", FormatSettings.defaults()));
-        assertEquals("<a> <b/> </a>",
-                this.formatter.format("<a> <b/> </a>", FormatSettings.defaults()));
+        assertEquals("<a>\u3000<b/></a>", this.formatter.format("<a>\u3000<b/></a>", FormatSettings.defaults()));
+        assertEquals("<a>\u2028<b/>\u00A0</a>",
+                this.formatter.format("<a>\u2028<b/>\u00A0</a>", FormatSettings.defaults()));
     }
 
     @Test

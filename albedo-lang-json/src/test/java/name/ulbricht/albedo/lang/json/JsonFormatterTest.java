@@ -3,6 +3,7 @@ package name.ulbricht.albedo.lang.json;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.List;
 import java.util.Optional;
 
 import name.ulbricht.albedo.spi.FormatException;
@@ -74,6 +75,19 @@ final class JsonFormatterTest {
         assertEquals(8, problem.offset());
         assertThrows(FormatException.class, () -> this.json.format("// c\n{}", FormatSettings.defaults()),
                 "comments are errors in JSON");
+    }
+
+    @Test
+    void compactCommentsStandApartFromWhatIsBeforeThem() throws FormatException {
+        final var compact = FormatSettings.defaults().with(JsonFormatter.COMPACT, true);
+        assertEquals("1 // e\n", this.jsonc.format("1\n  // e\n", compact));
+        assertEquals("// head\n[1, /* two */ 2 // e\n]",
+                this.jsonc.format("// head\n[\n1,\n/* two */\n2\n// e\n]", compact));
+        for (final var text : List.of("1\n  // e\n", "[\n/* a */\n/* b */ 1\n/* c */\n,2\n/* d */]",
+                "{\n// a\n\"b\"\n/* c */\n:1}")) {
+            final var once = this.jsonc.format(text, compact);
+            assertEquals(once, this.jsonc.format(once, compact));
+        }
     }
 
     @Test

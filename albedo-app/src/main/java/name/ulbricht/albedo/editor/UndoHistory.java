@@ -25,7 +25,7 @@ final class UndoHistory {
     // whether undo or redo is changing the text, which moves through the states instead of adding one
     private boolean stepping;
 
-    /// Returns the number of edits so far, undo and redo included.
+    /// Returns the number of edits so far, undo and redo and every start anew included.
     ///
     /// @return the number of edits
     long version() {
@@ -57,6 +57,10 @@ final class UndoHistory {
     /// @param action changes the text, if there is something to undo or redo
     void step(final boolean back, final Runnable action) {
         final var before = this.version;
+        // the model keeps the edits that filled it, also when they cannot be taken back
+        if (!(back ? this.undoable : this.redoable).get()) {
+            return;
+        }
         this.stepping = true;
         try {
             action.run();
@@ -83,8 +87,10 @@ final class UndoHistory {
         update();
     }
 
-    /// Starts anew with the text as it is; whether it counts as modified stays until the next change.
+    /// Starts anew with another text, which counts as an edit; whether it counts as modified stays until the next
+    /// change.
     void restart() {
+        this.version++;
         this.states.clear();
         this.states.add(this.version);
         this.position = 0;

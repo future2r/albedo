@@ -15,7 +15,8 @@ import name.ulbricht.albedo.spi.Formatter;
 /// Every level of a block mapping or sequence is indented by the same number of spaces; a sequence that is the value
 /// of a key is indented below it or, if the option is off, stands at the column of the key. Comments take the
 /// indentation of the line after them. One space follows each `:` and `-` before a value on the same line, none stands
-/// between a key and its `:`, and white space at the end of a line goes. Comments after a value, quoted scalars, flow
+/// between a key and its `:`, and white space at the end of a line goes. Comments at the end of the text stay in the
+/// mapping or sequence they are indented for. Comments after a value, quoted scalars, flow
 /// collections in brackets and the content of block scalars keep their layout; the lines of a block scalar move with
 /// its key, and the further lines of a scalar or a flow collection with the line they start in.
 ///
@@ -46,7 +47,7 @@ final class YamlFormatter implements Formatter {
         final var width = unit.indexOf('\t') >= 0 ? settings.get(INDENT) : unit.length();
         final var formatted = new Layout(result, width, settings.get(SEQUENCES)).write();
         final var check = Parser.parse(formatted);
-        if (check.error().isPresent() || !fingerprint(check).equals(fingerprint(result))) {
+        if (check.error().isPresent() || !fingerprint(check, true).equals(fingerprint(result, true))) {
             throw new FormatException(Texts.get("error.format"), -1);
         }
         return formatted;
@@ -55,33 +56,37 @@ final class YamlFormatter implements Formatter {
     /// Describes what a text means: its documents, their nodes and the content of their scalars, without the layout.
     ///
     /// @param result the parsed text
+    /// @param ordered whether the order of the keys of a mapping counts
     /// @return the description
-    static String fingerprint(final Parser.Result result) {
+    static String fingerprint(final Parser.Result result, final boolean ordered) {
         final var description = new StringBuilder();
         for (final var document : result.documents()) {
             description.append("---");
-            describe(result, document.root(), description);
+            describe(result, document.root(), ordered, description);
         }
         return description.toString();
     }
 
-    private static void describe(final Parser.Result result, final Node node, final StringBuilder description) {
+    private static void describe(final Parser.Result result, final Node node, final boolean ordered,
+            final StringBuilder description) {
         switch (node) {
             case null -> description.append('~');
             case Node.Mapping mapping -> {
                 description.append('{').append(mapping.anchor()).append(' ');
-                for (final var entry : mapping.entries()) {
-                    describe(result, entry.key(), description);
-                    description.append(':');
-                    describe(result, entry.value(), description);
-                    description.append(',');
-                }
+                final var entries = mapping.entries().stream().map(entry -> {
+                    final var one = new StringBuilder();
+                    describe(result, entry.key(), ordered, one);
+                    one.append(':');
+                    describe(result, entry.value(), ordered, one);
+                    return one.append(',').toString();
+                });
+                (ordered ? entries : entries.sorted()).forEach(description::append);
                 description.append('}');
             }
             case Node.Sequence sequence -> {
                 description.append('[').append(sequence.anchor()).append(' ');
                 for (final var item : sequence.items()) {
-                    describe(result, item.value(), description);
+                    describe(result, item.value(), ordered, description);
                     description.append(',');
                 }
                 description.append(']');
@@ -91,23 +96,46 @@ final class YamlFormatter implements Formatter {
                 final var text = result.text();
                 description.append(scalar.style()).append('(');
                 if (scalar.style() == Node.Style.LITERAL || scalar.style() == Node.Style.FOLDED) {
-                    final var first = result.line(scalar.start());
-                    final var header = result.lines().get(first).stream()
-                            .filter(lexeme -> lexeme.kind() == Lexeme.Kind.HEADER && lexeme.start() >= scalar.start())
-                            .findFirst().map(Lexeme::end).orElse(scalar.start());
-                    description.append(text.substring(scalar.start(), header).replaceAll("\\s+", " ")).append('\n');
-                    for (var line = first + 1; line <= result.line(Math.max(scalar.start(), scalar.end() - 1));
-                            line++) {
-                        for (final var lexeme : result.lines().get(line)) {
-                            description.append(text, lexeme.start(), lexeme.end()).append('\n');
-                        }
-                    }
+                    final var header = result.header(scalar);
+                    description.append(text.substring(scalar.start(), header.end()).replaceAll("\\s+", " "))
+                            .append('\n');
+                    content(result, scalar, header, description);
                 } else {
                     description.append(text.substring(scalar.start(), scalar.end()).replaceAll("\\s+", " "));
                 }
                 description.append(')');
             }
         }
+    }
+
+    // the lines of a block scalar without their indentation, and the line breaks at its end that its header keeps
+    private static void content(final Parser.Result result, final Node.Scalar scalar, final Lexeme header,
+            final StringBuilder description) {
+        final var text = result.text();
+        final var lines = result.lines();
+        final var first = result.line(header.start());
+        final var last = result.line(scalar.end() - 1);
+        for (var line = first + 1; line <= last; line++) {
+            for (final var lexeme : lines.get(line)) {
+                description.append(text, lexeme.start(), lexeme.end());
+            }
+            if (line < last) {
+                description.append('\n');
+            }
+        }
+        final var indicators = text.substring(header.start(), header.end());
+        if (indicators.indexOf('-') >= 0) {
+            return;
+        }
+        if (indicators.indexOf('+') < 0) {
+            description.append(last > first && last < lines.size() - 1 ? "\n" : "");
+            return;
+        }
+        var next = last + 1;
+        while (next < lines.size() && lines.get(next).isEmpty()) {
+            next++;
+        }
+        description.repeat('\n', Math.max(0, Math.min(next, lines.size() - 1) - last - (last > first ? 0 : 1)));
     }
 
     /// The new layout of a text, line by line.
@@ -126,6 +154,8 @@ final class YamlFormatter implements Formatter {
         private final int[] shift;
         // the white space between pieces of each line that becomes a number of spaces: start, end, spaces
         private final List<List<int[]>> gaps = new ArrayList<>();
+        // the old and the new column of each entry and item of the current document, in the order of the text
+        private final List<int[]> levels = new ArrayList<>();
 
         Layout(final Parser.Result result, final int width, final boolean sequences) {
             this.result = result;
@@ -152,6 +182,7 @@ final class YamlFormatter implements Formatter {
         String write() {
             for (final var document : this.result.documents()) {
                 final var root = document.root();
+                this.levels.clear();
                 if (root != null) {
                     place(root, startsLine(root.start()) ? 0 : oldColumn(root.start()), -1, -1);
                 }
@@ -188,6 +219,12 @@ final class YamlFormatter implements Formatter {
             if (startsLine(node.start())) {
                 set(line(node.start()), column);
             }
+            for (var line = line(node.start()) + 1; line < line(contentStart(node)); line++) {
+                // a further line with an anchor or a tag
+                if (!this.result.lines().get(line).isEmpty()) {
+                    set(line, column);
+                }
+            }
             switch (node) {
                 case Node.Mapping mapping when !mapping.flow() -> {
                     for (final var entry : mapping.entries()) {
@@ -199,6 +236,7 @@ final class YamlFormatter implements Formatter {
                         if (startsLine(item.start())) {
                             set(line(item.start()), column);
                         }
+                        this.levels.add(new int[] {oldColumn(item.start()), column});
                         child(item.value(), item.start() + 1, column, oldColumn(item.start()), false);
                     }
                 }
@@ -216,6 +254,7 @@ final class YamlFormatter implements Formatter {
             }
             final var key = entry.key();
             final var oldColumn = oldColumn(entry.start());
+            this.levels.add(new int[] {oldColumn, column});
             final var colon = colon(key.end(), entry.end());
             if (this.text.charAt(entry.start()) == '?') {
                 child(key, entry.start() + 1, column, oldColumn, false);
@@ -236,7 +275,8 @@ final class YamlFormatter implements Formatter {
         // a value after an indicator, on its line or below it
         private void child(final Node value, final int after, final int column, final int oldColumn,
                 final boolean ofKey) {
-            if (value == null) {
+            if (value == null || value.start() == value.end()) {
+                // no value, or one that is not written, as the key after a lone `?`
                 return;
             }
             final var line = line(after - 1);
@@ -248,15 +288,29 @@ final class YamlFormatter implements Formatter {
                 place(value, newColumn(line, content), column, oldColumn);
                 return;
             }
+            // at the column of the key an anchor or a tag on a line of its own would not belong to the sequence
             final var level = ofKey && value instanceof final Node.Sequence sequence && !sequence.flow()
-                    && !this.sequences ? column : column + this.width;
+                    && !this.sequences && !propertyBetween(line, line(content)) ? column : column + this.width;
             place(value, level, column, oldColumn);
         }
 
+        // whether an anchor or a tag stands on a line between two lines
+        private boolean propertyBetween(final int above, final int below) {
+            return this.result.lines().subList(above + 1, below).stream().flatMap(List::stream)
+                    .anyMatch(lexeme -> lexeme.kind() == Lexeme.Kind.ANCHOR || lexeme.kind() == Lexeme.Kind.TAG);
+        }
+
         private void scalar(final Node.Scalar scalar, final int newParent, final int oldParent) {
-            final var first = line(scalar.start());
             final var last = line(Math.max(scalar.start(), scalar.end() - 1));
             if (scalar.style() == Node.Style.LITERAL || scalar.style() == Node.Style.FOLDED) {
+                final var first = line(this.result.header(scalar).start());
+                for (var line = line(scalar.start()) + 1; line <= first; line++) {
+                    // the header below an anchor or a tag, or one of those; a comment follows the line after it
+                    final var lexemes = this.result.lines().get(line);
+                    if (!lexemes.isEmpty() && lexemes.getFirst().kind() != Lexeme.Kind.COMMENT) {
+                        set(line, Math.max(0, this.old[line] + newParent - oldParent));
+                    }
+                }
                 var content = -1;
                 for (var line = first + 1; line <= last && content < 0; line++) {
                     for (final var lexeme : this.result.lines().get(line)) {
@@ -269,7 +323,7 @@ final class YamlFormatter implements Formatter {
                 }
                 return;
             }
-            for (var line = first + 1; line <= last; line++) {
+            for (var line = line(scalar.start()) + 1; line <= last; line++) {
                 if (!this.result.lines().get(line).isEmpty()) {
                     set(line, newParent < 0 ? 0 : newParent + this.width);
                 }
@@ -287,8 +341,10 @@ final class YamlFormatter implements Formatter {
             }
         }
 
-        // a comment takes the indentation of the next line with something else
+        // a comment takes the indentation of the next line with something else; at the end of the text it stays in the
+        // collection it is indented for
         private void comments() {
+            final var open = open();
             var next = -1;
             for (var line = this.lines.length - 1; line >= 0; line--) {
                 final var lexemes = this.result.lines().get(line);
@@ -296,11 +352,35 @@ final class YamlFormatter implements Formatter {
                     continue;
                 }
                 if (lexemes.size() == 1 && lexemes.getFirst().kind() == Lexeme.Kind.COMMENT) {
-                    set(line, next >= 0 ? next : this.old[line]);
+                    set(line, next >= 0 ? next : within(open, this.old[line]));
                 } else {
                     next = this.indent[line] >= 0 ? this.indent[line] : this.old[line];
                 }
             }
+        }
+
+        // the old and the new columns of the entries and items around the end of the text, from the innermost one
+        private List<int[]> open() {
+            final var open = new ArrayList<int[]>();
+            for (final var level : this.levels.reversed()) {
+                if (open.isEmpty() || level[0] < open.getLast()[0]) {
+                    open.add(level);
+                }
+            }
+            return open;
+        }
+
+        // the new column of a comment at the end of the text: that of the entries it is aligned with, or one level
+        // below the entry it is indented deeper than, but no deeper than it was, where a block scalar may be
+        private int within(final List<int[]> open, final int column) {
+            var limit = Integer.MAX_VALUE;
+            for (final var level : open) {
+                if (column >= level[0]) {
+                    return Math.min(limit, level[1] + Math.min(this.width, column - level[0]));
+                }
+                limit = level[1];
+            }
+            return open.isEmpty() ? column : 0;
         }
 
         // the first `:` after a key

@@ -7,8 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UnsupportedEncodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.DosFileAttributeView;
@@ -57,7 +59,7 @@ final class DocumentIoTest {
         final var file = write("text.txt", bytes);
         assertEquals(new TextFile(TEXT, encoding, LineSeparator.CRLF), this.reader.read(file));
 
-        DocumentWriter.write(file, new TextFile(TEXT, encoding, LineSeparator.CRLF));
+        DocumentWriter.write(file, new TextFile(TEXT, encoding, LineSeparator.CRLF), false);
         assertArrayEquals(bytes, Files.readAllBytes(file), "written as it was read");
     }
 
@@ -89,6 +91,12 @@ final class DocumentIoTest {
         final var file = write("mixed.txt", "a\nb\r\nc\r\nd".getBytes(StandardCharsets.US_ASCII));
         assertEquals(new TextFile("a\nb\nc\nd", Encoding.UTF_8, LineSeparator.CRLF, true, false),
                 this.reader.read(file));
+    }
+
+    @Test
+    void ofTheSeparatorsFoundMostOftenTheFirstOneWins() throws IOException {
+        final var file = write("tie.txt", "a\rb\r\nc\r\nd\ne\nf".getBytes(StandardCharsets.US_ASCII));
+        assertEquals(LineSeparator.CRLF, this.reader.read(file).lineSeparator());
     }
 
     @Test
@@ -124,9 +132,9 @@ final class DocumentIoTest {
     void writingUsesCharsetAndSeparator() throws IOException {
         final var file = this.directory.resolve("out.txt");
         DocumentWriter.write(file, new TextFile("ä\nb\n", new Encoding(StandardCharsets.ISO_8859_1, false),
-                LineSeparator.CRLF));
+                LineSeparator.CRLF), false);
         assertArrayEquals(new byte[] {(byte) 0xE4, '\r', '\n', 'b', '\r', '\n'}, Files.readAllBytes(file));
-        DocumentWriter.write(file, new TextFile("new", Encoding.UTF_8, LineSeparator.LF));
+        DocumentWriter.write(file, new TextFile("new", Encoding.UTF_8, LineSeparator.LF), false);
         assertEquals("new", Files.readString(file));
         try (var files = Files.list(this.directory)) {
             assertEquals(1, files.count(), "no temporary file is left");
@@ -137,13 +145,26 @@ final class DocumentIoTest {
     void unmappableCharactersStopTheWritingUnlessReplaced() throws IOException {
         final var file = write("out.txt", "old".getBytes(StandardCharsets.US_ASCII));
         final var ascii = new TextFile("a€\nb€c", new Encoding(StandardCharsets.US_ASCII, false), LineSeparator.LF);
-        final var e = assertThrows(UnmappableException.class, () -> DocumentWriter.write(file, ascii));
+        final var e = assertThrows(UnmappableException.class, () -> DocumentWriter.write(file, ascii, false));
         assertEquals(StandardCharsets.US_ASCII, e.charset());
         assertEquals(List.of(new Unmappable(1, 2, '€'), new Unmappable(2, 2, '€')), e.characters());
         assertEquals("old", Files.readString(file));
 
         assertEquals("a?\nb?c", DocumentWriter.write(file, ascii, true), "the text as written");
         assertEquals("a?\nb?c", Files.readString(file));
+    }
+
+    @Test
+    void aCharsetThatCanOnlyBeReadStopsTheWriting() throws IOException {
+        Assumptions.assumeTrue(Charset.isSupported("ISO-2022-CN"));
+        final var file = write("out.txt", "old".getBytes(StandardCharsets.US_ASCII));
+        final var content = new TextFile("new", new Encoding(Charset.forName("ISO-2022-CN"), false),
+                LineSeparator.LF);
+        for (final var replace : List.of(false, true)) {
+            assertEquals("ISO-2022-CN", assertThrows(UnsupportedEncodingException.class,
+                    () -> DocumentWriter.write(file, content, replace)).getMessage());
+        }
+        assertEquals("old", Files.readString(file));
     }
 
     @Test
@@ -173,9 +194,14 @@ final class DocumentIoTest {
         } catch (final IOException | UnsupportedOperationException e) {
             Assumptions.abort("symbolic links cannot be created here: " + e);
         }
-        DocumentWriter.write(link, new TextFile("new", Encoding.UTF_8, LineSeparator.LF));
+        DocumentWriter.write(link, new TextFile("new", Encoding.UTF_8, LineSeparator.LF), false);
         assertTrue(Files.isSymbolicLink(link), "the link stays a link");
         assertEquals("new", Files.readString(file));
+
+        Files.delete(file);
+        DocumentWriter.write(link, new TextFile("again", Encoding.UTF_8, LineSeparator.LF), false);
+        assertTrue(Files.isSymbolicLink(link), "also when its file was gone");
+        assertEquals("again", Files.readString(file));
     }
 
     @Test
@@ -188,13 +214,46 @@ final class DocumentIoTest {
         } else if (dos) {
             Files.setAttribute(file, "dos:hidden", true);
         }
-        DocumentWriter.write(file, new TextFile("new", Encoding.UTF_8, LineSeparator.LF));
+        DocumentWriter.write(file, new TextFile("new", Encoding.UTF_8, LineSeparator.LF), false);
         assertEquals("new", Files.readString(file));
         if (posix) {
             assertEquals(PosixFilePermissions.fromString("rw-r--r--"), Files.getPosixFilePermissions(file));
         } else if (dos) {
             assertEquals(Boolean.TRUE, Files.getAttribute(file, "dos:hidden"));
         }
+    }
+
+    @Test
+    void aFileProtectedAgainstWritingIsNotReplaced() throws IOException {
+        final var file = write("protected.txt", "old".getBytes(StandardCharsets.UTF_8));
+        assertTrue(file.toFile().setReadOnly());
+        try {
+            Assumptions.assumeFalse(Files.isWritable(file), "the administrator may write every file");
+            final var content = new TextFile("new", Encoding.UTF_8, LineSeparator.LF);
+            assertThrows(AccessDeniedException.class, () -> DocumentWriter.write(file, content, false));
+            assertEquals("old", Files.readString(file));
+            try (var files = Files.list(this.directory)) {
+                assertEquals(List.of(file), files.toList(), "no temporary file is left");
+            }
+        } finally {
+            assertTrue(file.toFile().setWritable(true));
+        }
+    }
+
+    @Test
+    void aNewFileHasThePermissionsOfEveryNewFile() throws IOException {
+        Assumptions.assumeTrue(Files.getFileAttributeView(this.directory, PosixFileAttributeView.class) != null);
+        final var other = write("other.txt", new byte[0]);
+        final var file = this.directory.resolve("new.txt");
+        DocumentWriter.write(file, new TextFile("new", Encoding.UTF_8, LineSeparator.LF), false);
+        assertEquals(Files.getPosixFilePermissions(other), Files.getPosixFilePermissions(file));
+    }
+
+    @Test
+    void aFileWithALongNameIsWritten() throws IOException {
+        final var file = write("x".repeat(250) + ".txt", "old".getBytes(StandardCharsets.UTF_8));
+        DocumentWriter.write(file, new TextFile("new", Encoding.UTF_8, LineSeparator.LF), false);
+        assertEquals("new", Files.readString(file));
     }
 
     @Test

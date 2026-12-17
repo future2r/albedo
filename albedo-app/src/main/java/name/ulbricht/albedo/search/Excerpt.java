@@ -15,6 +15,9 @@ final class Excerpt {
     /// How many characters before the first match a cut line keeps.
     static final int BEFORE = 30;
 
+    /// How many characters of a line a tooltip shows at most.
+    static final int LONG = 2000;
+
     private static final String CUT = "…";
 
     private Excerpt() {
@@ -35,9 +38,9 @@ final class Excerpt {
         start = Math.min(start, first);
         final var cutStart = first - start > BEFORE;
         if (cutStart) {
-            start = first - BEFORE;
+            start = whole(line, first - BEFORE);
         }
-        final var end = Math.min(line.length(), start + LENGTH);
+        final var end = whole(line, Math.min(line.length(), start + LENGTH));
         final var pieces = new ArrayList<Piece>();
         if (cutStart) {
             pieces.add(new Piece(CUT, false));
@@ -62,6 +65,21 @@ final class Excerpt {
             pieces.add(new Piece(CUT, false));
         }
         return List.copyOf(pieces);
+    }
+
+    /// Cuts a line at its end if it is long, for a tooltip.
+    ///
+    /// @param line the line
+    /// @return the line without the white space around it, at most [#LONG] characters and `…` of it
+    static String start(final String line) {
+        final var text = line.strip();
+        return text.length() <= LONG ? text : text.substring(0, whole(text, LONG)) + CUT;
+    }
+
+    // moves a cut within a character of two units before it
+    private static int whole(final String line, final int cut) {
+        return cut > 0 && cut < line.length() && Character.isSurrogatePair(line.charAt(cut - 1), line.charAt(cut))
+                ? cut - 1 : cut;
     }
 
     /// A piece of an excerpt.

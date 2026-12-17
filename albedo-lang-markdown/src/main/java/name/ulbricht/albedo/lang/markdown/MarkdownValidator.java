@@ -6,7 +6,9 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -21,12 +23,16 @@ import name.ulbricht.albedo.spi.Validator;
 /// Warns about what a Markdown text probably does not mean: a link to a label that no definition has, a label
 /// defined twice, a code block that is never closed, a heading more than one level below the one before, a row of a
 /// table with another number of cells than its header, a link to an anchor that no heading has, and a link to a file
-/// in the same folder that does not exist. Markdown has no errors: every text is shown somehow.
+/// in the same folder that does not exist. Only the first hundred links to missing anchors get a fix with the closest
+/// one. Markdown has no errors: every text is shown somehow.
 final class MarkdownValidator implements Validator {
 
     private static final Pattern SCHEME = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*:.*");
 
     private static final Pattern ID = Pattern.compile("\\b(?:id|name)\\s*=\\s*[\"']([^\"']+)[\"']");
+
+    // how many broken anchors are compared with all anchors to suggest the closest one
+    private static final int MAX_SUGGESTIONS = 100;
 
     @Override
     public List<Diagnostic> validate(final String text) {
@@ -69,20 +75,20 @@ final class MarkdownValidator implements Validator {
     private static void fences(final Document document, final List<Diagnostic> diagnostics) {
         Entry open = null;
         for (final var entry : document.lines()) {
-            switch (entry.line().kind()) {
-                case FENCE_OPEN -> open = entry;
-                case FENCE_CLOSE -> open = null;
-                default -> {
-                    // other lines neither open nor close a fence
-                }
+            final var kind = entry.line().innermost().kind();
+            if (kind == Kind.FENCE_OPEN) {
+                open = entry;
+            } else if (kind != Kind.FENCE_CODE) {
+                // the line that closes it, or one after the list item that holds it
+                open = null;
             }
         }
         if (open != null) {
-            final var line = open.line();
+            final var line = open.line().innermost();
             final var fence = open.text().substring(line.markerStart(), line.markerEnd());
             final var text = document.text();
             final var insert = (text.endsWith("\n") || text.isEmpty() ? "" : "\n")
-                    + open.text().substring(0, line.markerStart()) + fence + "\n";
+                    + open.text().substring(0, line.markerStart()).replaceAll("[^\t]", " ") + fence + "\n";
             diagnostics.add(new Diagnostic(open.offset() + line.markerStart(), fence.length(), Severity.WARNING,
                     Texts.get("warning.openFence")).withFixes(
                             Fix.insert(Texts.get("fix.closeFence"), text.length(), insert)));
@@ -143,23 +149,32 @@ final class MarkdownValidator implements Validator {
     private static void links(final Document document, final ValidationContext context,
             final List<Diagnostic> diagnostics) {
         final var labels = new HashSet<String>();
-        final var ids = new HashSet<String>(Slugs.anchors(document.headings()));
+        final var anchors = new LinkedHashSet<String>(Slugs.anchors(document.headings()));
         for (final var entry : document.lines()) {
             switch (entry.line().kind()) {
                 case DEFINITION -> labels.add(Document.label(entry));
                 case HTML, TEXT, ITEM, QUOTE, HEADING, TABLE_ROW -> ID.matcher(entry.text()).results()
-                        .forEach(match -> ids.add(match.group(1)));
+                        .forEach(match -> anchors.add(match.group(1)));
                 default -> {
                     // no labels or anchors
                 }
             }
         }
-        final var siblings = context.fileName().isPresent() ? Set.copyOf(context.siblings()) : null;
-        final var anchors = List.copyOf(ids);
+        var broken = 0;
+        Set<String> siblings = null;
+        if (context.fileName().isPresent()) {
+            // a link may lead to a folder, also without a slash at its end
+            siblings = new HashSet<>(context.siblings());
+            siblings.addAll(context.folders());
+        }
         for (final var entry : document.lines()) {
             final var line = entry.line();
             final int from;
             final int to;
+            final var inner = line.innermost().kind();
+            if (inner == Kind.FENCE_OPEN || inner == Kind.HTML || inner == Kind.COMMENT) {
+                continue;
+            }
             switch (line.kind()) {
                 case TEXT, ITEM, QUOTE, HEADING, TABLE_ROW -> {
                     from = line.contentStart();
@@ -169,7 +184,7 @@ final class MarkdownValidator implements Validator {
                     continue;
                 }
             }
-            for (final var link : Inlines.scan(entry.text(), from, Math.max(from, to), null).links()) {
+            for (final var link : Inlines.scan(entry.text(), from, to, null).links()) {
                 final var offset = entry.offset() + link.targetStart();
                 final var length = link.targetEnd() - link.targetStart();
                 final var target = link.target(entry.text());
@@ -181,7 +196,11 @@ final class MarkdownValidator implements Validator {
                         diagnostics.add(undefined(document, target, offset, length));
                     }
                 } else if (target.startsWith("#") && target.length() > 1) {
-                    anchor(target.substring(1), anchors, offset, diagnostics);
+                    final var anchor = target.substring(1);
+                    if (!exists(anchor, anchors)) {
+                        broken++;
+                        diagnostics.add(missing(anchor, offset, broken <= MAX_SUGGESTIONS ? anchors : Set.of()));
+                    }
                 } else if (siblings != null) {
                     file(target, siblings, context.fileName().get(), offset, length, diagnostics);
                 }
@@ -198,16 +217,31 @@ final class MarkdownValidator implements Validator {
                         separator + "[" + target + "]: <>\n"));
     }
 
-    private static void anchor(final String anchor, final List<String> anchors, final int offset,
-            final List<Diagnostic> diagnostics) {
-        if (anchors.contains(anchor) || anchors.contains(decode(anchor))) {
-            return;
-        }
+    /// Tells whether an anchor exists; `#top` always leads to the top of the page.
+    private static boolean exists(final String anchor, final Set<String> anchors) {
+        return anchor.equalsIgnoreCase("top") || anchors.contains(anchor) || anchors.contains(decode(anchor));
+    }
+
+    /// Warns about a link to an anchor that does not exist and suggests the closest of some others.
+    private static Diagnostic missing(final String anchor, final int offset, final Set<String> anchors) {
         final var diagnostic = new Diagnostic(offset, anchor.length() + 1, Severity.WARNING,
                 Texts.format("warning.anchor", anchor));
-        final var closest = anchors.stream().min(Comparator.comparingInt(other -> distance(anchor, other)));
-        diagnostics.add(closest.map(other -> diagnostic.withFixes(Fix.replace(Texts.format("fix.anchor", other),
-                offset + 1, anchor.length(), other))).orElse(diagnostic));
+        return closest(anchor, anchors).map(other -> diagnostic.withFixes(Fix.replace(
+                Texts.format("fix.anchor", other), offset + 1, anchor.length(), other))).orElse(diagnostic);
+    }
+
+    /// Returns the anchor with the smallest distance, the first one of several.
+    private static Optional<String> closest(final String anchor, final Set<String> anchors) {
+        var limit = Integer.MAX_VALUE / 2;
+        String closest = null;
+        for (final var other : anchors) {
+            final var distance = distance(anchor, other, limit);
+            if (distance < limit) {
+                limit = distance;
+                closest = other;
+            }
+        }
+        return Optional.ofNullable(closest);
     }
 
     private static void file(final String target, final Set<String> siblings, final String own, final int offset,
@@ -255,22 +289,39 @@ final class MarkdownValidator implements Validator {
         return a < 0 ? b : b < 0 ? a : Math.min(a, b);
     }
 
-    /// Returns the edit distance of Levenshtein between two texts.
-    private static int distance(final String a, final String b) {
+    /// Returns the edit distance of Levenshtein between two texts, or the limit if it is not smaller. The rows of the
+    /// calculation end where the distance reaches the limit, and no row follows one that is there everywhere.
+    private static int distance(final String a, final String b, final int limit) {
+        if (Math.abs(a.length() - b.length()) >= limit) {
+            return limit;
+        }
         var previous = new int[b.length() + 1];
+        var current = new int[b.length() + 1];
         for (var j = 0; j <= b.length(); j++) {
             previous[j] = j;
         }
         for (var i = 1; i <= a.length(); i++) {
-            final var current = new int[b.length() + 1];
-            current[0] = i;
-            for (var j = 1; j <= b.length(); j++) {
+            final var from = Math.max(1, i - limit + 1);
+            final var to = Math.min(b.length(), i + limit - 1);
+            current[from - 1] = from == 1 ? i : limit;
+            var smallest = limit;
+            for (var j = from; j <= to; j++) {
                 final var cost = a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1;
                 current[j] = Math.min(Math.min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+                // what is left of the texts differs at least by the difference of its lengths
+                smallest = Math.min(smallest, current[j] + Math.abs(a.length() - i - b.length() + j));
             }
+            if (to < b.length()) {
+                current[to + 1] = limit;
+            }
+            if (smallest >= limit) {
+                return limit;
+            }
+            final var swap = previous;
             previous = current;
+            current = swap;
         }
-        return previous[b.length()];
+        return Math.min(limit, previous[b.length()]);
     }
 
 }

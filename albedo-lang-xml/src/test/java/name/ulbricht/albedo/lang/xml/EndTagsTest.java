@@ -1,7 +1,9 @@
 package name.ulbricht.albedo.lang.xml;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -38,6 +40,19 @@ final class EndTagsTest {
         assertEquals(Optional.of("a>"), complete("<a>x < y >", "</"), "a tag without a name opens nothing");
         assertEquals(Optional.empty(), complete("</"));
         assertEquals(Optional.empty(), new EndTags().complete(_ -> "<a>x", 0, 4), "no trigger before the caret");
+    }
+
+    @Test
+    void nothingIsCompletedBeforeAName() {
+        assertEquals(Optional.empty(), complete("<b>text</b>"));
+        assertEquals(Optional.empty(), complete("<\u00E4>text</\u00E4>"));
+        assertEquals(Optional.of("b>"), complete("<b>text</ more"));
+    }
+
+    @Test
+    void aVeryLongLineIsCompletedQuickly() {
+        final var line = "<r>" + "<a></a>".repeat(200_000) + "</";
+        assertEquals(Optional.of("r>"), assertTimeoutPreemptively(Duration.ofSeconds(20), () -> complete(line)));
     }
 
     @Test

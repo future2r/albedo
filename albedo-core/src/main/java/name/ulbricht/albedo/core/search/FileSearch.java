@@ -29,8 +29,8 @@ import name.ulbricht.albedo.spi.Language;
 /// system hides) and what the [FileFilter] leaves out are skipped, a folder that is left out is not entered. Then the
 /// files are searched one after the other, in the order of their paths. Each file is read with the same rules for its
 /// charset as when it is opened, those of [DocumentReader] with the EditorConfig files. Binary files, files larger
-/// than [#MAX_FILE_SIZE] and files that cannot be read are skipped and counted. An open document is searched in the
-/// text of its editor instead of its file.
+/// than [#MAX_FILE_SIZE], files that cannot be read and files with a line too long for the regular expression are
+/// skipped and counted. An open document is searched in the text of its editor instead of its file.
 ///
 /// Inside a task the search reports how many files are done and stops when the task is cancelled. It stops after
 /// [#MAX_MATCHES] matches.
@@ -106,8 +106,15 @@ public final class FileSearch {
                 }
                 lines = read.get();
             }
-            // one more than is taken tells that there are more
-            var matches = Search.all(lines, pattern, this.maxMatches - found + 1);
+            List<Match> matches;
+            try {
+                // one more than is taken tells that there are more
+                matches = Search.all(lines, pattern, this.maxMatches - found + 1);
+            } catch (StackOverflowError _) {
+                // some expressions need more stack the longer the line is
+                skipped.add(new Skipped(file, Skipped.Reason.LINE_TOO_LONG));
+                continue;
+            }
             if (matches.isEmpty()) {
                 continue;
             }

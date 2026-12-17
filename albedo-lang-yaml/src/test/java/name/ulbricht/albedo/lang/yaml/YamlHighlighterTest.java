@@ -45,6 +45,16 @@ final class YamlHighlighterTest {
     }
 
     @Test
+    void aFurtherLineOfAPlainValueIsAStringWhateverItStartsWith() {
+        for (final var line : List.of("  \"foo\" to", "  *b* c", "  [b] c", "  `b` c", "  | b", "  %b")) {
+            final var first = this.highlighter.highlight("a: run", this.highlighter.initialState());
+            final var second = this.highlighter.highlight(line, first.next());
+            assertEquals(List.of(new Token(2, line.length() - 2, TokenType.STRING)), second.tokens(), line);
+            assertEquals(first.next(), second.next(), "a third line may follow");
+        }
+    }
+
+    @Test
     void anchorsAliasesTagsAndMarkers() {
         assertEquals(List.of(new Token(0, 1, TokenType.NAME), new Token(1, 1, TokenType.OPERATOR),
                 new Token(3, 2, TokenType.ATTRIBUTE), new Token(6, 5, TokenType.KEYWORD),
@@ -54,6 +64,13 @@ final class YamlHighlighterTest {
         assertEquals(List.of(new Token(0, 3, TokenType.KEYWORD), new Token(4, 3, TokenType.COMMENT)),
                 tokens("--- # c"));
         assertEquals(List.of(new Token(0, 9, TokenType.KEYWORD)), tokens("%YAML 1.2"));
+    }
+
+    @Test
+    void aTagInAngleBracketsIsOneToken() {
+        assertEquals(List.of(new Token(0, 1, TokenType.NAME), new Token(1, 1, TokenType.OPERATOR),
+                new Token(3, 24, TokenType.KEYWORD), new Token(28, 2, TokenType.NUMBER)),
+                tokens("t: !<tag:yaml.org,2002:str> 12"));
     }
 
     @Test

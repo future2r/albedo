@@ -19,8 +19,9 @@ import name.ulbricht.albedo.spi.Validator;
 /// when the file has no byte order mark; new files are UTF-8, the default of XML.
 public final class XmlLanguage implements Language {
 
-    // a line that ends with a start tag, not with an empty-element tag
-    private static final Pattern OPENS = Pattern.compile("<[A-Za-z_:][-\\w.:]*(?:\\s[^<>]*)?(?<!/)>\\s*$");
+    // a line that ends with a start tag, not with an empty-element tag; its name as Names knows it
+    private static final Pattern OPENS = Pattern.compile("<[A-Za-z_:[^\\x00-\\x7F]][-\\w.:[^\\x00-\\x7F]]*"
+            + "(?:\\s[^<>]*)?(?<!/)>\\s*$");
     // the end of a line up to the caret where a quote starts a value: after the = of an attribute
     private static final Pattern VALUE = Pattern.compile("=\\s*$");
     // the document type or the root element of HTML, not an element whose name only starts with html

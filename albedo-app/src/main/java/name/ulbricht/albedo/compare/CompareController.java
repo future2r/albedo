@@ -163,8 +163,9 @@ final class CompareController {
         final var comparison = this.model.comparisonProperty().get();
         final var colours = colours();
         final var hunks = comparison.hunks();
+        final var line = lineHeight();
         for (var index = 0; index < hunks.size(); index++) {
-            final var band = band(comparison, hunks.get(index), height);
+            final var band = band(comparison, hunks.get(index), line, height);
             final var colour = colours.getOrDefault(kind(hunks.get(index)), Color.GRAY);
             graphics.setFill(colour);
             graphics.fillRect(0, band[0], BAR, band[1] - band[0]);
@@ -187,8 +188,7 @@ final class CompareController {
     /// Returns where a block is in the overview: top and bottom on the left, top and bottom on the right.
     /// A text that fits into the overview is drawn at the height of its lines, so that its blocks lie next to their
     /// lines while the editors are not scrolled; a longer text is drawn shrunk to the height of the overview.
-    private double[] band(final Comparison comparison, final Hunk hunk, final double height) {
-        final var line = lineHeight();
+    private double[] band(final Comparison comparison, final Hunk hunk, final double line, final double height) {
         final var top = Optional.ofNullable(this.document.area().getContentPadding()).map(Insets::getTop).orElse(0.0);
         final var diskScale = Math.min(line, (height - top) / Math.max(1, comparison.diskSize()));
         final var documentScale = Math.min(line, (height - top) / Math.max(1, comparison.documentSize()));
@@ -217,8 +217,9 @@ final class CompareController {
         final var width = this.canvas.getWidth();
         final var share = width <= 0 ? 0 : Math.clamp(event.getX() / width, 0, 1);
         final var hunks = comparison.hunks();
+        final var line = lineHeight();
         for (var index = 0; index < hunks.size(); index++) {
-            final var band = band(comparison, hunks.get(index), this.canvas.getHeight());
+            final var band = band(comparison, hunks.get(index), line, this.canvas.getHeight());
             final var top = band[0] + (band[2] - band[0]) * share;
             final var bottom = band[1] + (band[3] - band[1]) * share;
             if (event.getY() >= top - 1 && event.getY() <= bottom + 1) {

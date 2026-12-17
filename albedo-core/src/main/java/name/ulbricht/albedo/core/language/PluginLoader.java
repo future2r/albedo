@@ -62,15 +62,6 @@ final class PluginLoader {
     private PluginLoader() {
     }
 
-    /// Loads the plugins of a folder, none of them switched off. A folder that does not exist has no plugins.
-    ///
-    /// @param folder the plugin folder
-    /// @param builtIn the languages of the application, whose identifiers a plugin may not use again
-    /// @return the plugins
-    static Result load(final Path folder, final Collection<? extends Language> builtIn) {
-        return load(folder, builtIn, Set.of());
-    }
-
     /// Loads the plugins of a folder. A folder that does not exist has no plugins. A plugin that is switched off is
     /// neither resolved nor instantiated, so none of its code runs; only its module descriptors are read, and it
     /// takes no part in the checks for modules and languages that come twice.

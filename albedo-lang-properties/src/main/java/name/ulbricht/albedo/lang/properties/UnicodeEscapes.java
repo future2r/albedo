@@ -11,7 +11,7 @@ import name.ulbricht.albedo.spi.CharacterEscaper;
 /// `Properties.load` reads them.
 ///
 /// Comments are escaped too, although `Properties.load` reads no escapes there: the characters are kept, and the
-/// command back to characters restores them.
+/// command back to characters restores them, except for a backslash right before such a character, which is lost.
 final class UnicodeEscapes implements CharacterEscaper {
 
     private static final HexFormat HEX = HexFormat.of().withUpperCase();
@@ -35,7 +35,7 @@ final class UnicodeEscapes implements CharacterEscaper {
     }
 
     /// Replaces the escapes of characters that are not ASCII by the characters; escapes of ASCII characters stay,
-    /// because they may be needed, such as `=` for `=` in a key.
+    /// because they may be needed, such as the one of `=` (U+003D) in a key.
     ///
     /// @param text the text
     /// @return the text with characters in place of their Unicode escapes

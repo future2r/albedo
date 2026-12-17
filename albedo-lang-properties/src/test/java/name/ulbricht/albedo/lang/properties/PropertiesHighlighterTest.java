@@ -43,6 +43,14 @@ final class PropertiesHighlighterTest {
     }
 
     @Test
+    void anEscapedCharacterOfTwoHalvesIsNotTorn() {
+        assertEquals(List.of(new Token(0, 3, TokenType.ESCAPE), new Token(3, 1, TokenType.NAME),
+                new Token(4, 1, TokenType.OPERATOR), new Token(5, 3, TokenType.ESCAPE)),
+                tokens("\\😀a=\\😀"));
+        assertEquals("😀a\t", Syntax.unescape("\\😀\\a\\t"));
+    }
+
+    @Test
     void aBackslashAtTheEndJoinsTheNextLine() {
         final var first = this.highlighter.highlight("key = one \\", this.highlighter.initialState());
         assertEquals(new Token(10, 1, TokenType.PUNCTUATION), first.tokens().getLast());
@@ -61,6 +69,16 @@ final class PropertiesHighlighterTest {
                 this.highlighter.highlight(" = v", separator.next()).tokens());
         final LineResult empty = this.highlighter.highlight("", PropertiesHighlighter.Part.VALUE);
         assertEquals(PropertiesHighlighter.Part.START, empty.next(), "an empty line ends the entry");
+    }
+
+    @Test
+    void aLineThatHoldsOnlyABackslashJoinsNothing() {
+        final var first = this.highlighter.highlight("  \\", this.highlighter.initialState());
+        assertEquals(List.of(new Token(2, 1, TokenType.PUNCTUATION)), first.tokens());
+        assertEquals(List.of(new Token(0, 6, TokenType.COMMENT)),
+                this.highlighter.highlight("# note", first.next()).tokens());
+        final var value = this.highlighter.highlight("\\", PropertiesHighlighter.Part.VALUE);
+        assertEquals(PropertiesHighlighter.Part.VALUE, value.next(), "within a value it joins the next line");
     }
 
     private List<Token> tokens(final String line) {

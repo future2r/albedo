@@ -8,6 +8,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.ResourceBundle;
 import java.util.Set;
@@ -56,7 +57,7 @@ final class HtmlLanguageTest {
 
     @Test
     void aMetaElementNamesTheCharset() {
-        assertEquals(Optional.of(StandardCharsets.ISO_8859_1),
+        assertEquals(Optional.of(WINDOWS_1252),
                 this.language.declaredCharset(bytes("<html><head><meta charset=\"ISO-8859-1\">")));
         assertEquals(Optional.of(WINDOWS_1252), this.language.declaredCharset(bytes(
                 "<meta http-equiv=\"Content-Type\" content=\"text/html; charset=windows-1252\">")));
@@ -69,6 +70,36 @@ final class HtmlLanguageTest {
                 bytes(" ".repeat(Prescan.LIMIT) + "<meta charset=latin1>")), "too late");
         assertEquals(Optional.of(WINDOWS_1252), this.language.fallbackCharset());
         assertEquals(StandardCharsets.UTF_8, this.language.defaultCharset());
+    }
+
+    @Test
+    void aLabelMeansWhatItMeansToABrowser() {
+        final var labels = Map.of("windows-1252", List.of("iso-8859-1", "Latin1", "iso88591", "us-ascii", "x-cp1252"),
+                "windows-1254", List.of("iso-8859-9", "latin5"), "GBK", List.of("gb2312"),
+                "windows-31j", List.of("shift_jis", "sjis"),
+                "x-windows-949", List.of("euc-kr", "ks_c_5601-1987", "windows-949"),
+                "x-windows-874", List.of("iso-8859-11", "tis-620", "windows-874"), "ISO-8859-15", List.of("latin9"));
+        labels.forEach((charset, names) -> names.forEach(name -> assertEquals(Optional.of(charset),
+                this.language.declaredCharset(bytes("<meta charset=" + name + ">")).map(Charset::name), name)));
+    }
+
+    @Test
+    void theLabelOfASavedFileIsReadAsItsCharset() {
+        for (final var name : List.of("windows-1252", "windows-1254", "GBK", "windows-31j", "x-windows-949",
+                "x-windows-874", "ISO-8859-15", "Big5", "GB18030", "EUC-JP", "KOI8-R")) {
+            final var charset = Charset.forName(name);
+            assertEquals(Optional.of(charset), this.language.declaredCharset(
+                    this.language.declareCharset("<p>x", charset).getBytes(charset)), name);
+        }
+        assertEquals("<meta charset=\"windows-949\">\n<p>x",
+                this.language.declareCharset("<p>x", Charset.forName("x-windows-949")), "a name browsers know");
+        final var same = "<meta charset=latin1>";
+        assertEquals(same, this.language.declareCharset(same, WINDOWS_1252), "a browser reads it so");
+        final var text = "<p>\u00E4\u00DF\u00FF";
+        final var latin = StandardCharsets.ISO_8859_1;
+        final var saved = this.language.declareCharset(text, latin);
+        final var bytes = saved.getBytes(latin);
+        assertEquals(saved, new String(bytes, this.language.declaredCharset(bytes).orElseThrow()));
     }
 
     @Test
@@ -102,9 +133,20 @@ final class HtmlLanguageTest {
         final var declared = this.language.declareCharset(text, latin);
         assertEquals("<head>\n  <meta charset=\"ISO-8859-1\">\n" + style + "\n<meta charset=\"ISO-8859-1\">\n</head>",
                 declared);
-        assertEquals(Optional.of(latin), this.language.declaredCharset(declared.getBytes(latin)));
+        assertEquals(Optional.of(WINDOWS_1252), this.language.declaredCharset(declared.getBytes(latin)));
         assertEquals(text.replace("utf-8", "UTF-8"), this.language.declareCharset(text.replace("utf-8", "latin1"),
                 StandardCharsets.UTF_8), "UTF-8 needs no declaration at the start");
+    }
+
+    @Test
+    void whereNoMetaElementCanBeReadOnlyOneIsAdded() {
+        final var latin = StandardCharsets.ISO_8859_1;
+        final var before = "<!--" + "x".repeat(Prescan.LIMIT) + "-->\n<html>\n<head>\n";
+        var text = before + "  <title>x</title>\n</head>";
+        for (final var charset : List.of(latin, latin, WINDOWS_1252, Charset.forName("Big5"))) {
+            text = this.language.declareCharset(text, charset);
+        }
+        assertEquals(before + "  <meta charset=\"Big5\">\n  <title>x</title>\n</head>", text);
     }
 
     @Test

@@ -19,9 +19,9 @@ import org.xml.sax.SAXParseException;
 import org.xml.sax.ext.DefaultHandler2;
 
 /// Checks with the XML parser of the JDK whether a text is well-formed. Nothing is loaded from outside: neither an
-/// external document type nor external entities, and the limits of secure processing apply, except the one on the
-/// depth of elements, which a deep but harmless document would break. With a schema, the same parser also reports the
-/// errors of validity.
+/// external document type nor external entities, and the limits of secure processing apply, except those on the depth
+/// of elements and the number of their attributes, which a large but harmless document would break. With a schema, the
+/// same parser also reports the errors of validity.
 final class Wellformedness {
 
     // the system identifier of the text, which tells its positions from those in the replacement text of an entity
@@ -70,8 +70,9 @@ final class Wellformedness {
             factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
             schema.ifPresent(factory::setSchema);
             final var parser = factory.newSAXParser();
-            // no limit; the limits on the expansion of entities stay
+            // no limits; those on the expansion of entities stay
             parser.setProperty("jdk.xml.maxElementDepth", "0");
+            parser.setProperty("jdk.xml.elementAttributeLimit", "0");
             if (schema.isPresent()) {
                 // the schema is given: the hints in the text load nothing more, neither schemas nor document types
                 parser.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");

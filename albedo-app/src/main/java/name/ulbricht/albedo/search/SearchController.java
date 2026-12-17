@@ -213,8 +213,14 @@ final class SearchController {
             setTooltip(null);
             if (empty || row == null) {
                 setGraphic(null);
+                setAccessibleText(null);
                 return;
             }
+            // the labels are its graphic, which a screen reader does not read
+            setAccessibleText(switch (row) {
+                case FileRow(final var file) -> SearchController.this.model.accessibleText(file);
+                case LineRow(_, final var line) -> SearchViewModel.accessibleText(line);
+            });
             setGraphic(switch (row) {
                 case FileRow(final var file) -> file(file);
                 case LineRow(_, final var line) -> line(line);
@@ -259,7 +265,7 @@ final class SearchController {
                 label.getStyleClass().add(piece.match() ? "search-hit" : "search-text");
                 box.getChildren().add(label);
             }
-            setTooltip(new Tooltip(line.text().strip()));
+            setTooltip(new Tooltip(Excerpt.start(line.text())));
             return box;
         }
     }

@@ -11,7 +11,8 @@ import name.ulbricht.albedo.spi.Formatter;
 /// `key: value` with a colon), and comments, blank lines and the names of sections stay as they are. Sections, keys
 /// and values never change, so a program reads the same; lines that are not valid stay too. Lines in which a value
 /// goes on keep their indentation, which makes them go on. An INI entry with both `=` and `:` stays as written: Windows
-/// separates at the `=`, Python at the first of them, so white space next to either may belong to a key or a value.
+/// separates at the `=`, Python at the first of them, so white space next to either may belong to a key or a value. So
+/// does an entry without white space after its colon, which may be a path or an address, such as `C:\Tools`.
 final class IniFormatter implements Formatter {
 
     /// Aligns the separators of a block, that is entries without anything else between them.
@@ -56,9 +57,12 @@ final class IniFormatter implements Formatter {
             // which one separates depends on the program, so white space next to either may count
             return written;
         }
+        final var separator = text.charAt(entry.separator());
+        if (separator == ':' && entry.valueStart() == entry.separator() + 1) {
+            return written;
+        }
         final var key = entry.key();
         final var padding = " ".repeat(Math.max(0, width - key.length()));
-        final var separator = text.charAt(entry.separator());
         final var head = separator == ':' ? key + ":" + padding : key + padding + " " + separator;
         return entry.value().isEmpty() ? head : head + " " + entry.value();
     }

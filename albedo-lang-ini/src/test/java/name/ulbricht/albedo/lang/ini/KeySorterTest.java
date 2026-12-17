@@ -51,6 +51,15 @@ final class KeySorterTest {
     }
 
     @Test
+    void anEntryMovesWithTheLinesItsValueGoesOnInAfterBlankLines() {
+        assertEquals("[o]\na = 2\nb =\n  1\n\n; note\n\n  3: x\n\nd = 5\n",
+                KeySorter.sort("[o]\nb =\n  1\n\n; note\n\n  3: x\na = 2\n\nd = 5\n", Dialect.INI),
+                "the blank line after the block stays");
+        assertEquals("b = 1\n\n; about a\na = 2", KeySorter.sort("b = 1\n\n; about a\na = 2", Dialect.INI));
+        assertEquals("b = 1\n\n  a = 2", KeySorter.sort("b = 1\n\n  a = 2", Dialect.EDITORCONFIG));
+    }
+
+    @Test
     void theSortIgnoresCaseAndIsStable() {
         assertEquals("a=2\nB=1\nb=3", KeySorter.sort("B=1\na=2\nb=3", Dialect.INI));
     }

@@ -16,10 +16,6 @@
     <name>Albedo Distribution</name>
     <description>Albedo with its language plugins: started with exec:exec, packaged with jlink and jpackage</description>
 
-    <properties>
-        <exec.skip>false</exec.skip>
-    </properties>
-
     <!--
         The application and every language module; only this module may depend on the language modules. They are
         "provided": not on the module path of the application, but copied into its plugin folder.
@@ -244,7 +240,6 @@
                                 <configuration>
                                     <executable>jlink</executable>
                                     <!-- one string, so that an empty ${jlink.options} adds no argument -->
-                                    <arguments combine.self="override"/>
                                     <commandlineArgs>--module-path "${project.build.directory}/modules" --add-modules ${jlink.modules} ${jlink.options} --strip-debug --no-header-files --no-man-pages --output "${project.build.directory}/image"</commandlineArgs>
                                 </configuration>
                             </execution>
@@ -257,7 +252,6 @@
                                 <configuration>
                                     <executable>jpackage</executable>
                                     <!-- one string, so that empty ${app.icon.args} and ${app.content.args} add no argument -->
-                                    <arguments combine.self="override"/>
                                     <commandlineArgs>--type app-image --name "${app.name}" --app-version ${app.version} --description "${project.parent.description}" ${app.icon.args} ${app.content.args} --runtime-image "${project.build.directory}/image" --module ${main.module}/${main.class} --dest "${project.build.directory}/dist"</commandlineArgs>
                                 </configuration>
                             </execution>

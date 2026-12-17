@@ -3,8 +3,8 @@ package name.ulbricht.albedo.lang.yaml;
 import java.util.ArrayList;
 import java.util.List;
 
-/// The escapes of scalars in double quotes: `\n`, `\t`, `\"`, `\\`, `\x41`, `€`, `\U0001F600` and the others
-/// YAML 1.2 knows, and a backslash at the end of a line, which joins it with the next one.
+/// The escapes of scalars in double quotes: `\n`, `\t`, `\"`, `\\`, `\x41`, `\U0001F600`, a small `u` with four
+/// digits, and the others YAML 1.2 knows, and a backslash at the end of a line, which joins it with the next one.
 final class Escapes {
 
     private static final long MAX_CODE_POINT = Character.MAX_CODE_POINT;
@@ -106,9 +106,9 @@ final class Escapes {
             case 'r' -> "\r";
             case 'e' -> "\u001B";
             case 'N' -> "\u0085";
-            case '_' -> " ";
-            case 'L' -> " ";
-            case 'P' -> " ";
+            case '_' -> "\u00A0";
+            case 'L' -> "\u2028";
+            case 'P' -> "\u2029";
             default -> String.valueOf(letter);
         };
     }

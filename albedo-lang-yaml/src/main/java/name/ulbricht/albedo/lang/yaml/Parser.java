@@ -21,7 +21,12 @@ import name.ulbricht.albedo.spi.Severity;
 /// collections in brackets, scalars in every style, block scalars with `|` and `>`, anchors, aliases and tags, explicit
 /// keys with `?`, directives and several documents in a stream. An error does not stop it: a line that does not fit
 /// is reported and skipped, and the parser goes on with the next one, so the tree holds everything around the error.
+/// Only a node nested deeper than [#MAX_DEPTH] ends the reading. A flow collection as the key of a block mapping, such
+/// as `[a, b]: c`, is not supported and reported as an error.
 final class Parser {
+
+    /// How deep collections may be nested; what works on the tree calls itself for every level.
+    static final int MAX_DEPTH = 500;
 
     private static final int SHOWN = 20;
     private static final Pattern VERSION = Pattern.compile("(\\d+)\\.(\\d+)");
@@ -35,6 +40,9 @@ final class Parser {
     private final Map<String, Integer> anchors = new HashMap<>();
     private int index;
     private boolean lost;
+    // how many collections are open, and whether there were too many
+    private int depth;
+    private boolean stopped;
 
     private Parser(final String text) {
         this.text = text;
@@ -98,6 +106,22 @@ final class Parser {
         int line(final int offset) {
             final var found = Arrays.binarySearch(this.lineStarts, offset);
             return found >= 0 ? found : -found - 2;
+        }
+
+        /// Returns the header of a block scalar, which an anchor or a tag may stand before, also on a line above.
+        ///
+        /// @param scalar a scalar with `|` or `>`
+        /// @return the piece of its header
+        Lexeme header(final Node.Scalar scalar) {
+            var line = line(scalar.start());
+            while (true) {
+                for (final var lexeme : this.lines.get(line)) {
+                    if (lexeme.kind() == Lexeme.Kind.HEADER && lexeme.start() >= scalar.start()) {
+                        return lexeme;
+                    }
+                }
+                line++;
+            }
         }
     }
 
@@ -244,7 +268,7 @@ final class Parser {
                 if (!version.matches() || !"1".equals(version.group(1))) {
                     error(directive.start(), directive.lexeme().length(),
                             Texts.format("error.version", words.length > 1 ? words[1] : ""));
-                } else if (Integer.parseInt(version.group(2)) > 2) {
+                } else if (!version.group(2).matches("0*[0-2]")) {
                     warning(directive.start(), directive.lexeme().length(),
                             Texts.format("warning.version", words[1]));
                 }
@@ -259,9 +283,31 @@ final class Parser {
 
     // the value after an indicator on a line, whose node is indented by n
     private Node value(final int n, final int line, final Context context) {
-        if (!inDocument()) {
+        if (!inDocument() || tooDeep()) {
             return null;
         }
+        this.depth++;
+        try {
+            return valueHere(n, line, context);
+        } finally {
+            this.depth--;
+        }
+    }
+
+    // whether the next piece is nested too deeply, which is reported and ends the reading
+    private boolean tooDeep() {
+        if (this.depth < MAX_DEPTH) {
+            return false;
+        }
+        final var head = peek();
+        error(head.start(), head.lexeme().length(), Texts.get("error.depth"));
+        this.lost = true;
+        this.stopped = true;
+        this.index = this.lexes.size();
+        return true;
+    }
+
+    private Node valueHere(final int n, final int line, final Context context) {
         final var head = peek();
         if (keyAhead()) {
             if (head.line() == line && context == Context.VALUE) {
@@ -273,7 +319,7 @@ final class Parser {
             }
             return null;
         }
-        final var properties = properties();
+        final var properties = properties(true);
         if (!inDocument()) {
             return empty(properties);
         }
@@ -324,7 +370,7 @@ final class Parser {
         final var start = peek();
         return switch (start.kind()) {
             case OPEN -> flow(properties);
-            case ALIAS -> alias();
+            case ALIAS -> alias(properties);
             case HEADER -> blockScalar(properties);
             case PLAIN, RESERVED -> plain(n, properties, false);
             case SINGLE, DOUBLE -> quoted(properties);
@@ -436,10 +482,10 @@ final class Parser {
 
     // a key on one line: its properties and a scalar or an alias
     private Node key() {
-        final var properties = properties();
+        final var properties = properties(false);
         final var scalar = peek();
         if (scalar.kind() == Lexeme.Kind.ALIAS) {
-            return alias();
+            return alias(properties);
         }
         next();
         final var style = switch (scalar.kind()) {
@@ -464,9 +510,11 @@ final class Parser {
                 && this.lexes.get(ahead).lexeme().key();
     }
 
-    private Properties properties() {
+    // the anchors and tags before a node; in a block collection, those before a key on a line below belong to the key
+    private Properties properties(final boolean block) {
         Properties properties = null;
-        while (is(Lexeme.Kind.ANCHOR) || is(Lexeme.Kind.TAG)) {
+        while ((is(Lexeme.Kind.ANCHOR) || is(Lexeme.Kind.TAG))
+                && !(block && properties != null && peek().first() && keyAhead())) {
             final var property = next();
             var anchor = properties != null ? properties.anchor() : "";
             if (property.kind() == Lexeme.Kind.ANCHOR) {
@@ -488,8 +536,12 @@ final class Parser {
                 : new Node.Scalar(properties.start(), properties.end(), properties.anchor(), Node.Style.EMPTY, "");
     }
 
-    private Node.Alias alias() {
+    // an alias, which cannot have an anchor or a tag of its own
+    private Node.Alias alias(final Properties properties) {
         final var alias = next();
+        if (properties != null) {
+            error(alias.start(), alias.lexeme().length(), Texts.get("error.aliasProperties"));
+        }
         final var name = this.text.substring(alias.start() + 1, alias.end());
         if (!this.anchors.containsKey(name)) {
             error(alias.start(), alias.lexeme().length(), Texts.format("error.alias", name));
@@ -547,12 +599,21 @@ final class Parser {
         final var single = first.kind() == Lexeme.Kind.SINGLE;
         if (last.lexeme().open()) {
             this.lost = true;
-            error(first.start(), 1, Texts.get("error.string"),
-                    Fix.insert(Texts.get("fix.closeQuote"), first.end(), single ? "'" : "\""));
+            error(first.start(), 1, Texts.get("error.string"), Fix.insert(Texts.get("fix.closeQuote"), first.end(),
+                    single ? "'" : dangling(first) ? "\\\"" : "\""));
         }
         return new Node.Scalar(properties != null ? properties.start() : first.start(), last.end(),
                 properties != null ? properties.anchor() : "", single ? Node.Style.SINGLE : Node.Style.DOUBLE,
                 value.toString());
+    }
+
+    // whether a piece ends with a backslash that would escape a quote after it; the fix escapes it before the quote
+    private boolean dangling(final Lex piece) {
+        var backslash = piece.end();
+        while (backslash > piece.start() && this.text.charAt(backslash - 1) == '\\') {
+            backslash--;
+        }
+        return (piece.end() - backslash) % 2 == 1;
     }
 
     private Node.Scalar blockScalar(final Properties properties) {
@@ -572,6 +633,18 @@ final class Parser {
     }
 
     private Node flow(final Properties properties) {
+        if (tooDeep()) {
+            return empty(properties);
+        }
+        this.depth++;
+        try {
+            return flowHere(properties);
+        } finally {
+            this.depth--;
+        }
+    }
+
+    private Node flowHere(final Properties properties) {
         final var open = next();
         final var mapping = this.text.charAt(open.start()) == '{';
         final var closing = mapping ? "}" : "]";
@@ -582,7 +655,8 @@ final class Parser {
         var comma = -1;
         while (true) {
             final var head = peek();
-            if (head == null || head.kind().marker() || head.kind() == Lexeme.Kind.DIRECTIVE) {
+            if (head == null) {
+                // inside brackets a `---` starts no document, so only the end of the text gets here
                 this.lost = true;
                 error(open.start(), 1, Texts.format("error.unclosed", mapping ? "{" : "[", closing),
                         Fix.insert(Texts.format("fix.close", closing), end, closing));
@@ -628,8 +702,7 @@ final class Parser {
                     // the comma goes with the entry before it
                     removals.set(removals.size() - 1, removal(start, part.end(), comma, spaceAfter(separator)));
                 }
-            } else if (separator != null && separator.kind() != Lexeme.Kind.CLOSE && !separator.kind().marker()
-                    && separator.kind() != Lexeme.Kind.DIRECTIVE) {
+            } else if (separator != null && separator.kind() != Lexeme.Kind.CLOSE) {
                 error(separator.start(), separator.lexeme().length(), Texts.format("error.flowEnd", closing),
                         Fix.insert(Texts.get("fix.insertComma"), part.end(), ","));
             }
@@ -676,14 +749,14 @@ final class Parser {
 
     // a node inside a flow collection; null where none is, before a `,`, a `:` or a closing bracket
     private Node flowNode() {
-        final var properties = properties();
+        final var properties = properties(false);
         final var start = peek();
         if (start == null) {
             return empty(properties);
         }
         return switch (start.kind()) {
             case OPEN -> flow(properties);
-            case ALIAS -> alias();
+            case ALIAS -> alias(properties);
             case PLAIN, RESERVED -> plain(-1, properties, true);
             case SINGLE, DOUBLE -> quoted(properties);
             default -> empty(properties);
@@ -766,13 +839,11 @@ final class Parser {
             return;
         }
         final var fixes = new ArrayList<Fix>();
-        if (head.kind() == Lexeme.Kind.PLAIN || head.kind().quoted()) {
-            final var colon = this.text.indexOf(':', head.start());
-            if (head.kind() == Lexeme.Kind.PLAIN && colon >= 0 && colon < head.end() - 1) {
-                fixes.add(Fix.insert(Texts.get("fix.space"), colon + 1, " "));
-            } else if (alone(this.index)) {
-                fixes.add(Fix.insert(Texts.get("fix.colon"), head.end(), ":"));
-            }
+        final var colon = this.text.indexOf(':', head.start());
+        if (head.kind() == Lexeme.Kind.PLAIN && colon >= 0 && colon < head.end() - 1) {
+            fixes.add(Fix.insert(Texts.get("fix.space"), colon + 1, " "));
+        } else if (alone(this.index)) {
+            fixes.add(Fix.insert(Texts.get("fix.colon"), head.end(), ":"));
         }
         error(head.start(), head.lexeme().length(), Texts.get("error.key"), fixes.toArray(Fix[]::new));
     }
@@ -816,6 +887,10 @@ final class Parser {
     }
 
     private void error(final int offset, final int length, final String message, final Fix... fixes) {
+        if (this.stopped) {
+            // the rest of the text was not read, so what seems to be missing at its end may well be there
+            return;
+        }
         this.diagnostics.add(new Diagnostic(offset, length, Severity.ERROR, message).withFixes(fixes));
     }
 

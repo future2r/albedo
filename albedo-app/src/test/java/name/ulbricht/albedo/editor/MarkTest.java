@@ -32,6 +32,21 @@ final class MarkTest {
     }
 
     @Test
+    void theMarksOfProblemsWithinOthersComeInTheOrderOfTheirLines() {
+        assertEquals(List.of(new Mark(0, 3, 5, Severity.ERROR, "x"), new Mark(0, 4, 5, Severity.ERROR, "y"),
+                new Mark(1, 0, 3, Severity.ERROR, "x"), new Mark(1, 1, 2, Severity.ERROR, "z"),
+                new Mark(2, 0, 1, Severity.ERROR, "x")),
+                Mark.of(List.of(new Diagnostic(3, 8, Severity.ERROR, "x"), new Diagnostic(4, 1, Severity.ERROR, "y"),
+                        new Diagnostic(7, 1, Severity.ERROR, "z")), List.of("first", "two", "three")));
+    }
+
+    @Test
+    void aProblemThatEndsWithTheLineFeedMarksNothingInTheNextLine() {
+        assertEquals(List.of(new Mark(0, 3, 5, Severity.ERROR, "x")),
+                Mark.of(List.of(new Diagnostic(3, 3, Severity.ERROR, "x")), List.of("first", "two")));
+    }
+
+    @Test
     void onlySoManyProblemsAreMarked() {
         final var many = Collections.nCopies(Mark.MAX + 5, new Diagnostic(0, 1, Severity.WARNING, "w"));
         assertEquals(Mark.MAX, Mark.of(many, List.of("text")).size());

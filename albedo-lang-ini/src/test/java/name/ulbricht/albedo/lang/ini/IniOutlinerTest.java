@@ -44,6 +44,12 @@ final class IniOutlinerTest {
         assertEquals(List.of("commands", "deps"), keys.stream().map(Symbol::name).toList());
         assertEquals("pytest flake8", keys.getFirst().detail());
         assertEquals(text.indexOf("flake8") + 6, keys.getFirst().end());
+
+        final var spaced = "[o]\nhelp = first\n\n    second: 2\n\nb = 1";
+        final var spacedKeys = this.outliner.outline(spaced).roots().getFirst().children();
+        assertEquals(List.of("help", "b"), spacedKeys.stream().map(Symbol::name).toList());
+        assertEquals("first second: 2", spacedKeys.getFirst().detail());
+        assertEquals(spaced.indexOf("second: 2") + 9, spacedKeys.getFirst().end());
     }
 
     @Test

@@ -63,6 +63,32 @@ final class HtmlOutlinerTest {
     }
 
     @Test
+    void elementsNestedTooDeeplyAreLeftOut() {
+        final var within = this.outliner.outline("<b>".repeat(Tree.MAX_DEPTH) + "</b>".repeat(Tree.MAX_DEPTH));
+        assertTrue(within.complete());
+        final var outline = this.outliner.outline("<b>".repeat(10_000) + "</b>".repeat(10_000));
+        assertFalse(outline.complete());
+        var depth = 0;
+        for (var symbols = outline.roots(); !symbols.isEmpty(); symbols = symbols.getFirst().children()) {
+            depth++;
+        }
+        assertEquals(Tree.MAX_DEPTH, depth);
+        final var heading = this.outliner.outline("<h1>a" + "<b>".repeat(10_000) + "x" + "</b>".repeat(10_000)
+                + "</h1>");
+        assertEquals("a", heading.roots().getFirst().detail());
+    }
+
+    @Test
+    void aLongDetailIsShortened() {
+        final var classes = this.outliner.outline("<p id=a class=" + "x".repeat(100_000) + ">").roots().getFirst();
+        assertEquals("#a." + "x".repeat(HtmlOutliner.MAX_DETAIL - 4) + "\u2026", classes.detail());
+        assertEquals("p#a", this.outliner.path(List.of(classes)));
+        final var id = this.outliner.outline("<p id=" + "x".repeat(100_000) + ">").roots().getFirst();
+        assertEquals(HtmlOutliner.MAX_DETAIL, id.detail().length());
+        assertEquals("p", this.outliner.path(List.of(id)), "a part of an id selects nothing");
+    }
+
+    @Test
     void thePathIsWrittenAsInCss() {
         final var body = Symbol.leaf("body", "", SymbolKind.ELEMENT, 0, 1, 0);
         final var main = Symbol.leaf("div", "#main.a", SymbolKind.ELEMENT, 0, 1, 0);

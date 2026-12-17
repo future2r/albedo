@@ -51,7 +51,7 @@ jobs:
 
       # The runner has no display: the tests use the headless platform of JavaFX.
       - name: Package with Maven
-        run: ./mvnw --batch-mode -Ppackage package -Dtest.jvm.options=-Dglass.platform=Headless
+        run: ./mvnw --batch-mode -Ppackage verify -Dtest.jvm.options=-Dglass.platform=Headless
 
       - name: Upload the ZIP
         uses: actions/upload-artifact@v7

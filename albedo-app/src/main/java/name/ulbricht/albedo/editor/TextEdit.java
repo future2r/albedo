@@ -10,8 +10,8 @@ import jfx.incubator.scene.control.richtext.model.CodeTextModel;
 /// [#of(List, String)] and applied with [EditorView#apply(TextEdit)].
 ///
 /// A small change replaces the differing lines as one edit that can be undone. A change of more than [#LARGE]
-/// characters would keep the thread of the user interface busy for long, so its text is put into a new model in
-/// the background instead, which the editor shows without undo history.
+/// characters or [#MANY] lines would keep the thread of the user interface busy for long, so its text is put into a
+/// new model in the background instead, which the editor shows without undo history.
 ///
 /// @param first the index of the first line that differs
 /// @param last the index of the last old line that differs
@@ -21,6 +21,9 @@ public record TextEdit(int first, int last, String replacement, Optional<CodeTex
 
     /// How many characters a change may have and still be applied as an edit that can be undone.
     public static final int LARGE = 1 << 20;
+
+    /// How many lines a change may replace, or put in their place, and still be applied as an edit that can be undone.
+    public static final int MANY = 100_000;
 
     /// Finds the lines in which a new text differs from the old one; it may be called on any thread and should be
     /// called in the background.
@@ -45,11 +48,17 @@ public record TextEdit(int first, int last, String replacement, Optional<CodeTex
             same++;
         }
         final var replacement = String.join("\n", updated.subList(first, updated.size() - same));
-        if (replacement.length() > LARGE) {
-            return Optional.of(new TextEdit(first, lines.size() - 1 - same, replacement,
-                    Optional.of(EditorView.model(text))));
-        }
-        return Optional.of(new TextEdit(first, lines.size() - 1 - same, replacement, Optional.empty()));
+        final var edit = new TextEdit(first, lines.size() - 1 - same, replacement, Optional.empty());
+        return Optional.of(edit.isLarge(updated.size() - same - first) ? edit.with(text) : edit);
+    }
+
+    // tells whether the edit, which puts that many lines in place of the old ones, needs a new model
+    private boolean isLarge(final int newLines) {
+        return this.replacement.length() > LARGE || newLines > MANY || this.last - this.first + 1 > MANY;
+    }
+
+    private TextEdit with(final String text) {
+        return new TextEdit(this.first, this.last, this.replacement, Optional.of(EditorView.model(text)));
     }
 
     /// Replaces some lines of a text by other lines; the range may be empty to insert lines, and so may the new
@@ -87,14 +96,13 @@ public record TextEdit(int first, int last, String replacement, Optional<CodeTex
         } else {
             edit = new TextEdit(from, to - 1, inserted, Optional.empty());
         }
-        if (edit.replacement().length() <= LARGE) {
+        if (!edit.isLarge(newLines.size())) {
             return Optional.of(edit);
         }
         final var updated = new ArrayList<String>(size - (to - from) + newLines.size());
         updated.addAll(lines.subList(0, from));
         updated.addAll(newLines);
         updated.addAll(lines.subList(to, size));
-        return Optional.of(new TextEdit(edit.first(), edit.last(), edit.replacement(),
-                Optional.of(EditorView.model(String.join("\n", updated)))));
+        return Optional.of(edit.with(String.join("\n", updated)));
     }
 }

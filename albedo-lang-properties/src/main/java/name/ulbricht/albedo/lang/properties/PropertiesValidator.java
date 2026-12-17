@@ -2,6 +2,7 @@ package name.ulbricht.albedo.lang.properties;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -16,7 +17,8 @@ import name.ulbricht.albedo.spi.Validator;
 /// Marks malformed Unicode escapes, which `Properties.load` rejects, and keys that appear twice, of which only
 /// the last one counts. A file of a resource bundle, such as `messages_de.properties` next to `messages.properties`,
 /// is also compared with the other files of its bundle that share a key with it or have none: each of them should
-/// have the same keys.
+/// have the same keys. Only a file for a country, such as `messages_de_CH.properties`, may lack keys if the file of its
+/// language exists, where a program finds them.
 final class PropertiesValidator implements Validator {
 
     // how many missing keys a warning names
@@ -64,7 +66,8 @@ final class PropertiesValidator implements Validator {
     /// Checks the text, and compares its keys with those of the other files of its bundle in the same folder: a key
     /// that another file lacks is marked where it is, and the keys of another file that this one lacks are named at
     /// the start of the text, one warning for each file. A file that cannot be read, or that shares no key with this
-    /// one although both have keys, is left out.
+    /// one although both have keys, is left out. What a file for a country lacks is no problem if the file of its
+    /// language exists, but a key that only the file for the country has is one.
     @Override
     public List<Diagnostic> validate(final String text, final ValidationContext context) {
         final var entries = Entries.parse(text);
@@ -81,6 +84,9 @@ final class PropertiesValidator implements Validator {
         final var diagnostics = new ArrayList<>(own);
         final var missingIn = new LinkedHashMap<String, List<String>>();
         final var start = start(text);
+        final var folder = new HashSet<>(context.siblings());
+        folder.add(fileName.get());
+        final var mayLackKeys = Bundles.hasLanguageFile(fileName.get(), folder);
         for (final var other : others) {
             final var read = context.read(other);
             if (read.isEmpty()) {
@@ -91,9 +97,12 @@ final class PropertiesValidator implements Validator {
             if (!related(properties.keySet(), keys)) {
                 continue;
             }
-            properties.keySet().stream().filter(key -> !keys.contains(key))
-                    .forEach(key -> missingIn.computeIfAbsent(key, _ -> new ArrayList<>()).add(other));
-            final var missing = keys.stream().filter(key -> !properties.containsKey(key)).toList();
+            if (!Bundles.hasLanguageFile(other, folder)) {
+                properties.keySet().stream().filter(key -> !keys.contains(key))
+                        .forEach(key -> missingIn.computeIfAbsent(key, _ -> new ArrayList<>()).add(other));
+            }
+            final var missing = mayLackKeys ? List.<String>of()
+                    : keys.stream().filter(key -> !properties.containsKey(key)).toList();
             if (!missing.isEmpty()) {
                 diagnostics.add(new Diagnostic(start, 0, Severity.WARNING,
                         Texts.format("diagnostic.missingHere", other, names(missing)))
@@ -144,15 +153,30 @@ final class PropertiesValidator implements Validator {
                 : list;
     }
 
-    // removes the lines of a property; an empty line that ended it stays
+    // removes the lines of a property; an empty line that ended it stays, but lines before it that hold only a
+    // backslash go too, with the blank lines below them, if they would end the text, where such a line is an empty key
     private static Fix remove(final String text, final Entries.Property property, final String title) {
         final var pieces = property.pieces();
         var lines = pieces.size();
         if (lines > 1 && pieces.getLast().text().isEmpty() && !pieces.getLast().joined()) {
             lines--;
         }
-        final var start = text.lastIndexOf('\n', pieces.getFirst().offset() - 1) + 1;
+        var start = text.lastIndexOf('\n', pieces.getFirst().offset() - 1) + 1;
         final var separator = text.indexOf('\n', pieces.get(lines - 1).offset());
+        if (separator < 0 || separator + 1 == text.length()) {
+            var above = start;
+            while (above > 0) {
+                final var before = text.lastIndexOf('\n', above - 2) + 1;
+                final var line = text.substring(before, above - 1);
+                final var content = line.substring(Syntax.skipWhitespace(line, 0));
+                if (content.equals("\\")) {
+                    start = before;
+                } else if (!content.isEmpty()) {
+                    break;
+                }
+                above = before;
+            }
+        }
         if (separator < 0) {
             // the last line of the text: the line separator before it goes with it
             final var before = Math.max(0, start - 1);

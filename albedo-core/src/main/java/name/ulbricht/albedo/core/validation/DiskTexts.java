@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 
+import name.ulbricht.albedo.core.io.BinaryFileException;
 import name.ulbricht.albedo.core.task.Blocking;
 
 /// The texts of files on the disk, kept until a file changes or its folder is forgotten, so that validators that
@@ -62,8 +63,11 @@ public final class DiskTexts {
         Optional<String> text;
         try {
             text = Optional.of(this.source.read(key));
-        } catch (IOException _) {
+        } catch (BinaryFileException _) {
             text = Optional.empty();
+        } catch (IOException _) {
+            // not kept: another program may hold the file only for a moment
+            return Optional.empty();
         }
         this.cache.put(key, new Kept(attributes.lastModifiedTime(), attributes.size(), text));
         return text;

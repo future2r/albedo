@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
 
+import name.ulbricht.albedo.lang.markdown.LineScanner.Kind;
 import name.ulbricht.albedo.lang.markdown.LineScanner.Line;
 import name.ulbricht.albedo.spi.Highlighter;
 import name.ulbricht.albedo.spi.LineResult;
@@ -13,7 +14,8 @@ import name.ulbricht.albedo.spi.TokenType;
 /// Colours Markdown line by line: markers of headings, lists, quotes, tables and fences as punctuation, the titles
 /// of headings, emphasis, code, links and their targets each in their own way, HTML as keywords and comments as
 /// comments. The state at a line start is that of [LineScanner]; a heading underlined on the next line keeps the
-/// colour of a paragraph, since a line is never coloured again because of the lines below it.
+/// colour of a paragraph, since a line is never coloured again because of the lines below it, and a first line `---`
+/// starts front matter even if no line ends it.
 final class MarkdownHighlighter implements Highlighter {
 
     private static final Pattern TASK = Pattern.compile("\\[[ xX]\\](?=[ \\t]|$)");
@@ -49,7 +51,7 @@ final class MarkdownHighlighter implements Highlighter {
             }
             case FENCE_CODE, INDENTED_CODE -> add(tokens, line.contentStart(), line.contentEnd(), TokenType.CODE);
             case COMMENT -> add(tokens, line.contentStart(), line.contentEnd(), TokenType.COMMENT);
-            case HTML -> tokens.addAll(Inlines.scan(text, 0, text.length(), null).tokens());
+            case HTML -> tokens.addAll(Inlines.scan(text, line.contentStart(), text.length(), null).tokens());
             case HEADING -> {
                 add(tokens, line.markerStart(), line.markerEnd(), TokenType.PUNCTUATION);
                 tokens.addAll(Inlines.scan(text, line.contentStart(), line.contentEnd(), TokenType.HEADING).tokens());
@@ -93,8 +95,17 @@ final class MarkdownHighlighter implements Highlighter {
     }
 
     private static void item(final String text, final Line line, final List<Token> tokens) {
-        add(tokens, line.markerStart(), line.markerEnd(), TokenType.PUNCTUATION);
-        var content = line.contentStart();
+        var last = line;
+        add(tokens, last.markerStart(), last.markerEnd(), TokenType.PUNCTUATION);
+        while (last.inner() != null) {
+            last = last.inner();
+            if (last.kind() != Kind.ITEM) {
+                tokens.addAll(tokens(text, last));
+                return;
+            }
+            add(tokens, last.markerStart(), last.markerEnd(), TokenType.PUNCTUATION);
+        }
+        var content = last.contentStart();
         final var task = TASK.matcher(text).region(content, text.length());
         if (task.lookingAt()) {
             add(tokens, content, task.end(), TokenType.KEYWORD);
@@ -124,6 +135,7 @@ final class MarkdownHighlighter implements Highlighter {
     private static void definition(final String text, final Line line, final List<Token> tokens) {
         final var open = line.contentStart();
         final var close = text.indexOf("]:", open);
+        add(tokens, line.markerStart(), line.markerEnd(), TokenType.PUNCTUATION);
         add(tokens, open, open + 1, TokenType.PUNCTUATION);
         add(tokens, open + 1, close, TokenType.NAME);
         add(tokens, close, close + 2, TokenType.PUNCTUATION);

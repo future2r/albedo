@@ -23,13 +23,19 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javafx.application.Platform;
 import javafx.scene.Node;
+import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.TextField;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.VBox;
 import javafx.scene.text.Font;
 
 import name.ulbricht.albedo.Messages;
@@ -71,6 +77,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import jfx.incubator.scene.control.richtext.CodeArea;
 import jfx.incubator.scene.control.richtext.TextPos;
 import jfx.incubator.scene.control.richtext.model.StyleAttributeMap;
 
@@ -324,6 +331,71 @@ final class EditorTabsTest {
         assertEquals("a", Files.readString(this.directory.resolve("a.txt")));
     }
 
+    @Test
+    void textTypedWhileAClosingDocumentIsSavedIsAskedForAgain() throws Exception {
+        for (final var all : List.of(true, false)) {
+            final var asked = modified("typed.txt");
+            final var tab = onFx(() -> this.tabs.selectedProperty().get());
+            final var answers = new ArrayList<>(List.of(Choice.SAVE, Choice.CANCEL));
+            whileRunning("task.save", "typed.txt", () -> tab.editor().area().appendText("late"));
+            onFx(() -> {
+                this.tabs.unsaved(name -> {
+                    asked.add(name);
+                    return answers.removeFirst();
+                });
+                return null;
+            });
+            assertFalse(await(onFx(() -> all ? this.tabs.closeAll() : this.tabs.close(tab))));
+            assertEquals(List.of("typed.txt", "typed.txt"), asked);
+            assertEquals("a!late", onFx(() -> tab.editor().text()));
+            assertEquals("a!", Files.readString(this.directory.resolve("typed.txt")));
+            assertTrue(onFx(() -> this.tabs.tabs().contains(tab)), "still open");
+            onFx(() -> {
+                this.tabs.unsaved(_ -> Choice.DISCARD);
+                return null;
+            });
+            assertTrue(await(onFx(() -> this.tabs.close(tab))));
+        }
+    }
+
+    @Test
+    void aDocumentClosedTwiceLeavesItsFolderWatchedForTheOthers() throws Exception {
+        open(Files.writeString(this.directory.resolve("other.txt"), "o"));
+        modified("twice.txt");
+        final var tab = onFx(() -> this.tabs.selectedProperty().get());
+        final var answers = new ArrayList<>(List.of(Choice.SAVE, Choice.DISCARD));
+        whileRunning("task.save", "twice.txt", () -> this.tabs.close(tab));
+        onFx(() -> {
+            this.tabs.unsaved(_ -> answers.removeFirst());
+            return null;
+        });
+        assertTrue(await(onFx(() -> this.tabs.close(tab))));
+        assertEquals(List.of(), answers);
+        assertEquals(List.of("other.txt"), onFx(() -> this.tabs.tabs().stream().map(EditorTab::name).toList()));
+        // folders are watched in the order of the calls, so what came before is done when the next one is watched
+        final var next = Files.createDirectory(this.directory.resolve("next"));
+        open(Files.writeString(next.resolve("next.txt"), "n"));
+        eventually("the next folder is watched", () -> this.watcher.isWatched(next));
+        assertTrue(this.watcher.isWatched(this.directory));
+    }
+
+    /// Runs an action on the JavaFX thread once, while a task is running.
+    ///
+    /// @param title the key of the title of the task
+    /// @param name the name of the document in the title
+    /// @param action the action
+    private void whileRunning(final String title, final String name, final Runnable action) {
+        final var done = new AtomicBoolean();
+        // the task starts on the JavaFX thread; what happens right then comes before its result
+        this.tasks.addListener(() -> {
+            if (Platform.isFxApplicationThread() && this.tasks.running().stream()
+                    .anyMatch(task -> task.title().equals(Messages.format(title, name)))
+                    && done.compareAndSet(false, true)) {
+                action.run();
+            }
+        });
+    }
+
     /// Opens new files with the text `a` and adds `!` to each.
     ///
     /// @return an empty list for the names asked for
@@ -373,7 +445,7 @@ final class EditorTabsTest {
         await(onFx(() -> this.tabs.compareWithFile(tab)));
         final var view = onFx(() -> tab.comparison().orElseThrow());
         eventually("compared", () -> view.count() == 1);
-        assertTrue(onFx(tab::isChangedShown), "the bar of the comparison");
+        assertFalse(onFx(tab::isChangedShown), "the bar of the comparison tells about no change");
         assertTrue(onFx(() -> isInside(tab.editor().area(), view.node())), "the editor is part of the comparison");
 
         changeOnDisk(file, "zero\none\ntwo\n");
@@ -448,6 +520,179 @@ final class EditorTabsTest {
     }
 
     @Test
+    void anUnmodifiedDocumentThatIsReadAgainTwiceAsksNothing() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
+        final var tab = open(file);
+        Files.writeString(file, "theirs\n");
+        Files.setLastModifiedTime(file, FileTime.from(Files.getLastModifiedTime(file).toInstant().plusSeconds(2)));
+        final var folder = Set.of(this.directory.toAbsolutePath());
+        final var checks = onFx(() -> List.of(this.tabs.changedOnDisk(folder), this.tabs.changedOnDisk(folder)));
+        await(checks.get(0));
+        await(checks.get(1));
+        assertEquals("theirs\n", onFx(() -> tab.editor().text()));
+        assertFalse(onFx(tab::isChangedShown));
+    }
+
+    @Test
+    void aChangeOfATextThatIsReadAgainMeanwhileIsDropped() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("again.alpha"), "one\ntwo\nthree");
+        final var tab = open(file);
+        final var started = new CountDownLatch(1);
+        final var release = new CountDownLatch(1);
+        final var slow = new LanguageCommand("slow", "Slow Change", context -> {
+            started.countDown();
+            waitFor(release);
+            return new CommandResult.Replace(context.text().replace("three", "3"));
+        });
+        final var running = onFx(() -> this.tabs.run(tab, slow));
+        assertTrue(started.await(10, TimeUnit.SECONDS));
+        changeOnDisk(file, "theirs\nand\nmore\nlines");
+        release.countDown();
+        assertFalse(await(running));
+        assertEquals("theirs\nand\nmore\nlines", onFx(() -> tab.editor().text()));
+    }
+
+    private static void waitFor(final CountDownLatch latch) {
+        try {
+            latch.await(10, TimeUnit.SECONDS);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    @Test
+    void theBarAboutAChangeOnTheDiskFollowsARenamedFile() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("before.txt"), "one\n");
+        final var tab = open(file);
+        onFx(() -> tab.editor().area().appendText("mine"));
+        changeOnDisk(file, "theirs\n");
+        final var renamed = this.directory.resolve("after.txt");
+        Files.move(file, renamed);
+        final var content = onFx(() -> {
+            this.tabs.moved(file, renamed);
+            return (BorderPane) tab.tab().getContent();
+        });
+        assertEquals("after.txt was changed on the disk.",
+                onFx(() -> ((Label) content.getTop().lookup(".label")).getText()));
+        onFx(() -> press(content, "changed.reload"));
+        eventually("read again", () -> tab.editor().text().equals("theirs\n"));
+    }
+
+    // presses a button of the bar above the editor
+    private static Button press(final BorderPane content, final String key) {
+        final var button = ((HBox) content.getTop()).getChildren().stream().filter(Button.class::isInstance)
+                .map(Button.class::cast).filter(shown -> shown.getText().equals(Messages.get(key))).findFirst()
+                .orElseThrow();
+        button.fire();
+        return button;
+    }
+
+    @Test
+    void keptChangesCountAsModifiedAlsoAfterTheyAreUndone() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
+        final var tab = open(file);
+        final var content = onFx(() -> {
+            final var pane = (BorderPane) tab.tab().getContent();
+            // the area undoes through its skin, which it gets with the style sheets of a scene
+            new Scene(pane).getRoot().applyCss();
+            tab.editor().area().appendText("mine");
+            return pane;
+        });
+        changeOnDisk(file, "theirs\n");
+        onFx(() -> press(content, "changed.keep"));
+        assertFalse(onFx(tab::isChangedShown));
+        onFx(() -> {
+            tab.editor().area().undo();
+            return null;
+        });
+        assertEquals("one\n", onFx(() -> tab.editor().text()));
+        assertTrue(onFx(() -> tab.editor().isModified()), "the file holds another text");
+    }
+
+    @Test
+    void whatIsSavedWhileTheFileIsReadAgainStays() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n".repeat(100_000));
+        final var tab = open(file);
+        final var content = onFx(() -> {
+            tab.editor().area().appendText("mine");
+            return (BorderPane) tab.tab().getContent();
+        });
+        changeOnDisk(file, "theirs\n".repeat(100_000));
+        final var saved = onFx(() -> {
+            press(content, "changed.reload");
+            // the first attempt asks again, the second one overwrites the file
+            return this.tabs.save(tab).thenCompose(_ -> this.tabs.save(tab));
+        });
+        assertTrue(await(saved));
+        eventually("nothing runs", () -> this.tasks.running().isEmpty());
+        assertEquals(Files.readString(file), onFx(() -> tab.editor().text()));
+    }
+
+    @Test
+    void aChangeNobodyNoticedIsNotOverwrittenWithoutAsking() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
+        final var tab = open(file);
+        type(tab, "mine ");
+        Files.writeString(file, "theirs\n");
+        Files.setLastModifiedTime(file, FileTime.from(Files.getLastModifiedTime(file).toInstant().plusSeconds(2)));
+        assertFalse(save(tab));
+        assertEquals("theirs\n", Files.readString(file));
+        assertTrue(onFx(tab::isChangedShown));
+        assertTrue(save(tab), "the user knows about the change now");
+        assertEquals("mine one\n", Files.readString(file));
+
+        // also while the document is compared with the file as it was
+        type(tab, "again ");
+        await(onFx(() -> this.tabs.compareWithFile(tab)));
+        Files.writeString(file, "theirs\n");
+        Files.setLastModifiedTime(file, FileTime.from(Files.getLastModifiedTime(file).toInstant().plusSeconds(2)));
+        assertFalse(save(tab));
+        assertEquals("theirs\n", Files.readString(file));
+    }
+
+    @Test
+    void aFileRenamedWhileItsSavingStartsIsNotCreatedAgain() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
+        final var other = this.directory.resolve("b.txt");
+        final var tab = open(file);
+        type(tab, "mine ");
+        assertFalse(await(onFx(() -> {
+            final var saved = this.tabs.save(tab);
+            Files.move(file, other);
+            this.tabs.moved(file, other);
+            return saved;
+        })));
+        assertFalse(Files.exists(file));
+        assertEquals("one\n", Files.readString(other));
+        assertTrue(save(tab));
+        assertEquals("mine one\n", Files.readString(other));
+    }
+
+    @Test
+    void theProblemsOfATextStayCurrentWhenItsLineSeparatorChanges() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("a.delta"), "text\n"));
+        eventually("marked", () -> tab.editor().marksCurrent());
+        onFx(() -> {
+            this.tabs.changeLineSeparator(tab, LineSeparator.CRLF);
+            return null;
+        });
+        eventually("marked again", () -> tab.editor().marksCurrent());
+    }
+
+    @Test
+    void aFileThatIsReadAgainFindsItsLanguageAndItsEditorConfigAgain() throws Exception {
+        final var config = Files.writeString(this.directory.resolve(".editorconfig"),
+                "root = true\n[*]\nindent_style = space\nindent_size = 3\n");
+        final var file = Files.writeString(this.directory.resolve("unknown"), "");
+        final var tab = open(file);
+        assertEquals("   ", onFx(() -> tab.indentProperty().get().unit()));
+        Files.writeString(config, "root = true\n[*]\nindent_style = space\nindent_size = 5\n");
+        changeOnDisk(file, "!beta\n");
+        assertEquals(new LanguageChoice.ByContent(BETA), onFx(() -> tab.languageProperty().get()));
+        eventually("the new indentation", () -> tab.indentProperty().get().unit().equals("     "));
+    }
+
+    @Test
     void savingHidesTheQuestionAboutAChangeOnTheDisk() throws Exception {
         final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
         final var tab = open(file);
@@ -475,6 +720,102 @@ final class EditorTabsTest {
         assertEquals("new", Files.readString(file));
         assertFalse(onFx(() -> this.tabs.tabs().contains(other)), "one tab for one file");
         assertEquals(List.of("a.txt"), onFx(() -> this.tabs.tabs().stream().map(EditorTab::name).toList()));
+    }
+
+    @Test
+    void whatIsTypedIntoTheOtherTabMeanwhileIsNotLost() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "old");
+        final var other = open(file);
+        assertTrue(await(onFx(() -> {
+            final var tab = this.tabs.newFile();
+            tab.editor().area().appendText("new");
+            final var saved = this.tabs.saveAs(tab, file);
+            other.editor().area().appendText(" and typed");
+            return saved;
+        })));
+        assertEquals("new", Files.readString(file));
+        assertTrue(onFx(() -> this.tabs.tabs().contains(other)));
+        assertTrue(onFx(other::isChangedShown), "the user decides");
+        assertEquals("old and typed", onFx(() -> other.editor().text()));
+    }
+
+    @Test
+    void aFileReadAgainInAnotherCharsetShowsItsText() throws Exception {
+        final var file = Files.write(this.directory.resolve("a.txt"), "ä\n".getBytes(StandardCharsets.ISO_8859_1));
+        final var tab = open(file);
+        await(onFx(() -> this.tabs.reopen(tab, StandardCharsets.UTF_16LE)));
+        assertEquals(StandardCharsets.UTF_16LE, onFx(() -> tab.document().encoding().charset()));
+        await(onFx(() -> this.tabs.reopen(tab, StandardCharsets.ISO_8859_1)));
+        assertEquals("ä\n", onFx(() -> tab.editor().text()));
+        assertFalse(onFx(() -> tab.editor().isModified()));
+
+        // what is saved while the file is read is not replaced by the text before
+        type(tab, "b");
+        await(onFx(() -> {
+            final var reopened = this.tabs.reopen(tab, StandardCharsets.ISO_8859_1);
+            return this.tabs.save(tab).thenCompose(_ -> reopened);
+        }));
+        assertEquals("bä\n", onFx(() -> tab.editor().text()));
+        assertEquals("bä\n", Files.readString(file, StandardCharsets.ISO_8859_1));
+
+        // nor is that of another file it is saved in
+        type(tab, "c");
+        final var other = this.directory.resolve("b.txt");
+        await(onFx(() -> {
+            final var reopened = this.tabs.reopen(tab, StandardCharsets.ISO_8859_1);
+            return this.tabs.saveAs(tab, other).thenCompose(_ -> reopened);
+        }));
+        assertEquals("cbä\n", onFx(() -> tab.editor().text()));
+        assertTrue(onFx(() -> tab.document().isFile(other)));
+    }
+
+    @Test
+    void aComparisonFollowsTheLanguageOfTheDocument() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("a.txt"), "a KEY b\n"));
+        await(onFx(() -> this.tabs.compareWithFile(tab)));
+        final var segments = onFx(() -> {
+            this.tabs.chooseLanguage(tab, Optional.of(ALPHA));
+            return tab.comparison().orElseThrow().node().lookupAll(".code-area").stream()
+                    .map(area -> ((CodeArea) area).getModel().getParagraph(0).getSegmentCount()).toList();
+        });
+        assertEquals(2, segments.size());
+        assertTrue(segments.getFirst() > 1, "coloured");
+        assertEquals(segments.getFirst(), segments.getLast());
+    }
+
+    @Test
+    void withoutAFileToReadThereIsNoComparison() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "a\n");
+        final var tab = open(file);
+        Files.delete(file);
+        final var errors = new ArrayList<String>();
+        await(onFx(() -> {
+            this.tabs.errors((header, _) -> errors.add(header));
+            return this.tabs.compareWithFile(tab);
+        }));
+        assertEquals(1, onFx(errors::size));
+        assertEquals(Optional.empty(), onFx(tab::comparison));
+        assertEquals(onFx(() -> tab.editor().area()), onFx(() -> ((BorderPane) tab.tab().getContent()).getCenter()));
+        assertEquals(null, onFx(() -> ((BorderPane) tab.tab().getContent()).getTop()), "no bar");
+    }
+
+    @Test
+    void aFileThatCannotBeSavedKeepsItsOtherTab() throws Exception {
+        final var folder = Files.createDirectory(this.directory.resolve("gone"));
+        final var file = Files.writeString(folder.resolve("a.txt"), "old");
+        final var other = open(file);
+        Files.delete(file);
+        Files.delete(folder);
+        final var errors = new ArrayList<String>();
+        final var saved = onFx(() -> {
+            this.tabs.errors((header, _) -> errors.add(header));
+            final var tab = this.tabs.newFile();
+            tab.editor().area().appendText("new");
+            return this.tabs.saveAs(tab, file);
+        });
+        assertFalse(await(saved));
+        assertEquals(1, onFx(errors::size));
+        assertTrue(onFx(() -> this.tabs.tabs().contains(other)), "nothing took its place");
     }
 
     @Test
@@ -845,11 +1186,7 @@ final class EditorTabsTest {
         final var release = new CountDownLatch(1);
         final var slow = new LanguageCommand("slow", "Slow Copy", context -> {
             started.countDown();
-            try {
-                release.await(10, TimeUnit.SECONDS);
-            } catch (InterruptedException _) {
-                Thread.currentThread().interrupt();
-            }
+            waitFor(release);
             return new CommandResult.Copy(context.text());
         });
         final var running = onFx(() -> this.tabs.run(tab, slow));
@@ -919,6 +1256,19 @@ final class EditorTabsTest {
     }
 
     @Test
+    void aCharsetThatWasNotSavedIsNotDeclaredInACleanedUpTextEither() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), "root = true\n[*]\ntrim_trailing_whitespace = true");
+        final var file = Files.writeString(this.directory.resolve("declared.alpha"), "CHARSET UTF-8\nä  \n");
+        final var tab = open(file);
+        final var saving = Messages.format("task.save", "declared.alpha");
+        this.tasks.addListener(() -> this.tasks.running().stream()
+                .filter(task -> task.title().equals(saving))
+                .forEach(Task::cancel));
+        assertFalse(await(onFx(() -> this.tabs.saveWithEncoding(tab, StandardCharsets.ISO_8859_1))));
+        eventually("the declaration is taken back", () -> tab.editor().text().equals("CHARSET UTF-8\nä\n"));
+    }
+
+    @Test
     void theFindBarFindsCountsAndReplaces() throws Exception {
         final var tab = open(Files.writeString(this.directory.resolve("find.alpha"), "one two\nTwo three two\n"));
         final var bar = onFx(() -> {
@@ -950,6 +1300,59 @@ final class EditorTabsTest {
     }
 
     @Test
+    void theFindBarFindsTheMatchesOfATextThatIsReadAgain() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("again.txt"), "two\n");
+        final var tab = open(file);
+        onFx(() -> {
+            this.tabs.find(tab, false);
+            tab.findBar().orElseThrow().query(new Search.Query("two", true, false, false), "");
+            return null;
+        });
+        eventually("the match is shown", () -> tab.findBar().orElseThrow().status().equals("1 of 1"));
+        final var shown = new AtomicBoolean();
+        onFx(() -> tab.editor().area().modelProperty().subscribe((_, model) -> Platform.runLater(() ->
+                model.addListener(change -> shown.compareAndSet(false, !change.isEdit())))));
+        changeOnDisk(file, "one\ntwo\n");
+        eventually("the matches of the new text are shown", shown::get);
+        await(onFx(() -> tab.findBar().orElseThrow().next(true)));
+        assertEquals(TextPos.ofLeading(1, 3), onFx(() -> tab.editor().area().getCaretPosition()));
+    }
+
+    @Test
+    void theMatchIsSelectedEvenIfTheSearchTakesLongerThanTypingPauses() throws Exception {
+        // the expression tries every way to split the line before it fails there
+        final var tab = open(Files.writeString(this.directory.resolve("slow.txt"), "x".repeat(23) + "\nneedle\n"));
+        final var bar = onFx(() -> {
+            this.tabs.find(tab, false);
+            final var shown = tab.findBar().orElseThrow();
+            shown.query(new Search.Query("(x+x+)+\\1y|needle", true, false, true), "");
+            return shown;
+        });
+        type(tab, "x");
+        await(onFx(() -> bar.next(true)));
+        assertEquals("1 of 1", onFx(() -> bar.status()));
+    }
+
+    @Test
+    void aSearchStopsWhenTheUserLooksForSomethingElse() throws Exception {
+        // the expression tries every way to split the line before it fails
+        final var tab = open(Files.writeString(this.directory.resolve("stop.txt"), "x".repeat(40) + "\nneedle\n"));
+        final var bar = onFx(() -> {
+            this.tabs.find(tab, false);
+            final var shown = tab.findBar().orElseThrow();
+            shown.query(new Search.Query("(x+x+)+\\1y", true, false, true), "");
+            return shown;
+        });
+        final var slow = onFx(() -> bar.next(true));
+        onFx(() -> {
+            bar.query(new Search.Query("needle", true, false, false), "");
+            return null;
+        });
+        await(slow);
+        eventually("the match is shown", () -> bar.status().equals("1 of 1"));
+    }
+
+    @Test
     void aSearchThatFailsIsShownInTheFindBar() throws Exception {
         // the alternatives in the group need more stack than there is for so long a line
         final var tab = open(Files.writeString(this.directory.resolve("long.alpha"), "ab".repeat(500_000)));
@@ -967,6 +1370,9 @@ final class EditorTabsTest {
         eventually("the failure is shown", () -> bar.status().equals("Search failed"));
         await(onFx(() -> bar.next(true)));
         assertEquals("Search failed", onFx(() -> bar.status()));
+        // the first match is still selected
+        await(onFx(() -> bar.replaceOne()));
+        assertEquals("Search failed", onFx(() -> bar.status()));
     }
 
     @Test
@@ -979,7 +1385,6 @@ final class EditorTabsTest {
                 onFx(() -> this.tabs.tabs().stream().map(tab -> tab.languageProperty().get()).toList()));
     }
 
-    /// Writes a file as someone else would, a little later than Albedo saw it, and reports the change.
     @Test
     void theIndentationComesFromTheUserTheEditorConfigFilesOrTheLanguage() throws Exception {
         Files.writeString(this.directory.resolve(".editorconfig"), """
@@ -1149,6 +1554,43 @@ final class EditorTabsTest {
     }
 
     @Test
+    void savingChangesNeitherTheFocusNorTheSelection() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), "root = true\n[*]\ntrim_trailing_whitespace = true");
+        final var tab = open(Files.writeString(this.directory.resolve("clean.txt"), "one  \ntwo  "));
+        final var field = onFx(() -> {
+            final var other = new TextField();
+            new Scene(new VBox(tab.tab().getContent(), other));
+            tab.editor().area().select(TextPos.ofLeading(0, 1), TextPos.ofLeading(1, 5));
+            return other;
+        });
+        // opening the document asked for the focus of its editor first
+        onFx(() -> {
+            field.requestFocus();
+            return null;
+        });
+        assertEquals(field, onFx(() -> field.getScene().getFocusOwner()));
+        assertTrue(save(tab));
+        assertEquals("one\ntwo", onFx(() -> tab.editor().text()));
+        assertEquals(field, onFx(() -> field.getScene().getFocusOwner()));
+        final var selection = onFx(() -> tab.editor().area().getSelection());
+        assertEquals(List.of(TextPos.ofLeading(0, 1), TextPos.ofLeading(1, 3)),
+                List.of(selection.getAnchor(), selection.getCaret()));
+    }
+
+    @Test
+    void anErrorOfATextThatWasEditedMeanwhileMovesNoCaret() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("a.alpha"), "one\ntwo !!\n"));
+        this.tabs.errors((_, _) -> { });
+        final var caret = onFx(() -> {
+            final var formatted = this.tabs.format(tab, FormatSettings.defaults());
+            tab.editor().area().insertText(TextPos.ZERO, "x", StyleAttributeMap.EMPTY);
+            tab.editor().moveTo(0, 1);
+            return formatted.thenApply(done -> List.of(done, tab.editor().area().getCaretPosition()));
+        });
+        assertEquals(List.of(false, TextPos.ofLeading(0, 1)), await(caret));
+    }
+
+    @Test
     void aNewFileFollowsTheEditorConfigFilesOfTheFolder() throws Exception {
         Files.writeString(this.directory.resolve(".editorconfig"), """
                 root = true
@@ -1203,6 +1645,7 @@ final class EditorTabsTest {
         assertEquals(" ".repeat(8), onFx(() -> tab.indentProperty().get().unit()));
     }
 
+    /// Writes a file as someone else would, a little later than Albedo saw it, and reports the change.
     private void changeOnDisk(final Path file, final String text) throws Exception {
         final var time = Files.getLastModifiedTime(file).toInstant();
         Files.writeString(file, text);
@@ -1215,30 +1658,13 @@ final class EditorTabsTest {
     }
 
     private EditorTab open(final Path file) throws Exception {
-        onFx(() -> {
-            this.tabs.open(List.of(file));
-            return null;
-        });
-        // the file is read in the background; wait until its tab is selected
-        for (var i = 0; i < 100; i++) {
-            final var tab = onFx(() -> this.tabs.selectedProperty().get());
-            if (tab != null && tab.document().isFile(file)) {
-                return tab;
-            }
-            Thread.sleep(50);
-        }
-        throw new AssertionError("not opened: " + file);
+        await(onFx(() -> this.tabs.open(List.of(file))));
+        final var tab = onFx(() -> this.tabs.selectedProperty().get());
+        assertTrue(onFx(() -> tab.document().isFile(file)));
+        return tab;
     }
 
     private boolean save(final EditorTab tab) throws Exception {
-        final var saved = new CompletableFuture<Boolean>();
-        Platform.runLater(() -> this.tabs.save(tab).whenComplete((result, error) -> {
-            if (error != null) {
-                saved.completeExceptionally(error);
-            } else {
-                saved.complete(result);
-            }
-        }));
-        return await(saved);
+        return await(onFx(() -> this.tabs.save(tab)));
     }
 }

@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.prefs.Preferences;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -51,6 +52,20 @@ final class SettingsStoreTest {
         final var fewer = new Session(Optional.empty(), List.of(second), Optional.empty());
         this.store.session(fewer);
         assertEquals(fewer, this.store.session(), "files of the last session are forgotten");
+    }
+
+    @Test
+    void pathsTooLongForThePreferencesAreLeftOutOfTheSession() {
+        final var first = Path.of("a.txt").toAbsolutePath();
+        final var last = Path.of("b.txt").toAbsolutePath();
+        final var tooLong = Path.of("x".repeat(Preferences.MAX_VALUE_LENGTH)).toAbsolutePath();
+        this.store.session(new Session(Optional.of(tooLong), List.of(first, tooLong, last), Optional.of(tooLong),
+                Map.of(tooLong, "alpha", last, "beta")));
+        assertEquals(new Session(Optional.empty(), List.of(first, last), Optional.empty(), Map.of(last, "beta")),
+                this.store.session());
+        final var directories = this.store.lastDirectories();
+        directories.remember(LastDirectories.Kind.FILE, tooLong);
+        assertEquals(Optional.empty(), directories.get(LastDirectories.Kind.FILE));
     }
 
     @Test
@@ -149,6 +164,9 @@ final class SettingsStoreTest {
         final var chosen = new SearchSettings(true, false, true, "*.json, docs/**", "", true);
         this.store.searchSettings(chosen);
         assertEquals(chosen, new SettingsStore(this.node).searchSettings());
+        this.store.searchSettings(new SearchSettings(true, false, true, "x".repeat(8193), "", true));
+        assertEquals(new SearchSettings(true, false, true, SearchSettings.DEFAULTS.include(), "", true),
+                this.store.searchSettings(), "more than the preferences can keep");
     }
 
     @Test

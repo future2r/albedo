@@ -56,7 +56,8 @@ public final class SettingsDialog {
         dialog.setDialogPane(pane);
         themes.install(pane);
         final var applyButton = pane.lookupButton(ButtonType.APPLY);
-        applyButton.disableProperty().bind(model.dirtyProperty().not());
+        // what is typed into a number field counts before the field takes it
+        applyButton.disableProperty().bind(model.dirtyProperty().or(model.typedProperty()).not());
         applyButton.addEventFilter(ActionEvent.ACTION, event -> {
             // the dialog stays open
             event.consume();

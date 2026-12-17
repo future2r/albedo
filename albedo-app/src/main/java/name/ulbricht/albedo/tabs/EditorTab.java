@@ -205,12 +205,11 @@ public final class EditorTab {
     /// @param keep keeps the unsaved changes; saving overwrites the file
     /// @param compare shows the document next to its file
     void showChanged(final Runnable reload, final Runnable keep, final Runnable compare) {
-        final var actions = actions(reload, keep, compare, true);
-        final var message = Messages.format("changed.text", name());
+        final var actions = actions(reload, keep, compare);
         if (this.bar == null) {
-            showBar(new ChangedBarViewModel(message, true, actions));
+            showBar(new ChangedBarViewModel(name(), true, actions));
         } else {
-            this.bar.changedOnDisk(message, actions);
+            this.bar.changedOnDisk(actions);
         }
     }
 
@@ -222,8 +221,7 @@ public final class EditorTab {
     void showComparison(final CompareView view, final Runnable reload, final Runnable compare) {
         hideComparison();
         if (this.bar == null) {
-            showBar(new ChangedBarViewModel(Messages.format("compare.text", name()), false,
-                    actions(reload, () -> { }, compare, false)));
+            showBar(new ChangedBarViewModel(name(), false, actions(reload, () -> { }, compare)));
         }
         this.comparison = view;
         this.bar.comparison(Optional.of(view));
@@ -261,22 +259,24 @@ public final class EditorTab {
         this.content.setTop(ChangedBarView.load(model));
     }
 
-    // what the buttons of the bar do; the bar of a change on the disk stays when only the comparison is closed
-    private ChangedBarViewModel.Actions actions(final Runnable reload, final Runnable keep, final Runnable compare,
-            final boolean changedOnDisk) {
+    // what the buttons of the bar do
+    private ChangedBarViewModel.Actions actions(final Runnable reload, final Runnable keep, final Runnable compare) {
         return new ChangedBarViewModel.Actions(() -> {
             hideChanged();
             reload.run();
         }, () -> {
             hideChanged();
             keep.run();
-        }, compare, () -> {
-            if (changedOnDisk) {
-                hideComparison();
-            } else {
-                hideChanged();
-            }
-        });
+        }, compare, this::closeComparison);
+    }
+
+    /// Ends the comparison with its bar; the bar of a change on the disk stays.
+    void closeComparison() {
+        if (isChangedShown()) {
+            hideComparison();
+        } else {
+            hideChanged();
+        }
     }
 
     /// Ends the comparison, if one is shown, and gives the editor its place again.
@@ -332,7 +332,7 @@ public final class EditorTab {
     ///
     /// @return `true` while the bar is shown
     boolean isChangedShown() {
-        return this.content.getTop() != null;
+        return this.bar != null && this.bar.changedOnDiskProperty().get();
     }
 
     /// Counts a write of the file that starts or ends; changes on the disk during a write are its own.
@@ -352,6 +352,9 @@ public final class EditorTab {
     /// Shows the current state of the document; to be called after the document changed.
     void update() {
         this.displayName.set(name());
+        if (this.bar != null) {
+            this.bar.name(name());
+        }
         this.path.set(this.document.path());
         this.tab.setText(this.editor.isModified() ? name() + " ●" : name());
         this.tab.getTooltip().setText(this.document.path().map(String::valueOf).orElse(name()));

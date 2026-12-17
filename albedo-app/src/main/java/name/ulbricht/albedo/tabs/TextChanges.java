@@ -81,8 +81,8 @@ final class TextChanges {
     }
 
     /// Formats the text of a document with the formatter of its language, in the background; the result
-    /// replaces the text as one edit, unless the text was edited meanwhile; it can be undone unless it changes more
-    /// than a million characters.
+    /// replaces the text as one edit, unless the text was edited meanwhile; it can be undone unless it is
+    /// a very large one.
     ///
     /// @param tab the document
     /// @param settings the values of the options of the formatter, with the indentation prescribed for the document
@@ -98,8 +98,8 @@ final class TextChanges {
     }
 
     /// Runs a command of the language of a document, in the background, with the text, the caret and the selection
-    /// the document has now. A new text replaces the text as one edit; it can be undone unless it changes more than a
-    /// million characters. A text for the clipboard is put there. Neither happens if the text was edited meanwhile. If
+    /// the document has now. A new text replaces the text as one edit; it can be undone unless it is a very
+    /// large one. A text for the clipboard is put there. Neither happens if the text was edited meanwhile. If
     /// the command cannot work on the text, its message is shown and the caret moves to where it failed.
     ///
     /// @param tab the document
@@ -157,14 +157,23 @@ final class TextChanges {
         this.clipboard = target;
     }
 
-    /// Changes the text of a document, as one edit; it can be undone unless it changes more than a million characters.
-    CompletableFuture<Boolean> transform(final EditorTab tab, final String title,
-            final Change change) {
-        final var editor = tab.editor();
-        final var lines = editor.lines();
+    /// Changes the text of a document, as one edit; it can be undone unless it is a very large one.
+    CompletableFuture<Boolean> transform(final EditorTab tab, final String title, final Change change) {
+        return transform(tab, title, change, tab.editor()::apply);
+    }
+
+    /// Changes the text of a document like [#transform(EditorTab, String, Change)], but while it is saved: the
+    /// selection and the focus stay.
+    CompletableFuture<Boolean> transformAside(final EditorTab tab, final String title, final Change change) {
+        return transform(tab, title, change, tab.editor()::applyAside);
+    }
+
+    private CompletableFuture<Boolean> transform(final EditorTab tab, final String title, final Change change,
+            final Consumer<TextEdit> apply) {
+        final var lines = tab.editor().lines();
         // the lines are compared in the background, so only the lines that differ reach the editor
         return edit(tab, title, lines, () -> TextEdit.of(lines, change.apply(String.join("\n", lines))),
-                edit -> edit.ifPresent(editor::apply),
+                edit -> edit.ifPresent(apply),
                 error -> Messages.format(error instanceof FormatException ? "error.format" : "error.transform",
                         tab.name()));
     }
@@ -186,7 +195,7 @@ final class TextChanges {
         return this.tasks.run(title, work).result().handleAsync((result, error) -> {
             if (error != null) {
                 final var cause = Errors.cause(error);
-                if (cause instanceof final FormatException problem) {
+                if (cause instanceof final FormatException problem && editor.version() == version) {
                     moveTo(tab, lines, problem);
                 }
                 this.failed.accept(header.apply(cause), cause);
@@ -200,11 +209,11 @@ final class TextChanges {
         }, Platform::runLater);
     }
 
-    /// Escapes the characters a charset cannot hold, as one edit; it can be undone unless it changes more than a
-    /// million characters.
+    /// Escapes the characters a charset cannot hold, as one edit; it can be undone unless it is a very
+    /// large one.
     CompletableFuture<Boolean> escape(final EditorTab tab, final CharacterEscaper escaper,
             final Charset charset) {
-        return transform(tab, Messages.format("task.escape", tab.name()),
+        return transformAside(tab, Messages.format("task.escape", tab.name()),
                 text -> escaper.escape(text, charset.newEncoder()));
     }
 

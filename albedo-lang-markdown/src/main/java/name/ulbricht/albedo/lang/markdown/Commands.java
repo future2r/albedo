@@ -1,5 +1,6 @@
 package name.ulbricht.albedo.lang.markdown;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -21,8 +22,11 @@ final class Commands {
     /// The comment that ends a table of contents.
     static final String TOC_END = "<!-- /toc -->";
 
-    private static final Pattern TASK = Pattern.compile("([ \\t]*(?:>[ \\t]?)*[ \\t]*(?:[-+*]|\\d{1,9}[.)])[ \\t]+)"
-            + "(?:\\[([ xX])\\]([ \\t]+|$))?(.*)");
+    private static final Pattern TASK = Pattern.compile(
+            "(?s)([ \\t]*(?:>[ \\t]?)*+[ \\t]*(?:[-+*]|\\d{1,9}[.)])[ \\t]+)"
+            + "(?:\\[([ xX])\\]([ \\t]+|\\z))?(.*)");
+
+    private static final Pattern SPECIAL = Pattern.compile("[\\\\`*_~\\[\\]<>&]");
 
     private Commands() {
     }
@@ -39,8 +43,9 @@ final class Commands {
     }
 
     /// Writes the table of contents between `<!-- toc -->` and `<!-- /toc -->`, or puts such a block at the line of
-    /// the caret. A start without an end is replaced by the whole block. Only comments of their own line count as
-    /// these markers, not text in code blocks; headings inside the block itself do not count.
+    /// the caret, but never before the end of the front matter. A start without an end is replaced by the whole block.
+    /// Only comments of their own line count as these markers, not text in code blocks; headings inside the block
+    /// itself do not count.
     static CommandResult toc(final CommandContext context) throws FormatException {
         final var text = context.text();
         final var document = Document.parse(text);
@@ -49,13 +54,17 @@ final class Commands {
         final var headings = document.headings();
         final var anchors = Slugs.anchors(headings);
         final var lines = new ArrayList<String>();
-        final var min = headings.stream().mapToInt(Document.Heading::level).min().orElse(1);
+        // the levels of the headings around the current one, the innermost first
+        final var around = new ArrayDeque<Integer>();
         for (var index = 0; index < headings.size(); index++) {
             final var heading = headings.get(index);
             final var inside = start >= 0 && end >= 0 && heading.offset() > start && heading.offset() < end;
             if (!inside) {
-                lines.add("  ".repeat(heading.level() - min) + "- [" + Slugs.plain(heading.title()) + "](#"
-                        + anchors.get(index) + ")");
+                while (!around.isEmpty() && around.peek() >= heading.level()) {
+                    around.pop();
+                }
+                lines.add("  ".repeat(around.size()) + "- " + link(Inlines.plain(heading.title()), anchors.get(index)));
+                around.push(heading.level());
             }
         }
         if (lines.isEmpty()) {
@@ -67,9 +76,25 @@ final class Commands {
             return new CommandResult.Replace(text.substring(0, start) + block + text.substring(after));
         }
         final var lineStart = text.lastIndexOf('\n', context.caret() - 1) + 1;
+        final var front = document.lines().stream().filter(entry -> entry.line().kind() == Kind.FRONT_MATTER)
+                .mapToInt(entry -> entry.end() + 1).max().orElse(-1);
+        if (lineStart <= front) {
+            // headings follow the front matter, so there is a line after it
+            final var rest = text.substring(front);
+            return new CommandResult.Replace(text.substring(0, front) + "\n" + block + "\n"
+                    + (rest.startsWith("\n") ? "" : "\n") + rest);
+        }
         final var rest = text.substring(lineStart);
         return new CommandResult.Replace(text.substring(0, lineStart) + block + "\n" + (rest.isEmpty() ? "" : "\n")
                 + rest);
+    }
+
+    /// Returns a link to an anchor that shows a text as it is, with its special characters escaped if it would look
+    /// different otherwise.
+    private static String link(final String text, final String anchor) {
+        final var link = "[" + text + "](#" + anchor + ")";
+        return Inlines.plain(link).equals(text) ? link
+                : "[" + SPECIAL.matcher(text).replaceAll("\\\\$0") + "](#" + anchor + ")";
     }
 
     /// Aligns the columns of the table at the caret.
@@ -97,7 +122,9 @@ final class Commands {
             last++;
         }
         final var header = lines.get(delimiter - 1);
-        final var indent = header.text().substring(0, LineScanner.indentation(header.text()));
+        final var dashes = lines.get(delimiter).text();
+        // the header may stand further right, as text of a paragraph
+        final var indent = dashes.substring(0, LineScanner.indentation(dashes));
         final var rows = new ArrayList<String>();
         for (var index = delimiter - 1; index <= last; index++) {
             rows.add(lines.get(index).text().strip());

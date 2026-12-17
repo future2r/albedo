@@ -2,15 +2,19 @@ package name.ulbricht.albedo.core.edit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
-import name.ulbricht.albedo.core.edit.Search.Count;
 import name.ulbricht.albedo.core.edit.Search.Match;
 import name.ulbricht.albedo.core.edit.Search.Query;
+import name.ulbricht.albedo.core.task.TaskService;
 
 import org.junit.jupiter.api.Test;
 
@@ -34,7 +38,8 @@ final class SearchTest {
         final var cased = new Query("two", true, false, false).pattern().orElseThrow();
         assertEquals(Optional.of(new Match(1, 0, 3)), Search.find(LINES, cased, 0, 0, true));
         final var word = new Query("two", false, true, false).pattern().orElseThrow();
-        assertEquals(new Count(3, 0), Search.count(LINES, word, Optional.empty()), "not in network");
+        assertEquals(List.of(new Match(0, 4, 7), new Match(1, 0, 3), new Match(2, 8, 11)), Search.all(LINES, word),
+                "not in network");
         final var regex = new Query("t[a-z]+e+", false, false, true).pattern().orElseThrow();
         assertEquals(Optional.of(new Match(0, 8, 13)), Search.find(LINES, regex, 0, 0, true));
         assertTrue(new Query("(", false, false, true).isInvalid());
@@ -46,13 +51,34 @@ final class SearchTest {
     void emptyMatchesAreNoMatches() {
         final var empty = new Query("x*", false, false, true).pattern().orElseThrow();
         assertEquals(Optional.empty(), Search.find(LINES, empty, 0, 0, true));
-        assertEquals(new Count(0, 0), Search.count(LINES, empty, Optional.empty()));
+        assertEquals(List.of(), Search.all(LINES, empty));
     }
 
     @Test
-    void countsAndPlacesTheCurrentMatch() {
-        final var pattern = new Query("two", false, false, false).pattern().orElseThrow();
-        assertEquals(new Count(4, 3), Search.count(LINES, pattern, Optional.of(new Match(2, 2, 5))));
+    void aSearchWithinALineStopsWhenItsWorkShouldStop() {
+        // the expression tries every way to split the line before it fails
+        final var slow = new Query("(x+x+)+\\1y", true, false, true);
+        final var line = "x".repeat(40);
+        final List<Function<Pattern, Object>> searches = List.of(
+                pattern -> Search.all(List.of(line), pattern),
+                pattern -> Search.find(List.of(line), pattern, 0, 0, true),
+                pattern -> Search.find(List.of(line), pattern, 0, 5, false),
+                pattern -> Search.replaceAll(line, slow, pattern, ""));
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> {
+            final var tasks = new TaskService();
+            final var started = new CountDownLatch(searches.size());
+            final var results = searches.stream().map(search -> tasks.submit(() -> {
+                started.countDown();
+                return search.apply(slow.pattern().orElseThrow());
+            })).toList();
+            started.await();
+            // time to get into the line
+            Thread.sleep(200);
+            tasks.close();
+            for (final var result : results) {
+                assertTrue(result.isCancelled());
+            }
+        });
     }
 
     @Test

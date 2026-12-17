@@ -24,6 +24,23 @@ final class TableTest {
     }
 
     @Test
+    void aQuoteWithinAFieldHidesNoDelimiter() {
+        assertEquals(';', Dialect.csv("Monitor 24\";Price\nA;199\n").delimiter());
+        assertEquals(';', Dialect.csv("24\"\";a, \"b,c\",d;e;f\n").delimiter(), "after another delimiter");
+        assertEquals(',', Dialect.csv("a, \"b;\"\";c;d\",e\n").delimiter(), "a doubled quote closes nothing");
+    }
+
+    @Test
+    void aHeadingOverSeveralLinesTellsTheDelimiter() {
+        assertEquals(';', Dialect.csv("\"Unit\nprice\";Name\n2,5;x\n3,5;y\n").delimiter());
+        assertEquals(';', Dialect.csv("a,b;\"b\n\"\"c\"\"\n\";d;e\n1,2,3,4").delimiter());
+        assertEquals('|', Dialect.csv("a|\"b\n1,2,3").delimiter(), "a quote without its partner counts for its line");
+        assertEquals('|', Dialect.csv("a|b|c,\"d\ne\";f;g;h\n").delimiter(), "not a quoted field with the semicolon");
+        assertEquals(';', Dialect.csv("Name;5\"\"\nA,B,C,\"x\"").delimiter(), "nor do two");
+        assertEquals(';', Dialect.csv("Name;Size 5\"\nA,B,C,\"x\"").delimiter(), "a quote in a field");
+    }
+
+    @Test
     void rowsAndFields() {
         final var table = Table.read("a,b\n1,\n", COMMA);
         assertEquals(2, table.rows().size(), "the final line break starts no row");

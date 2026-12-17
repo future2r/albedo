@@ -3,6 +3,7 @@ package name.ulbricht.albedo.editor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -48,5 +49,18 @@ final class TextEditTest {
         final var edit = TextEdit.of(List.of("small"), large).orElseThrow();
         assertTrue(edit.model().isPresent());
         assertEquals(1, edit.model().get().size());
+    }
+
+    @Test
+    void aChangeOfManyLinesComesWithANewModel() {
+        final var many = Collections.nCopies(TextEdit.MANY + 1, "x");
+        final var joined = String.join("\n", many);
+        assertEquals(1, TextEdit.of(many, "x x").orElseThrow().model().orElseThrow().size(), "many old lines");
+        assertEquals(many.size(), TextEdit.of(List.of("a"), joined).orElseThrow().model().orElseThrow().size());
+        assertEquals(1, TextEdit.replace(many, 0, many.size(), List.of()).orElseThrow().model().orElseThrow().size());
+        assertEquals(many.size() + 1,
+                TextEdit.replace(List.of("a"), 1, 1, many).orElseThrow().model().orElseThrow().size());
+        assertEquals(Optional.empty(), TextEdit.of(many, joined + "y").orElseThrow().model(),
+                "one line of many that stay");
     }
 }

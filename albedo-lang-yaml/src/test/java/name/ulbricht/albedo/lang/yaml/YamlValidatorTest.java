@@ -251,6 +251,55 @@ final class YamlValidatorTest {
     }
 
     @Test
+    void aTagInAngleBracketsMayHoldAnyCharacter() {
+        for (final var text : List.of("t: !<tag:yaml.org,2002:map>\n  a: 1\n", "[!<tag:yaml.org,2002:str> 12, b]",
+                "!<tag:yaml.org,2002:str> k: &x !<!a[1]> v\n")) {
+            assertEquals(List.of(), this.validator.validate(text), text);
+        }
+        assertEquals(List.of(new Diagnostic(14, 1, Severity.ERROR, "Duplicate key \"a\", already in line 2")),
+                this.validator.validate("t: !<tag\na: 1\na: 2>\n").stream()
+                        .map(problem -> new Diagnostic(problem.offset(), problem.length(), problem.severity(),
+                                problem.message())).toList(), "an open bracket ends with its line");
+    }
+
+    @Test
+    void anAliasHasNeitherAnAnchorNorATag() {
+        for (final var use : List.of("b: &y *x", "b: !t *x", "b: &y\n  *x", "b: [&y *x]", "b: {k: !t *x}", "&y *x : 1",
+                "b:\n  - &y *x")) {
+            final var text = "a: &x 1\n" + use;
+            final var problem = only(this.validator.validate(text));
+            assertEquals(List.of(text.indexOf("*x"), 2, Severity.ERROR),
+                    List.of(problem.offset(), problem.length(), problem.severity()), use);
+        }
+        assertEquals(List.of(), this.validator.validate("a: &x 1\nb: &y\n  *x : 1\n"), "the anchor of the mapping");
+    }
+
+    @Test
+    void explicitKeysWithTheirValuesOnLinesOfTheirOwn() {
+        assertEquals(List.of(), this.validator.validate("? a\n: 1\n? b\n: 2\n"));
+        assertEquals(List.of(), this.validator.validate(
+                "x:\n  ? a\n  : one\n    two\n  ? b\n  : |\n   text\n  c: 1\n"));
+    }
+
+    @Test
+    void aBlockScalarBelowAKeyWithAnAnchorOrATag() {
+        for (final var text : List.of("&k a: |\n  text\n", "!!str a: |\n  text\n", "&k !!str a: >-\n text\nb: 1\n",
+                "- &k a: |\n   text\n  b: 1\n", "&k a: plain\n  text\n")) {
+            assertEquals(List.of(), this.validator.validate(text), text);
+        }
+    }
+
+    @Test
+    void theContentOfABlockScalarIsIndentedDeeperThanItsKeyNotItsHeader() {
+        for (final var text : List.of("b: &x\n    |\n  text\n", "b:\n    >-\n  text\nc: 1\n",
+                "-\n   !t\n\n   # c\n   |\n text\n",
+                "? a\n:\n    |2\n  text\n", "--- &x\n   |\n text\n", "a:\n    one\n  \"two\" three\n")) {
+            assertEquals(List.of(), this.validator.validate(text), text);
+        }
+        assertEquals(1, this.validator.validate("a:\n  b: &x\n      |\n  text\n").size(), "not deeper than the key");
+    }
+
+    @Test
     void blockScalars() {
         assertEquals(List.of(), this.validator.validate("a: |+\n  x\n\n  y\nb: >2\n   z\n"));
         final var junk = "a: | text\n  x";
@@ -295,6 +344,53 @@ final class YamlValidatorTest {
         assertEquals(1, this.validator.validate("1e999999999: a\n10e999999998: b\n").size(), "the same number");
         assertEquals(1, this.validator.validate("1e9999999999: a\n1E9999999999: b\n").size());
         assertEquals(1, this.validator.validate("1e3: a\n1000.0: b\n").size());
+    }
+
+    @Test
+    void aFurtherLineOfAPlainValueMayStartWithAnyCharacter() {
+        for (final var more : List.of("\"foo\" to", "'b' c", "`foo` bar", "@b", "%b", "*b* c", "& b", "! b", "!b",
+                "| b", "> b", "[b] c", "] b", "{{ b }}", ", b", "? b", "\"b", ":b", "-b", "\"b\" # note")) {
+            assertEquals(List.of(), this.validator.validate("a: run\n  " + more + "\nc: 1\n"), more);
+            assertEquals(List.of(), this.validator.validate("- run\n\n  " + more + "\n- 1\n"), more);
+        }
+        assertEquals(List.of(), this.validator.validate("one\n\"two\" three\n"), "also without a key");
+    }
+
+    @Test
+    void aFurtherLineOfAPlainValueThatLooksLikeAnEntryIsOne() {
+        for (final var entry : List.of("- b", "b: c", "\"b\": c", "'b: c': d", "*b : c")) {
+            assertEquals(Severity.ERROR, first(this.validator.validate("a: run\n  " + entry)).severity(), entry);
+        }
+    }
+
+    @Test
+    void theClosingQuoteIsNotEscapedByABackslashBeforeIt() {
+        for (final var text : List.of("a: \"C:\\temp\\", "a: \"C:\\temp\\ ", "a: \"\\\\\\")) {
+            final var problem = only(this.validator.validate(text));
+            final var fixed = apply(text, only(problem.fixes()));
+            assertEquals(List.of(), this.validator.validate(fixed), fixed);
+        }
+        assertEquals("a: \"x\\\\\"", apply("a: \"x\\\\", only(only(this.validator.validate("a: \"x\\\\"))
+                .fixes())), "an escaped backslash escapes nothing");
+    }
+
+    @Test
+    void aVersionWithAnyNumberOfDigits() {
+        assertEquals(Severity.WARNING, only(this.validator.validate("%YAML 1.99999999999\n---\na")).severity());
+        assertEquals(List.of(), this.validator.validate("%YAML 1.1\n---\na"));
+        assertEquals(Severity.WARNING, only(this.validator.validate("%YAML 1.10\n---\na")).severity());
+    }
+
+    @Test
+    void nestingHasALimit() {
+        assertEquals(List.of(), this.validator.validate("[".repeat(Parser.MAX_DEPTH - 1)
+                + "]".repeat(Parser.MAX_DEPTH - 1)));
+        for (final var open : List.of("[", "{a: ", "- ", "? ", "[a: {b: ")) {
+            final var problem = only(this.validator.validate(open.repeat(10_000)));
+            assertEquals(List.of(Severity.ERROR, "Nested too deeply"),
+                    List.of(problem.severity(), problem.message()), open);
+        }
+        assertEquals(Parser.MAX_DEPTH * 2, only(this.validator.validate("- ".repeat(10_000))).offset());
     }
 
     static <T> T only(final List<T> list) {

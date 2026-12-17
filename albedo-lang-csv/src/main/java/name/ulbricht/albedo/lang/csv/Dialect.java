@@ -6,8 +6,9 @@ import name.ulbricht.albedo.spi.Match;
 /// may hold the delimiter, line breaks and quotes, which it doubles. Blanks around a quoted field are padding; in a
 /// field without quotes they belong to the value.
 ///
-/// A CSV text separates its fields by a comma, a semicolon or a vertical bar, whichever its first line has most of
-/// outside of quotes; TSV always by a tab.
+/// A CSV text separates its fields by a comma, a semicolon or a vertical bar, whichever its heading has most of outside
+/// of quotes; TSV always by a tab. The heading ends at the first line break outside of quotes, so it may take several
+/// lines; if a quote in it has no partner or the delimiter found would end it elsewhere, only its first line counts.
 ///
 /// @param delimiter the character between the fields of a row
 record Dialect(char delimiter) {
@@ -24,13 +25,39 @@ record Dialect(char delimiter) {
     // how many lines detection looks at
     private static final int DETECTED_LINES = 5;
 
-    /// Finds the dialect of a CSV text by its first line.
+    /// Finds the dialect of a CSV text by its heading.
     ///
     /// @param text the text; lines are separated by `\n`
     /// @return the dialect
     static Dialect csv(final CharSequence text) {
-        final var end = indexOf(text, '\n', 0);
-        return new Dialect(delimiterOf(text.subSequence(0, end < 0 ? text.length() : end)));
+        final var end = endOfHeading(text, CSV_DELIMITERS);
+        final var delimiter = delimiterOf(text.subSequence(0, end));
+        if (endOfHeading(text, String.valueOf(delimiter)) == end) {
+            return new Dialect(delimiter);
+        }
+        var line = 0;
+        while (line < end && text.charAt(line) != '\n') {
+            line++;
+        }
+        return new Dialect(delimiterOf(text.subSequence(0, line)));
+    }
+
+    // the index of the first line break outside of quotes, or of the first one if a quote has no partner; fields start
+    // after one of some delimiters
+    private static int endOfHeading(final CharSequence text, final String delimiters) {
+        var firstBreak = -1;
+        final var quotes = new Quotes(delimiters, false);
+        for (var index = 0; index < text.length(); index++) {
+            final var c = text.charAt(index);
+            quotes.read(c);
+            if (c == '\n') {
+                if (!quotes.open) {
+                    return index;
+                }
+                firstBreak = firstBreak < 0 ? index : firstBreak;
+            }
+        }
+        return quotes.open && firstBreak >= 0 ? firstBreak : text.length();
     }
 
     /// Finds the delimiter of a CSV line: the one of [#CSV_DELIMITERS] that it has most of outside of quotes, a comma
@@ -39,10 +66,19 @@ record Dialect(char delimiter) {
     /// @param line the line
     /// @return the delimiter
     static char delimiterOf(final CharSequence line) {
+        return delimiterOf(line, false);
+    }
+
+    /// Finds the delimiter of a CSV line that may go on with a quoted field of the line before.
+    ///
+    /// @param line the line
+    /// @param quoted whether the line starts inside quotes
+    /// @return the delimiter, as [#delimiterOf(CharSequence)] finds it
+    static char delimiterOf(final CharSequence line, final boolean quoted) {
         var best = CSV_DELIMITERS.charAt(0);
         var most = 0;
         for (final var candidate : CSV_DELIMITERS.toCharArray()) {
-            final var count = count(line, candidate);
+            final var count = count(line, candidate, quoted);
             if (count > most) {
                 best = candidate;
                 most = count;
@@ -77,22 +113,17 @@ record Dialect(char delimiter) {
         return Match.NONE;
     }
 
-    /// Tells whether a quote typed after a text starts a field: the line up to it holds its quotes in pairs, so it
-    /// is not inside a quoted field, and it is empty or ends with the delimiter, perhaps followed by spaces. A line
-    /// that goes on with a quoted field from the line before cannot be told apart this way.
+    /// Tells whether a quote typed after a text starts a field: the line up to it is not inside a quoted field, and it
+    /// is empty or ends with the delimiter, perhaps followed by blanks. A line that goes on with a quoted field from
+    /// the line before cannot be told apart this way.
     ///
     /// @param before the line up to the caret
     /// @param delimiter the delimiter
     /// @return `true` if a quote there opens a field
     static boolean opensField(final String before, final char delimiter) {
-        if (before.chars().filter(c -> c == QUOTE).count() % 2 != 0) {
-            return false;
-        }
-        var index = before.length();
-        while (index > 0 && before.charAt(index - 1) == ' ') {
-            index--;
-        }
-        return index == 0 || before.charAt(index - 1) == delimiter;
+        final var quotes = new Quotes(String.valueOf(delimiter), false);
+        before.chars().forEach(c -> quotes.read((char) c));
+        return !quotes.open && quotes.fieldStart;
     }
 
     /// Tells whether a quote typed after a text of a CSV line starts a field: as [#opensField(String, char)] with the
@@ -159,25 +190,51 @@ record Dialect(char delimiter) {
 
     // counts a character outside of quotes
     private static int count(final CharSequence line, final char wanted) {
+        return count(line, wanted, false);
+    }
+
+    private static int count(final CharSequence line, final char wanted, final boolean startsQuoted) {
         var count = 0;
-        var quoted = false;
+        final var quotes = new Quotes(CSV_DELIMITERS.indexOf(wanted) >= 0 ? CSV_DELIMITERS : String.valueOf(wanted),
+                startsQuoted);
         for (var index = 0; index < line.length(); index++) {
             final var c = line.charAt(index);
-            if (c == QUOTE) {
-                quoted = !quoted;
-            } else if (c == wanted && !quoted) {
+            quotes.read(c);
+            if (c == wanted && !quotes.open) {
                 count++;
             }
         }
         return count;
     }
 
-    private static int indexOf(final CharSequence text, final char wanted, final int from) {
-        for (var index = from; index < text.length(); index++) {
-            if (text.charAt(index) == wanted) {
-                return index;
+    /// Follows the quotes of a text character by character: only a quote at the start of a field opens quotes, perhaps
+    /// after blanks; any other one is part of the value.
+    private static final class Quotes {
+
+        private final String delimiters;
+        private boolean open;
+        private boolean fieldStart = true;
+        // whether the character before closed the quotes
+        private boolean closed;
+
+        Quotes(final String delimiters, final boolean open) {
+            this.delimiters = delimiters;
+            this.open = open;
+        }
+
+        void read(final char c) {
+            if (c == QUOTE) {
+                final var wasOpen = this.open;
+                // a doubled quote closes and opens again
+                this.open = !wasOpen && (this.fieldStart || this.closed);
+                this.closed = wasOpen;
+                this.fieldStart = false;
+            } else {
+                this.closed = false;
+                if (!this.open) {
+                    this.fieldStart = this.delimiters.indexOf(c) >= 0 || this.fieldStart && (c == ' ' || c == '\t');
+                }
             }
         }
-        return -1;
     }
 }

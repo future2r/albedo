@@ -70,7 +70,7 @@ record JsonFormatter(boolean comments) implements Formatter {
                 final var newLine = previous != null && newLines(previous.end(), lexeme.start()) > 0;
                 if (kind.comment() && previous != null && !newLine) {
                     // a comment at the end of the line of the piece before stays there
-                    if (!this.out.isEmpty() && !Character.isWhitespace(this.out.charAt(this.out.length() - 1))) {
+                    if (adjoins()) {
                         this.out.append(' ');
                     }
                     this.out.append(lexeme.text(this.text));
@@ -129,11 +129,17 @@ record JsonFormatter(boolean comments) implements Formatter {
                     }
                     this.out.append(this.unit.repeat(Math.max(0, this.depth)));
                 }
-            } else if (this.space && kind != Lexeme.Kind.COMMA && kind != Lexeme.Kind.COLON) {
+            } else if (kind.comment() ? adjoins()
+                    : this.space && kind != Lexeme.Kind.COMMA && kind != Lexeme.Kind.COLON) {
                 this.out.append(' ');
             }
             this.lineBreak = false;
             this.forcedBreak = false;
+        }
+
+        // whether a piece written now would stand right behind the one before
+        private boolean adjoins() {
+            return !this.out.isEmpty() && !Character.isWhitespace(this.out.charAt(this.out.length() - 1));
         }
 
         // an opening bracket that the next piece closes, with nothing between

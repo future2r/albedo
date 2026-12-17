@@ -25,7 +25,6 @@ import javafx.animation.AnimationTimer;
 import javafx.application.Platform;
 import javafx.css.Styleable;
 
-import name.ulbricht.albedo.core.task.Blocking;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
@@ -69,9 +68,8 @@ import jfx.incubator.scene.control.richtext.TextPos;
 
 /// Writes PNGs of the user interface without opening a window, in English:
 /// `mvnw test -pl albedo-app -am -Dtest=ScreenshotTest -Dsurefire.failIfNoSpecifiedTests=false
-/// -Dshots=<directory>` writes the main window, the main window with two documents, the main window with an
-/// opened folder, the main window with a document compared with its file, the main window with its File menu open, a
-/// message, the plugins and the about dialog in the light and the dark theme.
+/// -Dshots=<directory>` writes the main window in its states, such as with an opened folder, with the search, with a
+/// document compared with its file or with Quick Open, and the dialogs, each in the light and the dark theme.
 /// Without the property the test is skipped.
 final class ScreenshotTest {
 
@@ -482,7 +480,7 @@ final class ScreenshotTest {
     /// writes a snapshot of it.
     private static void render(final ShotFactory factory, final double width, final double height, final Path file)
             throws Exception {
-        startPlatform();
+        FxTesting.start();
         final var locale = Locale.getDefault();
         Locale.setDefault(Locale.ROOT);
         final var done = new CompletableFuture<Void>();
@@ -530,15 +528,6 @@ final class ScreenshotTest {
             Files.createDirectories(parent);
         }
         ImageIO.write(png, "png", file.toFile());
-    }
-
-    private static void startPlatform() {
-        try {
-            // file access on the JavaFX thread fails, so every test proves that it never blocks
-            Platform.startup(() -> Blocking.forbid(Thread.currentThread()));
-        } catch (final IllegalStateException e) {
-            // already running
-        }
     }
 
     /// A node to render with the theme manager that styles its scene, once it is ready.

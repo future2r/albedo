@@ -29,7 +29,8 @@ public final class FxTesting {
         Platform.runLater(() -> {
             try {
                 result.complete(code.call());
-            } catch (final Exception e) {
+            } catch (final Throwable e) {
+                // a failed assertion, too
                 result.completeExceptionally(e);
             }
         });
@@ -61,7 +62,8 @@ public final class FxTesting {
         }
     }
 
-    private static void start() {
+    /// Starts JavaFX, unless it runs already.
+    static void start() {
         try {
             // file access on the JavaFX thread fails, so every test proves that it never blocks
             Platform.startup(() -> Blocking.forbid(Thread.currentThread()));

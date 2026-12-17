@@ -13,23 +13,29 @@ import java.nio.file.WatchService;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import name.ulbricht.albedo.core.task.Blocking;
 
 /// Watches folders on the disk and reports which of them changed: a file or folder in them was created,
 /// deleted or modified.
 ///
-/// Changes that come in quick succession are reported together, on a thread of the watcher. A folder may be
-/// watched for several reasons (it is open in the tree, an open file lies in it); it is watched until each
-/// [#watch(Path)] was matched by an [#unwatch(Path)]. The methods may be called from any thread.
+/// Changes that come in quick succession are reported together, on a thread of the watcher; if they do not end, they
+/// are reported about twice a second. A folder may be watched for several reasons (it is open in the tree, an open
+/// file lies in it); it is watched until each [#watch(Path)] was matched by an [#unwatch(Path)]. A folder that is
+/// deleted is no longer watched, also if it is created again, but the reasons still count: the next [#watch(Path)]
+/// watches it for all of them. A folder that is watched under several names, such as its own and that of a link to it,
+/// is reported under each of them. The methods may be called from any thread.
 public final class DiskWatcher implements AutoCloseable {
 
     private static final long QUIET_MILLIS = 50;
+    private static final long BURST_NANOS = TimeUnit.MILLISECONDS.toNanos(500);
 
     private final WatchService service;
     private final Consumer<Set<Path>> listener;
@@ -48,21 +54,22 @@ public final class DiskWatcher implements AutoCloseable {
     }
 
     /// Starts watching a folder, or counts one more reason to watch it. A folder that cannot be watched, for
-    /// example because it no longer exists, is ignored.
+    /// example because it no longer exists, reports no changes.
     ///
     /// @param directory the folder
     public synchronized void watch(final Path directory) {
         Blocking.check("Watching " + directory);
         final var key = normalize(directory);
-        final var watch = this.watched.get(key);
-        if (watch != null) {
-            this.watched.put(key, new Watch(watch.key(), watch.count() + 1));
-            return;
-        }
+        final var watch = this.watched.getOrDefault(key, new Watch(Optional.empty(), 0));
+        this.watched.put(key, new Watch(watch.key().or(() -> register(key)), watch.count() + 1));
+    }
+
+    // empty for a folder that is gone or cannot be watched
+    private Optional<WatchKey> register(final Path directory) {
         try {
-            this.watched.put(key, new Watch(key.register(this.service, ENTRY_CREATE, ENTRY_DELETE, ENTRY_MODIFY), 1));
+            return Optional.of(directory.register(this.service, ENTRY_CREATE, ENTRY_DELETE, ENTRY_MODIFY));
         } catch (IOException | ClosedWatchServiceException _) {
-            // a folder that is gone or cannot be watched reports no changes
+            return Optional.empty();
         }
     }
 
@@ -79,14 +86,23 @@ public final class DiskWatcher implements AutoCloseable {
         if (watch.count() > 1) {
             this.watched.put(key, new Watch(watch.key(), watch.count() - 1));
         } else {
-            watch.key().cancel();
             this.watched.remove(key);
+            // a folder has only one key, also if it is watched under another name
+            watch.key().filter(found -> names(found).isEmpty()).ifPresent(WatchKey::cancel);
         }
     }
 
+    // the watched names of the folder of a key
+    private Set<Path> names(final WatchKey key) {
+        return this.watched.entrySet().stream()
+                .filter(entry -> entry.getValue().key().equals(Optional.of(key)))
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toSet());
+    }
+
     /// Runs an operation that renames, moves or deletes a folder, which Windows refuses while the folder or one
-    /// below it is watched. Those folders are not watched while it runs; afterwards those that still exist are
-    /// watched again, and those that are gone are forgotten: whoever watched them watches their new place.
+    /// below it is watched. Those folders are not watched while it runs, under no name; afterwards those that still
+    /// exist are watched again; whoever watched those that are gone watches their new place.
     ///
     /// @param <T> the type of the result
     /// @param directory the folder the operation changes; a file releases nothing
@@ -99,22 +115,17 @@ public final class DiskWatcher implements AutoCloseable {
         final var released = new HashMap<Path, Watch>();
         this.watched.forEach((path, watch) -> {
             if (path.startsWith(root)) {
-                watch.key().cancel();
                 released.put(path, watch);
+                watch.key().ifPresent(key -> {
+                    names(key).forEach(name -> released.put(name, this.watched.get(name)));
+                    key.cancel();
+                });
             }
         });
         try {
             return operation.call();
         } finally {
-            released.forEach((path, watch) -> {
-                try {
-                    this.watched.put(path, new Watch(path.register(this.service, ENTRY_CREATE, ENTRY_DELETE,
-                            ENTRY_MODIFY), watch.count()));
-                } catch (IOException | ClosedWatchServiceException _) {
-                    // gone: renamed, moved or deleted
-                    this.watched.remove(path);
-                }
-            });
+            released.forEach((path, watch) -> this.watched.put(path, new Watch(register(path), watch.count())));
         }
     }
 
@@ -124,7 +135,8 @@ public final class DiskWatcher implements AutoCloseable {
     /// @param directory the folder
     /// @return `true` if changes in the folder are reported
     public boolean isWatched(final Path directory) {
-        return this.watched.containsKey(normalize(directory));
+        final var watch = this.watched.get(normalize(directory));
+        return watch != null && watch.key().isPresent();
     }
 
     /// Stops watching and waits until the thread of the watcher has ended.
@@ -145,10 +157,15 @@ public final class DiskWatcher implements AutoCloseable {
             while (true) {
                 final var changed = new LinkedHashSet<Path>();
                 collect(this.service.take(), changed);
-                // wait for the rest of a burst, such as a file written in several steps
+                // wait for the rest of a burst, such as a file written in several steps; a log that is written all the
+                // time must not hold back the other changes
+                final var first = System.nanoTime();
                 for (var key = this.service.poll(QUIET_MILLIS, TimeUnit.MILLISECONDS); key != null;
                         key = this.service.poll(QUIET_MILLIS, TimeUnit.MILLISECONDS)) {
                     collect(key, changed);
+                    if (System.nanoTime() - first > BURST_NANOS) {
+                        break;
+                    }
                 }
                 report(Set.copyOf(changed));
             }
@@ -170,11 +187,14 @@ public final class DiskWatcher implements AutoCloseable {
 
     private void collect(final WatchKey key, final Set<Path> changed) {
         key.pollEvents();
-        changed.add((Path) key.watchable());
+        final var names = names(key);
+        // without a name left, the folder was released or is no longer watched
+        changed.addAll(names.isEmpty() ? Set.of((Path) key.watchable()) : names);
         if (!key.reset()) {
-            // the folder is gone
+            // the folder is gone, or another key watches it after it was released
             synchronized (this) {
-                this.watched.values().removeIf(watch -> watch.key() == key);
+                this.watched.replaceAll((_, watch) -> watch.key().equals(Optional.of(key))
+                        ? new Watch(Optional.empty(), watch.count()) : watch);
             }
         }
     }
@@ -183,6 +203,10 @@ public final class DiskWatcher implements AutoCloseable {
         return directory.toAbsolutePath().normalize();
     }
 
-    private record Watch(WatchKey key, int count) {
+    /// Why a folder is watched.
+    ///
+    /// @param key reports its changes, empty while the folder is gone or cannot be watched
+    /// @param count how many reasons there are
+    private record Watch(Optional<WatchKey> key, int count) {
     }
 }

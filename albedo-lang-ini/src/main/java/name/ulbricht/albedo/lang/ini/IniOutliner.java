@@ -56,7 +56,7 @@ final class IniOutliner implements Outliner {
                             value.append(value.isEmpty() ? "" : " ")
                                     .append(text, continuation.content(), continuation.contentEnd());
                         }
-                    } else if (!(line instanceof IniLines.Comment)) {
+                    } else if (!(line instanceof IniLines.Comment) && !(line instanceof IniLines.Blank)) {
                         break;
                     }
                 }

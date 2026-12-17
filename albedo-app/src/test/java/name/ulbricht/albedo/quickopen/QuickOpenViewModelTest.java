@@ -70,6 +70,22 @@ final class QuickOpenViewModelTest {
     }
 
     @Test
+    void openedAgainTheFirstRowIsSelected() throws Exception {
+        this.context.indexed();
+        this.context.open("a.txt");
+        this.context.open("b.txt");
+        final var selected = onFx(() -> {
+            this.model.open("");
+            this.model.move(1);
+            final var moved = this.model.selectedProperty().get();
+            this.model.close();
+            this.model.open("");
+            return List.of(moved, this.model.selectedProperty().get());
+        });
+        assertEquals(List.of(2, 1), selected);
+    }
+
+    @Test
     void aScreenReaderHearsTheLineToGoToAndWhyNothingWasFound() throws Exception {
         this.context.indexed("src/Main.java");
         final var texts = onFx(() -> {
@@ -156,6 +172,16 @@ final class QuickOpenViewModelTest {
     }
 
     @Test
+    void aLineIsWrittenWithoutSeparatorsInItsNumber() throws Exception {
+        this.context.lines = OptionalInt.of(20_000);
+        final var text = onFx(() -> {
+            this.model.open(":12345");
+            return this.model.rows().getFirst().accessibleText();
+        });
+        assertTrue(text.contains("12345") && text.contains("20000"), text);
+    }
+
+    @Test
     void anAtFindsAPartOfTheStructureOfTheSelectedDocument() throws Exception {
         this.context.lines = OptionalInt.of(3);
         final var server = Symbol.leaf("server", "", SymbolKind.PROPERTY, 9, 15, 9);
@@ -170,12 +196,14 @@ final class QuickOpenViewModelTest {
             this.model.queryProperty().set("@prt");
             final var found = describe(this.model.rows());
             final var status = this.model.statusProperty().get();
+            final var spoken = this.model.rows().getFirst().accessibleText();
             this.model.accept();
-            return List.of(all, found, List.of(status));
+            return List.of(all, found, List.of(status, spoken));
         });
         assertEquals(List.of("@config 1", "@config › server 2", "@config › port 3"), rows.get(0));
         assertEquals(List.of("@config › port 3"), rows.get(1));
         assertEquals(Messages.format("quickOpen.symbols", 1, 3), rows.get(2).getFirst());
+        assertEquals("port, config › port, 80, " + Messages.format("quickOpen.line", 3), rows.get(2).getLast());
         assertEquals(List.of("line " + new LinePosition(3, 3)), this.context.calls);
     }
 

@@ -224,6 +224,7 @@ public final class EditorView {
     public void load(final CodeTextModel model) {
         this.area.setModel(model);
         this.marks.set(List.of());
+        this.matches = List.of();
         decorate(model);
         this.area.clearUndoRedo();
         this.area.select(TextPos.ZERO);
@@ -272,8 +273,8 @@ public final class EditorView {
         return lines;
     }
 
-    /// Returns the number of edits so far, undo and redo included: work on the text that was taken at one version
-    /// counts only while the version is the same.
+    /// Returns the number of edits so far, undo and redo and loading another text included: work on the text that
+    /// was taken at one version counts only while the version is the same.
     ///
     /// @return the number of edits
     public long version() {
@@ -528,6 +529,29 @@ public final class EditorView {
     /// @param edit the change
     public void apply(final TextEdit edit) {
         final var caret = this.area.getCaretPosition();
+        change(edit);
+        moveTo(caret == null ? 0 : caret.index(), caret == null ? 0 : caret.offset());
+    }
+
+    /// Applies a change like [#apply(TextEdit)], but as a side effect of something else the user does, such as saving:
+    /// the selection stays, and so does the focus.
+    ///
+    /// @param edit the change
+    public void applyAside(final TextEdit edit) {
+        final var selection = this.area.getSelection();
+        change(edit);
+        if (selection != null) {
+            this.area.select(inText(selection.getAnchor()), inText(selection.getCaret()));
+        }
+    }
+
+    // the position itself, or the nearest one if the text no longer has it
+    private TextPos inText(final TextPos position) {
+        final var index = Math.min(position.index(), this.area.getParagraphCount() - 1);
+        return TextPos.ofLeading(index, Math.min(position.offset(), this.area.getPlainText(index).length()));
+    }
+
+    private void change(final TextEdit edit) {
         if (edit.model().isPresent()) {
             final var model = edit.model().get();
             this.area.setModel(model);
@@ -541,7 +565,6 @@ public final class EditorView {
             final var end = TextPos.ofLeading(edit.last(), this.area.getPlainText(edit.last()).length());
             this.area.replaceText(TextPos.ofLeading(edit.first(), 0), end, edit.replacement());
         }
-        moveTo(caret == null ? 0 : caret.index(), caret == null ? 0 : caret.offset());
     }
 
     /// Uses the editing rules of a language: comments, brackets and indentation.
@@ -571,6 +594,13 @@ public final class EditorView {
     /// @return the columns
     public int tabSize() {
         return this.area.getTabSize();
+    }
+
+    /// Lets a tab take as many columns as in another editor, also when that one changes.
+    ///
+    /// @param other the editor that is followed
+    public void tabSizeOf(final EditorView other) {
+        this.area.tabSizeProperty().bind(other.area.tabSizeProperty());
     }
 
     /// Changes the font of the text. It is set as the style of the editor too, so no style sheet takes its place.
@@ -713,12 +743,13 @@ public final class EditorView {
                 .ifPresent(changed -> replaceLines(range, changed)));
     }
 
-    /// Moves the selected lines one level of indentation deeper or back.
+    /// Moves the selected lines one level of indentation deeper or back; with tabs a level of spaces is as wide as a
+    /// tab.
     ///
     /// @param back `true` to move them back
     public void indent(final boolean back) {
         selectedLines().ifPresent(range -> replaceLines(range,
-                Indentation.shift(lines(range), this.rules.indent().unit(), back)));
+                Indentation.shift(lines(range), this.rules.indent().unit(), tabSize(), back)));
     }
 
     /// Duplicates the selected lines below them; the selection moves to the copy. Like the other line commands it
@@ -933,7 +964,7 @@ public final class EditorView {
             event.consume();
             return;
         }
-        Indentation.closing(before, character, this.rules).ifPresent(start -> {
+        Indentation.closing(before, character, this.rules, tabSize()).ifPresent(start -> {
             this.area.replaceText(TextPos.ofLeading(caret.index(), 0), caret, start + typed);
             this.area.select(TextPos.ofLeading(caret.index(), start.length() + 1));
             event.consume();

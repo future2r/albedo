@@ -61,6 +61,14 @@ final class FileOperationsTest {
     }
 
     @Test
+    void theCaseOfALongNameCanBeChanged() throws IOException {
+        final var file = Files.writeString(this.directory.resolve("x".repeat(250) + ".txt"), "text");
+        final var renamed = FileOperations.rename(file, "X".repeat(250) + ".txt");
+        assertEquals(List.of("X".repeat(250) + ".txt"), names());
+        assertEquals("text", Files.readString(renamed));
+    }
+
+    @Test
     void aHardLinkIsAnotherFileForRenaming() throws IOException {
         final var file = Files.writeString(this.directory.resolve("file.txt"), "text");
         try {
@@ -79,6 +87,20 @@ final class FileOperationsTest {
         Files.writeString(this.directory.resolve("kept.txt"), "kept");
         FileOperations.delete(this.directory.resolve("folder"));
         assertEquals(List.of("kept.txt"), names());
+    }
+
+    @Test
+    void deletesWhatIsReadOnly() throws IOException {
+        Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"), "only Windows keeps such files");
+        final var folder = Files.createDirectory(this.directory.resolve("folder"));
+        final var inner = Files.writeString(folder.resolve("inner.txt"), "text");
+        final var file = Files.writeString(this.directory.resolve("file.txt"), "text");
+        for (final var path : List.of(inner, folder, file)) {
+            Files.setAttribute(path, "dos:readonly", true);
+        }
+        FileOperations.delete(file);
+        FileOperations.delete(folder);
+        assertEquals(List.of(), names());
     }
 
     private List<String> names() throws IOException {

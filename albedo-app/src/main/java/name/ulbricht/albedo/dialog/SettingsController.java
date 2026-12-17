@@ -97,6 +97,9 @@ final class SettingsController {
                 IndentChoice.MAX_SPACES, this.model.indentSizeProperty().get()));
         this.indentSize.getValueFactory().valueProperty().bindBidirectional(this.model.indentSizeProperty());
         this.indentSize.disableProperty().bind(this.model.spacesProperty().map(spaces -> !spaces));
+        FormatOptionsForm.follow(this.fontSize, this.model.typedProperty());
+        FormatOptionsForm.follow(this.tabWidth, this.model.typedProperty());
+        FormatOptionsForm.follow(this.indentSize, this.model.typedProperty());
 
         this.separator.getItems().add(Optional.empty());
         Arrays.stream(LineSeparator.values()).map(Optional::of).forEach(this.separator.getItems()::add);
@@ -147,7 +150,7 @@ final class SettingsController {
             this.form = Optional.empty();
         } else {
             this.form = Optional.of(new FormatOptionsForm(this.formatFields,
-                    this.model.formatOptions(language.id())));
+                    this.model.formatOptions(language.id()), this.model.typedProperty()));
         }
     }
 

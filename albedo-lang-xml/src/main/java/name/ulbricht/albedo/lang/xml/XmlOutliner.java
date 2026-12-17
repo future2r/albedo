@@ -8,14 +8,15 @@ import java.util.Set;
 
 import name.ulbricht.albedo.spi.Outline;
 import name.ulbricht.albedo.spi.Outliner;
+import name.ulbricht.albedo.spi.Preview;
 import name.ulbricht.albedo.spi.Symbol;
 import name.ulbricht.albedo.spi.SymbolKind;
 
 /// Finds the elements of an XML text.
 ///
 /// Every element is a part, named as its tag names it, with its prefix; the value of its attribute `id`, `name` or
-/// `key` is its detail. It reaches from its start tag to its end tag, and the caret goes to its name. Comments,
-/// processing instructions and the document type are no parts.
+/// `key` is its detail, of which at most [#MAX_DETAIL] characters are shown. It reaches from its start tag to its end
+/// tag, and the caret goes to its name. Comments, processing instructions and the document type are no parts.
 ///
 /// An error does not stop the search: an end tag closes the element of its name and every element in it that is not
 /// closed, an end tag without such an element is left out, and an element that is not closed ends with the text. The
@@ -26,6 +27,9 @@ final class XmlOutliner implements Outliner {
 
     /// How many elements in one element are shown at most.
     static final int MAX_CHILDREN = 1000;
+
+    /// How many characters of the detail are shown at most.
+    static final int MAX_DETAIL = 80;
 
     private static final List<String> DETAILS = List.of("id", "name", "key");
     private static final Set<Markup.Kind> TAGS = Set.of(Markup.Kind.START, Markup.Kind.EMPTY, Markup.Kind.END);
@@ -119,8 +123,10 @@ final class XmlOutliner implements Outliner {
     // the value of the first of the attributes that name an element
     private static String detail(final String text, final Markup.Item tag) {
         final var attributes = Markup.attributes(text, tag);
-        return DETAILS.stream().flatMap(name -> attributes.stream().filter(attribute -> attribute.name().equals(name)))
+        final var value = DETAILS.stream()
+                .flatMap(name -> attributes.stream().filter(attribute -> attribute.name().equals(name)))
                 .map(Markup.Attribute::value).findFirst().orElse("");
+        return Preview.of(value, MAX_DETAIL);
     }
 
     /// Writes the path like XPath, such as `/project/build/plugins/plugin[2]`: an element whose element around it has

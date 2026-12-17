@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javafx.application.Platform;
 import javafx.beans.property.BooleanProperty;
@@ -49,6 +50,9 @@ import name.ulbricht.albedo.core.task.TaskService;
 public final class SearchViewModel {
 
     private static final Executor FX = Platform::runLater;
+
+    /// How many skipped files are listed.
+    static final int LISTED = 20;
 
     private final TaskService tasks;
     private final FileSearch search;
@@ -382,9 +386,30 @@ public final class SearchViewModel {
             text.append(Messages.format("search.truncated", done.matches()));
         }
         this.summary.set(text.toString());
-        this.skippedText.set(done.skipped().stream()
-                .map(SearchViewModel::skipped)
-                .collect(Collectors.joining("\n")));
+        final var listed = done.skipped().stream().limit(LISTED).map(SearchViewModel::skipped)
+                .collect(Collectors.joining("\n"));
+        final var more = done.skipped().size() - LISTED;
+        this.skippedText.set(more > 0 ? listed + "\n" + Messages.format("search.skipped.more", more) : listed);
+    }
+
+    /// Returns what a screen reader says for a file in the results: its name, its folder and how many matches it has.
+    ///
+    /// @param file the matches of the file
+    /// @return the text
+    String accessibleText(final FileMatches file) {
+        final var name = file.file().getFileName().toString();
+        return Stream.of(file.unsaved() ? Messages.format("search.unsaved", name) : name, folderOf(file),
+                Messages.format("search.matches", file.count()))
+                .filter(text -> !text.isEmpty()).collect(Collectors.joining(", "));
+    }
+
+    /// Returns what a screen reader says for a line in the results: its number and its text as far as it is shown.
+    ///
+    /// @param line the matches of the line
+    /// @return the text
+    static String accessibleText(final LineMatches line) {
+        return (line.line() + 1) + ": " + Excerpt.of(line.text(), line.matches()).stream().map(Excerpt.Piece::text)
+                .collect(Collectors.joining());
     }
 
     private static String skipped(final Skipped skipped) {
@@ -392,6 +417,7 @@ public final class SearchViewModel {
             case BINARY -> "search.skipped.binary";
             case TOO_LARGE -> "search.skipped.large";
             case UNREADABLE -> "search.skipped.unreadable";
+            case LINE_TOO_LONG -> "search.skipped.longLine";
         };
         return Messages.format(key, skipped.file());
     }

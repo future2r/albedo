@@ -50,7 +50,7 @@ final class TableValidator implements Validator {
             }
             if (row.blank()) {
                 if (width > 1) {
-                    problems.add(blank(text, row));
+                    problems.add(blank(row));
                 }
             } else if (row.fields().size() != width) {
                 problems.add(count(text, table.dialect(), row, width));
@@ -104,12 +104,11 @@ final class TableValidator implements Validator {
         }
     }
 
-    // a blank line between the rows, which a table of one column reads as an empty value
-    private static Diagnostic blank(final String text, final Table.Row row) {
-        final var fix = row.end() < text.length()
-                ? Fix.delete(Texts.get("fix.removeLine"), row.start(), 1)
-                : Fix.delete(Texts.get("fix.removeLine"), row.start() - 1, 1);
-        return new Diagnostic(row.start(), 0, Severity.WARNING, Texts.get("diagnostic.blank")).withFixes(fix);
+    // a blank line between the rows, which a table of one column reads as an empty value; a line break follows it,
+    // since no row starts at the end of the text
+    private static Diagnostic blank(final Table.Row row) {
+        return new Diagnostic(row.start(), 0, Severity.WARNING, Texts.get("diagnostic.blank"))
+                .withFixes(Fix.delete(Texts.get("fix.removeLine"), row.start(), 1));
     }
 
     // another number of fields than the heading: marks the fields too many, or the end of a row that lacks some

@@ -3,6 +3,7 @@ package name.ulbricht.albedo.lang.html;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.List;
 import java.util.Optional;
 
 import name.ulbricht.albedo.spi.FormatException;
@@ -96,6 +97,17 @@ final class HtmlFormatterTest {
     }
 
     @Test
+    void aTextNestedTooDeeplyIsNotFormatted() throws FormatException {
+        final var within = "<div>".repeat(Tree.MAX_DEPTH) + "</div>".repeat(Tree.MAX_DEPTH);
+        assertEquals(Tree.MAX_DEPTH * 2 - 1, this.formatter.format(within, FormatSettings.defaults()).lines().count());
+        final var text = "<div>".repeat(10_000) + "</div>".repeat(10_000);
+        final var error = assertThrows(FormatException.class,
+                () -> this.formatter.format(text, FormatSettings.defaults()));
+        assertEquals(Texts.get("format.depth"), error.getMessage());
+        assertEquals((Tree.MAX_DEPTH + 1) * "<div>".length(), error.offset());
+    }
+
+    @Test
     void aTextWithMistakesIsNotFormatted() {
         final var nested = assertThrows(FormatException.class,
                 () -> this.formatter.format("<div><span></div>", FormatSettings.defaults()));
@@ -109,6 +121,17 @@ final class HtmlFormatterTest {
     void anEndTagOnALineOfItsOwnFollowsItsStartTagButNotInPre() throws FormatException {
         assertEquals("<div>\n  <p>one\n    two\n  </p>\n  <pre>x\n    </pre>\n</div>", this.formatter.format(
                 "<div>\n<p>one\n    two\n    </p>\n<pre>x\n    </pre>\n</div>", FormatSettings.defaults()));
+    }
+
+    @Test
+    void aBlankLineAfterAnElementWithoutEndTagStays() throws FormatException {
+        for (final var text : List.of("<ul>\n  <li>a\n\n  <li>b\n</ul>",
+                "<table>\n  <tr>\n    <td>1\n\n    <td>2\n\n  <tr>\n    <td>3\n</table>",
+                "<div>\n  <p>a\n\n  <p>b\n\n  <ul></ul>\n</div>")) {
+            assertEquals(text, this.formatter.format(text, FormatSettings.defaults()));
+        }
+        assertEquals("<ul>\n  <li>a\n\n  <li>b\n</ul>",
+                this.formatter.format("<ul><li>a\n\n\n<li>b\n\n</ul>", FormatSettings.defaults()), "one at most");
     }
 
     @Test

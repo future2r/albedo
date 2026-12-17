@@ -1,8 +1,10 @@
 package name.ulbricht.albedo.lang.ini;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 
@@ -176,6 +178,8 @@ final class IniValidatorTest {
         assertEquals(4, bracket.offset(), "the [ inside the braces, not the closed {");
         assertEquals("The [ is not closed and matches itself", bracket.message());
         assertEquals(List.of(), this.editorConfig.validate("[*.[ch]]\n[{a,{b,c}}]\n[\\{x]\n"));
+        assertEquals(List.of(), this.editorConfig.validate("[[]{]x]\n[[!]{]x]\n"), "a ] that comes first");
+        assertEquals(2, only(this.editorConfig.validate("[x[]]")).offset());
         assertEquals(List.of(), this.ini.validate("[{x]"), "INI sections are no globs");
     }
 
@@ -195,7 +199,8 @@ final class IniValidatorTest {
         assertEquals(List.of(), this.ini.validate("[testenv]\ncommands =\n    pytest {posargs}\n; note\n"
                 + "    flake8 --max-line-length=100\ndeps = pytest\n"));
         assertEquals(1, this.editorConfig.validate("[*]\nindent_size = 2\n    more").size());
-        assertEquals(1, this.ini.validate("[s]\nk =\n  a\n\n  b").size(), "a blank line ends the value");
+        assertEquals(List.of(), this.ini.validate("[s]\nk =\n  a\n\n \n  b"), "a blank line does not end the value");
+        assertEquals(1, this.ini.validate("[s]\n\n  b").size(), "a section has no value");
     }
 
     @Test
@@ -204,6 +209,19 @@ final class IniValidatorTest {
         final var fixes = only(this.ini.validate(text)).fixes();
         assertEquals("[s]\nk =\n  a\n  b", apply(text, fixes.get(0)));
         assertEquals("[s]\nk = 2", apply(text, fixes.get(1)));
+
+        final var spaced = "[s]\nk =\n  a\n\n  b\n\nk = 2\n\n";
+        final var spacedFixes = only(this.ini.validate(spaced)).fixes();
+        assertEquals("[s]\nk =\n  a\n\n  b\n\n\n", apply(spaced, spacedFixes.get(0)), "blank lines after it stay");
+        assertEquals("[s]\n\nk = 2\n\n", apply(spaced, spacedFixes.get(1)), "blank lines within it go");
+    }
+
+    @Test
+    void manyDuplicatesOfAKeyWithManyCommentsBelowItAreCheckedInTime() {
+        final var duplicates = 100_000;
+        final var text = "[s]\nk=1\n" + "; note\n".repeat(200_000) + "k=2\n".repeat(duplicates);
+        assertEquals(duplicates, assertTimeoutPreemptively(Duration.ofSeconds(15), () -> this.ini.validate(text))
+                .size());
     }
 
     @Test

@@ -2,7 +2,9 @@ package name.ulbricht.albedo.lang.csv;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import name.ulbricht.albedo.spi.CommandContext;
@@ -94,6 +96,28 @@ final class ColumnsTest {
     }
 
     @Test
+    void pointsSeparateThousandsWhereTheColumnHasDecimalCommas() throws FormatException {
+        assertEquals(new CommandResult.Replace("v;w\n2;\n9,50;\n10;\n1.234;"),
+                this.csv.sort(CommandContext.at("v;w\n9,50;\n1.234;\n10;\n2;", 0)));
+        assertEquals(new CommandResult.Replace("v;w\n-1.500;\n999;\n1.234;\n1.234.567;"),
+                this.csv.sort(CommandContext.at("v;w\n1.234.567;\n999;\n-1.500;\n1.234;", 0)), "several points");
+        assertEquals(new CommandResult.Replace("v;w\n1.234;\n2;\n10.5;"),
+                this.csv.sort(CommandContext.at("v;w\n10.5;\n2;\n1.234;", 0)), "otherwise they are decimal points");
+    }
+
+    @Test
+    void aColumnOfManyRowsIsDeletedQuickly() {
+        final var rows = 200_000;
+        final var padding = ";some more text in the row".repeat(2);
+        final var text = "a;b;c;d\n" + ("1;2,5" + padding + "\n").repeat(rows);
+        assertEquals(new CommandResult.Replace("b;c;d\n" + ("2,5" + padding + "\n").repeat(rows)),
+                assertTimeoutPreemptively(Duration.ofSeconds(20), () -> this.csv.delete(CommandContext.at(text, 0))));
+        assertEquals(new CommandResult.Replace("b\n" + "\"2,5\"\n".repeat(rows)), assertTimeoutPreemptively(
+                Duration.ofSeconds(20),
+                () -> this.csv.delete(CommandContext.at("a;b\n" + "1;2,5\n".repeat(rows), 0))));
+    }
+
+    @Test
     void deletingAColumnKeepsTheDelimiter() throws FormatException {
         assertEquals(new CommandResult.Replace("b;\"c,d\"\n2;3,5"),
                 this.csv.delete(CommandContext.at("a;b;c,d\n1;2;3,5", 0)), "the heading tells the delimiter");
@@ -102,6 +126,19 @@ final class ColumnsTest {
         assertEquals(new CommandResult.Replace("b\n\"2,5\""), this.csv.delete(CommandContext.at("a;b\n1;2,5", 0)));
         assertEquals(new CommandResult.Replace("b;c\n2;3,5"),
                 this.csv.delete(CommandContext.at("a;b;c\n1;2;3,5", 0)), "nothing else is quoted");
+    }
+
+    @Test
+    void aQuoteWithinTheHeadingKeepsItsDelimiter() throws FormatException {
+        assertEquals(new CommandResult.Replace("Price\n199\n"),
+                this.csv.delete(CommandContext.at("Monitor 24\";Price\nA;199\n", 0)));
+    }
+
+    @Test
+    void aHeadingOverSeveralLinesKeepsItsDelimiter() throws FormatException {
+        final var text = "\"a\nb\";c;d\n1;2,5;3";
+        assertEquals(new CommandResult.Replace("\"a\nb\";d\n1;3"),
+                this.csv.delete(CommandContext.at(text, text.indexOf('c'))));
     }
 
     @Test

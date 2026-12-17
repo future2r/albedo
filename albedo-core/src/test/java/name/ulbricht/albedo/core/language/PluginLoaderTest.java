@@ -39,7 +39,7 @@ final class PluginLoaderTest {
         plugin("two", "plugin.two", "second");
         Files.writeString(this.folder.resolve("readme.txt"), "not a plugin");
 
-        final var registry = LanguageRegistry.load(this.folder);
+        final var registry = LanguageRegistry.load(this.folder, Set.of());
 
         assertEquals(List.of("first", "second"), registry.languages().stream().map(Language::id).toList());
         assertEquals(List.of(), registry.problems());
@@ -52,7 +52,7 @@ final class PluginLoaderTest {
 
     @Test
     void aMissingFolderHasNoPlugins() {
-        final var registry = LanguageRegistry.load(this.folder.resolve("missing"));
+        final var registry = LanguageRegistry.load(this.folder.resolve("missing"), Set.of());
         assertTrue(registry.languages().isEmpty());
         assertTrue(registry.problems().isEmpty());
     }
@@ -69,7 +69,7 @@ final class PluginLoaderTest {
         plugin("slash", "plugin.slash", "a/b");
         plugin("upper", "plugin.upper", "Upper");
 
-        final var registry = LanguageRegistry.load(this.folder);
+        final var registry = LanguageRegistry.load(this.folder, Set.of());
 
         assertEquals(List.of("good"), registry.languages().stream().map(Language::id).toList());
         assertEquals(List.of("broken.jar:UNREADABLE", "empty:NO_LANGUAGE", "nameless:FAILED", "needs:UNRESOLVED",
@@ -85,7 +85,7 @@ final class PluginLoaderTest {
         plugin("d", "plugin.d", "twice");
         plugin("e", "plugin.e", "alpha");
 
-        final var problems = PluginLoader.load(this.folder, List.of(TestLanguage.of("alpha"))).problems();
+        final var problems = PluginLoader.load(this.folder, List.of(TestLanguage.of("alpha")), Set.of()).problems();
 
         assertEquals(List.of("a:DUPLICATE_MODULE:plugin.same", "b:DUPLICATE_MODULE:plugin.same",
                 "c:DUPLICATE_LANGUAGE:twice", "d:DUPLICATE_LANGUAGE:twice", "e:DUPLICATE_LANGUAGE:alpha"),
@@ -153,7 +153,7 @@ final class PluginLoaderTest {
     void aLanguageWithoutFileNamesIsRefused() throws IOException {
         plugin("names", "plugin.names", "NAMES");
 
-        final var problem = LanguageRegistry.load(this.folder).problems().getFirst();
+        final var problem = LanguageRegistry.load(this.folder, Set.of()).problems().getFirst();
 
         assertEquals("names:FAILED", describe(problem));
         assertTrue(problem.detail().contains("file names"), problem.detail());

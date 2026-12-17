@@ -15,7 +15,8 @@ import name.ulbricht.albedo.spi.TokenType;
 /// lines of a stack trace.
 ///
 /// The prefix is found by rules, not by the pattern of one library: it covers the default layouts of Logback, Log4j,
-/// Spring Boot, `java.util.logging`, Python's `logging`, syslog and nginx. Where the rules are unsure, only the time
+/// Spring Boot, `java.util.logging`, syslog and nginx, and of Python's `logging` the default `LEVEL:logger:message` and
+/// the usual layout with a time stamp, `time - logger - level - message`. Where the rules are unsure, only the time
 /// stamp and the level count as prefix, so that no word of a message is taken for a name.
 final class LogLines {
 
@@ -36,6 +37,10 @@ final class LogLines {
 
     private static final Pattern NAME = Pattern.compile("([\\p{L}_$][\\w$.\\-/@]*)(?:\\[([^\\]]*)\\])?");
 
+    // the default layout of Python: WARNING:root:message; but no address, such as INFO:http://example.com
+    private static final Pattern PYTHON = Pattern.compile(
+            "(DEBUG|INFO|WARNING|ERROR|CRITICAL):([\\p{L}_$][\\w$.\\-/@]*):(?!//)");
+
     private static final Set<String> SEPARATORS = Set.of("-", "--", "---", "|", ":", "::", ">", "\u2014");
 
     private static final Pattern FRAME = Pattern.compile("\\s+(at \\S.*)");
@@ -45,7 +50,8 @@ final class LogLines {
     private static final Pattern CAUSE = Pattern.compile("\\s*(Caused by|Suppressed)(:)\\s*([\\w$.]+)?.*");
 
     private static final Pattern THROWABLE = Pattern.compile(
-            "((?:[\\w$]+\\.)*[\\w$]*(?:Exception|Error|Throwable))(?::.*)?");
+            // possessive, so that a long line does not overflow the stack
+            "((?:[\\w$]++\\.)*+[\\w$]*(?:Exception|Error|Throwable))(?::.*)?");
 
     private LogLines() {
     }
@@ -59,6 +65,9 @@ final class LogLines {
             return Optional.empty();
         }
         final var scan = new Scan(line);
+        if (scan.python()) {
+            return Optional.of(scan.header());
+        }
         if (!scan.timestamp() && !scan.startsWithLevel()) {
             return Optional.empty();
         }
@@ -165,6 +174,20 @@ final class LogLines {
             this.line = line;
         }
 
+        // reads the whole prefix of the default layout of Python, if the line has it
+        boolean python() {
+            final var matcher = PYTHON.matcher(this.line);
+            if (!matcher.lookingAt()) {
+                return false;
+            }
+            level(0, matcher.end(1), Level.of(matcher.group(1)).orElseThrow());
+            add(matcher.end(1), matcher.start(2), TokenType.PUNCTUATION);
+            add(matcher.start(2), matcher.end(2), TokenType.NAME);
+            add(matcher.end(2), matcher.end(), TokenType.PUNCTUATION);
+            this.pos = matcher.end();
+            return true;
+        }
+
         boolean timestamp() {
             final var bracket = this.line.charAt(0) == '[';
             final var matcher = TIMESTAMP.matcher(this.line);
@@ -201,7 +224,7 @@ final class LogLines {
             if (this.line.charAt(0) == '[') {
                 // "[WARNING] text", but neither a section "[config]" nor a link "[Info](…)"
                 final var close = this.line.indexOf(']');
-                return close > 1 && Level.of(this.line.substring(1, close)).isPresent()
+                return close > 1 && Level.of(this.line.substring(1, close).strip()).isPresent()
                         && close + 1 < this.line.length() && Character.isWhitespace(this.line.charAt(close + 1))
                         && !this.line.substring(close + 1).isBlank();
             }
@@ -290,10 +313,13 @@ final class LogLines {
         private void bracket(final int open, final int close) {
             final var content = this.line.substring(open + 1, close);
             add(open, open + 1, TokenType.PUNCTUATION);
-            final var contentLevel = Level.ofAnyCase(content);
+            // a level may be padded, as in "[INFO ]"
+            final var word = content.strip();
+            final var contentLevel = Level.ofAnyCase(word);
             final var isLevel = contentLevel.isPresent() && this.level.isEmpty();
             if (isLevel) {
-                level(open + 1, close, contentLevel.get());
+                final var start = open + 1 + content.indexOf(word);
+                level(start, start + word.length(), contentLevel.get());
             } else if (!content.isEmpty()) {
                 add(open + 1, close,
                         NUMBER.matcher(content).matches() ? TokenType.NUMBER : TokenType.ATTRIBUTE);
@@ -345,8 +371,9 @@ final class LogLines {
             return index;
         }
 
+        // the name of a level counts as one word even with a space in it
         private int wordEnd(final int from) {
-            var index = from;
+            var index = this.line.startsWith(Level.TWO_WORDS, from) ? from + Level.TWO_WORDS.length() : from;
             while (index < this.line.length() && !Character.isWhitespace(this.line.charAt(index))) {
                 index++;
             }

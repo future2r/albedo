@@ -1,7 +1,9 @@
 package name.ulbricht.albedo.lang.markdown;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -49,6 +51,12 @@ final class MarkdownHighlighterTest {
     }
 
     @Test
+    void anImageInALink() {
+        assertEquals(List.of("[![ PUNCTUATION", "x NAME", "]( PUNCTUATION", "a.svg LINK", ")]( PUNCTUATION", "b LINK",
+                ") PUNCTUATION"), pieces("[![x](a.svg)](b)").get(0));
+    }
+
+    @Test
     void listsQuotesTasksAndBreaks() {
         assertEquals(List.of("- PUNCTUATION", "[x] KEYWORD"), pieces("- [x] done").get(0));
         assertEquals(List.of("1. PUNCTUATION", "** PUNCTUATION", "a STRONG", "** PUNCTUATION"),
@@ -72,12 +80,61 @@ final class MarkdownHighlighterTest {
     }
 
     @Test
+    void whatTheContentOfAnItemStartsWith() {
+        assertEquals(List.of(List.of("1. PUNCTUATION", "``` PUNCTUATION", "sh ATTRIBUTE"), List.of("   # a CODE"),
+                List.of("``` PUNCTUATION"), List.of("* PUNCTUATION", "b EMPHASIS", "* PUNCTUATION")),
+                pieces("1. ```sh", "   # a", "   ```", "*b*"));
+        assertEquals(List.of(List.of("- PUNCTUATION", "+ PUNCTUATION", "~~~ PUNCTUATION"), List.of("    a CODE"),
+                List.of("- PUNCTUATION")), pieces("- + ~~~", "    a", "- b"));
+        assertEquals(List.of("- PUNCTUATION", ">  PUNCTUATION", "`a` CODE"), pieces("- > `a`").get(0));
+    }
+
+    @Test
+    void htmlOnTheLineOfAnItem() {
+        assertEquals(List.of(List.of("- PUNCTUATION", "<div> KEYWORD"), List.of(), List.of("- PUNCTUATION")),
+                pieces("- <div>", "  a", "- b"));
+        assertEquals(List.of(List.of("- PUNCTUATION", "<!-- `a` COMMENT"), List.of("  b --> COMMENT")),
+                pieces("- <!-- `a`", "  b -->"));
+    }
+
+    @Test
     void tablesAndDefinitions() {
         assertEquals(List.of(List.of("| PUNCTUATION", "| PUNCTUATION", "| PUNCTUATION"),
                 List.of("|---|---| PUNCTUATION"), List.of("| PUNCTUATION", "`x` CODE", "| PUNCTUATION",
                         "| PUNCTUATION")), pieces("| a | b |", "|---|---|", "| `x` | y |"));
         assertEquals(List.of("[ PUNCTUATION", "id NAME", "]: PUNCTUATION", "https://a.org LINK", "\"T\" STRING"),
                 pieces("[id]: https://a.org \"T\"").get(0));
+    }
+
+    @Test
+    void emptyLinesOfQuotesAndItems() {
+        assertEquals(List.of(List.of(">  PUNCTUATION"), List.of(">  PUNCTUATION"), List.of(">  PUNCTUATION")),
+                pieces("> a", "> ", "> b"));
+        assertEquals(List.of("- PUNCTUATION"), pieces("- ").get(0));
+    }
+
+    @Test
+    void aDefinitionInAQuote() {
+        assertEquals(List.of(">  PUNCTUATION", "[ PUNCTUATION", "id NAME", "]: PUNCTUATION", "/x LINK"),
+                pieces("> [id]: /x").get(0));
+        assertEquals(List.of(">  PUNCTUATION"), pieces("> a", "> [id]: /x").get(1), "text of the paragraph");
+    }
+
+    @Test
+    void longLines() {
+        final var count = 20_000;
+        for (final var line : List.of("[" + "a".repeat(count), "[" + "a".repeat(count) + "]: /x", "-".repeat(count),
+                "- ".repeat(count), "<b" + " c=\"d\"".repeat(count) + ">", "<b" + " c".repeat(count),
+                "a <b" + " c".repeat(count) + ">", "> ".repeat(count) + "a", ">   ".repeat(count) + "a",
+                ">\t".repeat(count) + "a", "- ".repeat(count) + "a", "- > ".repeat(count) + "a",
+                "1. + ".repeat(count) + "```")) {
+            assertEquals(1, pieces(line).size());
+        }
+        assertEquals(List.of("|-".repeat(count) + "| PUNCTUATION"),
+                pieces("|a".repeat(count) + "|", "|-".repeat(count) + "|").get(1));
+        assertEquals(List.of("[ PUNCTUATION", "a".repeat(999) + " NAME", "]: PUNCTUATION", "/x LINK"),
+                pieces("[" + "a".repeat(999) + "]: /x").get(0));
+        assertEquals(List.of(), pieces("[" + "a".repeat(1000) + "]: /x").get(0), "a label has at most 999 characters");
     }
 
     @Test
@@ -88,6 +145,13 @@ final class MarkdownHighlighterTest {
         }
         assertEquals(this.highlighter.highlight("", this.highlighter.highlight("x", this.highlighter
                 .initialState()).next()).next(), state);
+    }
+
+    @Test
+    void manyOpenCommentsTakeNoTime() {
+        final var line = "a " + "<!-- ".repeat(200_000);
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertEquals(List.of(), pieces(line).get(0)));
+        assertEquals(List.of("<!-- <!-- b --> COMMENT"), pieces("a <!-- <!-- b --> <!-- c").get(0));
     }
 
     /// Highlights lines one after another and lists the pieces of each as "text TYPE".

@@ -16,8 +16,8 @@ import name.ulbricht.albedo.spi.Validator;
 
 /// INI files (`.ini`, `.cfg`): sections in brackets with entries `key = value` or `key: value`, and comments that
 /// start with `;` or `#`. Keys and section names are compared without regard to case. A comment after a value is part
-/// of the value, and a value goes on in the lines indented deeper than its entry, as Python's `configparser` reads
-/// them, up to a blank line.
+/// of the value, and a value goes on in the lines indented deeper than its entry, also after blank lines, as Python's
+/// `configparser` reads them.
 ///
 /// Files that are not valid UTF-8 are read in the charset of the operating system, as most INI files on Windows are
 /// written.
@@ -43,7 +43,7 @@ public final class IniLanguage implements Language {
     }
 
     /// Rates the first characters: a section with a plain name as the first line that is neither blank nor a comment
-    /// is likely INI.
+    /// is likely INI if an entry follows, otherwise only possibly.
     @Override
     public Match detect(final CharSequence head) {
         return Detection.ini(head);

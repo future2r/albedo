@@ -9,7 +9,7 @@ import name.ulbricht.albedo.spi.Completer;
 /// and, unless one follows already, the `>`; an end tag on a line of its own gets the indentation of the line of its
 /// start tag. Void elements are never open, and an element that may leave out its end tag is open until the next
 /// element ends it. It looks back at most [#MAX_LINES] lines and completes nothing inside a comment, a tag or the
-/// document type.
+/// document type, nor before a name, which the end tag has already.
 final class EndTags implements Completer {
 
     /// How many lines before the caret are looked at for the open element.
@@ -21,7 +21,8 @@ final class EndTags implements Completer {
     @Override
     public Optional<Result> complete(final IntFunction<String> lines, final int line, final int column) {
         final var current = lines.apply(line);
-        if (column < TRIGGER.length() || !current.startsWith(TRIGGER, column - TRIGGER.length())) {
+        if (column < TRIGGER.length() || !current.startsWith(TRIGGER, column - TRIGGER.length())
+                || column < current.length() && Markup.isLetter(current.charAt(column))) {
             return Optional.empty();
         }
         final var text = new StringBuilder();

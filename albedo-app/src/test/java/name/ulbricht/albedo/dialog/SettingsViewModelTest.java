@@ -15,6 +15,7 @@ import java.util.OptionalInt;
 
 import javafx.scene.control.DialogPane;
 import javafx.scene.control.ListView;
+import javafx.scene.control.Spinner;
 import javafx.scene.control.TabPane;
 import javafx.scene.layout.GridPane;
 
@@ -219,6 +220,23 @@ final class SettingsViewModelTest {
             return List.of(pages.getSelectionModel().getSelectedIndex(), list.getSelectionModel().getSelectedItem());
         });
         assertEquals(List.of(0, ALPHA), states);
+    }
+
+    @Test
+    void aNumberCountsAsTypedUntilItsFieldTakesIt() throws Exception {
+        final var states = onFx(() -> {
+            final var model = model(defaults());
+            final var controller = new SettingsController(model, Optional.empty());
+            final DialogPane pane = Views.load(SettingsDialog.class, controller);
+            final var pages = (TabPane) pane.getContent();
+            final var spinner = (Spinner<?>) pages.getTabs().get(0).getContent().lookup(".spinner");
+            final var before = model.typedProperty().get();
+            spinner.getEditor().setText("16");
+            final var typed = List.of(model.typedProperty().get(), model.dirtyProperty().get());
+            controller.commit();
+            return List.of(List.of(before), typed, List.of(model.typedProperty().get(), model.dirtyProperty().get()));
+        });
+        assertEquals(List.of(List.of(false), List.of(true, false), List.of(false, true)), states);
     }
 
     private static SettingsViewModel model(final Values current) {

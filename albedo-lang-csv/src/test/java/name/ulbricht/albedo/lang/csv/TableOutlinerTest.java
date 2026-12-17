@@ -42,6 +42,13 @@ final class TableOutlinerTest {
     }
 
     @Test
+    void aLongHeadingIsShortened() {
+        final var name = new TableOutliner(Optional.empty()).outline("a," + "x".repeat(100_000) + "\n1,2").roots()
+                .getLast().name();
+        assertEquals("x".repeat(TableOutliner.MAX_NAME - 1) + "\u2026", name);
+    }
+
+    @Test
     void anEmptyTextHasNoColumns() {
         assertEquals(Outline.EMPTY, this.csv.outline(""));
         assertEquals(Outline.EMPTY, this.csv.outline("\na,b"));

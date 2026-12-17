@@ -63,6 +63,16 @@ final class YamlOutlinerTest {
     }
 
     @Test
+    void aTagInAngleBracketsIsNoPartOfTheValue() {
+        final var outline = this.outliner
+                .outline("t: !<tag:yaml.org,2002:str> 12\nm: !<tag:yaml.org,2002:map>\n  a: 1\n");
+        assertTrue(outline.complete());
+        assertEquals(List.of("t", "m"), names(outline.roots()));
+        assertEquals("12", outline.roots().getFirst().detail());
+        assertEquals(List.of("a"), names(outline.roots().get(1).children()));
+    }
+
+    @Test
     void severalDocuments() {
         final var outline = this.outliner.outline("a: 1\n---\n- x\n");
         assertEquals(List.of("Document 1", "Document 2"), names(outline.roots()));
@@ -75,6 +85,14 @@ final class YamlOutlinerTest {
         final var outline = this.outliner.outline("a: 1\n  b: 2\nc: 3");
         assertFalse(outline.complete());
         assertEquals(List.of("a", "c"), names(outline.roots()));
+    }
+
+    @Test
+    void whatIsNestedTooDeeplyIsLeftOut() {
+        for (final var open : List.of("[", "- ", "{a: ", "? ")) {
+            assertFalse(this.outliner.outline(open.repeat(10_000)).complete(), open);
+        }
+        assertTrue(this.outliner.outline("- ".repeat(Parser.MAX_DEPTH - 1) + "a").complete());
     }
 
     @Test

@@ -21,8 +21,9 @@ import name.ulbricht.albedo.core.workspace.Folders;
 /// files and what the [FileFilter] leaves out are not in the index.
 ///
 /// The index is built in the background ([#rebuild]); a newer build replaces one that is still running. While the
-/// first build for a folder runs, the files found so far are in the index already; a later build keeps the files of
-/// the one before until it is done. Changes on the disk are taken over without walking the whole folder again:
+/// first build for a folder runs, the files found so far are in the index already, also when another build takes over
+/// before it is done; a later build keeps the files of the one before until it is done. Changes on the disk are taken
+/// over without walking the whole folder again:
 /// folders that changed are listed again ([#refresh]), files and folders that were renamed or deleted follow at once
 /// ([#moved], [#deleted]); a build that is running takes them over too. The index holds at most [#LIMIT] files, also
 /// after a change: the files it knows stay, and new ones that do not fit are left out.
@@ -79,7 +80,8 @@ public final class FileIndex {
     ///
     /// @param folder the folder, absolute and normalized
     /// @param filter which files to take
-    /// @param progress receives how many files were found so far, now and then, on the thread of the build
+    /// @param progress receives how many files were found, on the thread of the build: after each part of them that is
+    ///     in the index already, and once all are found
     /// @throws IOException if the folder cannot be read
     public void rebuild(final Path folder, final FileFilter filter, final IntConsumer progress) throws IOException {
         Blocking.check("Indexing " + folder);
@@ -88,12 +90,13 @@ public final class FileIndex {
         synchronized (this) {
             build = ++this.builds;
             this.pending = new ArrayList<>();
-            first = !this.root.equals(Optional.of(folder)) || !this.filter.equals(filter);
-            if (first) {
+            if (!this.root.equals(Optional.of(folder)) || !this.filter.equals(filter)) {
                 this.root = Optional.of(folder);
                 this.filter = filter;
                 this.snapshot = new Snapshot(this.root, List.of(), false, false);
             }
+            // a build that was not done when this one takes over counts as if it had not run
+            first = !this.snapshot.complete();
         }
         final var found = new ArrayList<Entry>();
         final var truncated = new boolean[1];
@@ -119,11 +122,10 @@ public final class FileIndex {
                 return false;
             }
             found.add(entry(folder, file));
-            if (found.size() % STEP == 0) {
+            // the build before may have found more until now
+            if (first && found.size() % STEP == 0 && found.size() > snapshot().entries().size()) {
+                publish(build, found, false, false);
                 progress.accept(found.size());
-                if (first) {
-                    publish(build, found, false, false);
-                }
             }
             return true;
         }, _ -> { });
@@ -249,15 +251,20 @@ public final class FileIndex {
     }
 
     /// Tells whether a folder is in the index: neither it nor a folder above it below the root is hidden, left out
-    /// or a symbolic link.
+    /// or a link.
     private static boolean taken(final Path root, final Path folder, final FileFilter filter) {
         for (var current = folder; current != null && !current.equals(root); current = current.getParent()) {
-            if (FolderWalk.isHidden(current) || Files.isSymbolicLink(current)
+            if (FolderWalk.isHidden(current) || isLink(current)
                     || !filter.acceptsFolder(FolderWalk.relative(root, current))) {
                 return false;
             }
         }
         return true;
+    }
+
+    /// Tells whether a folder is a symbolic link or, on Windows, a junction.
+    private static boolean isLink(final Path folder) {
+        return Files.isDirectory(folder) && !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS);
     }
 
     /// Tells by its path alone whether a file that was moved stays in the index.
@@ -304,8 +311,12 @@ public final class FileIndex {
                     }
                     folders.add(child);
                     if (!known.contains(child) && newFiles.size() < most) {
-                        FolderWalk.walk(root, child, filter, file -> newFiles.add(entry(root, file))
-                                && newFiles.size() < most, _ -> { });
+                        try {
+                            FolderWalk.walk(root, child, filter, file -> newFiles.add(entry(root, file))
+                                    && newFiles.size() < most, _ -> { });
+                        } catch (IOException _) {
+                            // a new folder that cannot be read, or is gone again, adds no files
+                        }
                     }
                 } else if (Files.isRegularFile(child, LinkOption.NOFOLLOW_LINKS) && filter.acceptsFile(relative)) {
                     files.add(entry(root, child));

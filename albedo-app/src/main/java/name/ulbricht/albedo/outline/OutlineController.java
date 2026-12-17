@@ -1,6 +1,6 @@
 package name.ulbricht.albedo.outline;
 
-import java.util.IdentityHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -20,7 +20,6 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Region;
 
 import name.ulbricht.albedo.core.outline.OutlineIndex;
-import name.ulbricht.albedo.spi.Symbol;
 
 /// The controller of `OutlineView.fxml`: binds the filter to the [OutlineViewModel], fills the tree with the parts,
 /// keeps the parts the user opened open when the structure is found again, selects the part at the caret and goes
@@ -28,10 +27,13 @@ import name.ulbricht.albedo.spi.Symbol;
 final class OutlineController {
 
     private final OutlineViewModel model;
-    // the item of each part that is shown, by the part itself: two parts may have the same path
-    private final Map<Symbol, TreeItem<OutlineIndex.Node>> items = new IdentityHashMap<>();
+    // the item of each part that is shown, by its place: two parts may have the same path, and a structure that is
+    // found again without a change brings new parts, but no new items
+    private final Map<Place, TreeItem<OutlineIndex.Node>> items = new HashMap<>();
     // whether the tree is being filled or selected by the view model, not by the user
     private boolean updating;
+    // whether the tree shows every part open, as while the user filters
+    private boolean all;
 
     @FXML
     private Parent root;
@@ -61,6 +63,12 @@ final class OutlineController {
         this.tree.setRoot(top);
         this.tree.setCellFactory(_ -> new NodeCell());
         this.model.shownProperty().subscribe(this::fill);
+        // a filter that keeps every part changes nothing else
+        this.model.filterProperty().subscribe(() -> {
+            if (filtered() != this.all) {
+                fill(this.model.shownProperty().get());
+            }
+        });
         this.model.atCaretProperty().subscribe(this::select);
     }
 
@@ -81,24 +89,27 @@ final class OutlineController {
         this.updating = true;
         try {
             this.items.clear();
-            // while the user filters, every part that is left is shown
-            final var all = !this.model.filterProperty().get().isBlank();
-            this.tree.getRoot().getChildren().setAll(nodes.stream().map(node -> item(node, all)).toList());
+            this.all = filtered();
+            this.tree.getRoot().getChildren().setAll(nodes.stream().map(this::item).toList());
         } finally {
             this.updating = false;
         }
         select(this.model.atCaretProperty().get());
     }
 
-    private TreeItem<OutlineIndex.Node> item(final OutlineIndex.Node node, final boolean all) {
+    private boolean filtered() {
+        return !this.model.filterProperty().get().isBlank();
+    }
+
+    private TreeItem<OutlineIndex.Node> item(final OutlineIndex.Node node) {
         final var item = new TreeItem<>(node);
-        this.items.put(node.symbol(), item);
+        this.items.put(Place.of(node), item);
         if (!node.children().isEmpty()) {
-            item.getChildren().setAll(node.children().stream().map(child -> item(child, all)).toList());
+            item.getChildren().setAll(node.children().stream().map(this::item).toList());
             // the parts at the top are open at first
-            item.setExpanded(all || this.model.expanded(node));
+            item.setExpanded(this.all || this.model.expanded(node));
             item.expandedProperty().subscribe(open -> {
-                if (!this.updating && !all) {
+                if (!this.updating && !this.all) {
                     this.model.expanded(node, open);
                 }
             });
@@ -108,7 +119,7 @@ final class OutlineController {
 
     // selects the part at the caret, opening the parts around it, without moving the caret
     private void select(final Optional<OutlineIndex.Node> node) {
-        final var item = node.map(found -> this.items.get(found.symbol()));
+        final var item = node.map(found -> this.items.get(Place.of(found)));
         if (item.isEmpty()) {
             this.tree.getSelectionModel().clearSelection();
             return;
@@ -150,6 +161,17 @@ final class OutlineController {
                 this.model.go(item.getValue());
                 event.consume();
             }
+        }
+    }
+
+    /// Where a part is in the structure; no two parts on a level start at the same character.
+    ///
+    /// @param start the index of its first character
+    /// @param depth its level
+    private record Place(int start, int depth) {
+
+        static Place of(final OutlineIndex.Node node) {
+            return new Place(node.symbol().start(), node.depth());
         }
     }
 

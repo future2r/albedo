@@ -53,6 +53,12 @@ final class XmlOutlinerTest {
     }
 
     @Test
+    void aLongDetailIsShortened() {
+        final var detail = this.outliner.outline("<a id=\"" + "x".repeat(100_000) + "\"/>").roots().getFirst().detail();
+        assertEquals("x".repeat(XmlOutliner.MAX_DETAIL - 1) + "\u2026", detail);
+    }
+
+    @Test
     void thePathCountsOnlyElementsOfTheSameName() {
         final var project = this.outliner.outline(TEXT).roots().getFirst();
         final var build = project.children().getFirst();

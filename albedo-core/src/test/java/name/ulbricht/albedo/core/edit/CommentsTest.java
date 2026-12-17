@@ -25,6 +25,12 @@ final class CommentsTest {
     }
 
     @Test
+    void onlySpacesAndTabsMayStandBeforeALineComment() {
+        assertEquals(List.of("# \f# a"), Comments.toggle(List.of("\f# a"), LINE).orElseThrow());
+        assertEquals(List.of("\t a"), Comments.toggle(List.of("\t # a"), LINE).orElseThrow());
+    }
+
+    @Test
     void blockCommentsEncloseTheLines() {
         final var lines = List.of("  <a>", "  </a>");
         final var commented = Comments.toggle(lines, BLOCK).orElseThrow();

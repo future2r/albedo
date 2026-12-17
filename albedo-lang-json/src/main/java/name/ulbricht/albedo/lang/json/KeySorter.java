@@ -41,10 +41,10 @@ final class KeySorter {
     /// @throws FormatException if the text has an error
     static String sortAll(final String text, final boolean comments) throws FormatException {
         check(text, comments);
-        if (text.isBlank()) {
+        final var sorter = new KeySorter(text);
+        if (sorter.empty()) {
             return text;
         }
-        final var sorter = new KeySorter(text);
         return sorter.splice(0, text.length(), List.of(sorter.root()), _ -> true);
     }
 
@@ -58,7 +58,7 @@ final class KeySorter {
     static String sortAt(final String text, final boolean comments, final int caret) throws FormatException {
         check(text, comments);
         final var sorter = new KeySorter(text);
-        final var root = text.isBlank() ? Optional.<Node>empty() : Optional.of(sorter.root());
+        final var root = sorter.empty() ? Optional.<Node>empty() : Optional.of(sorter.root());
         final var target = root.flatMap(node -> innermost(node, caret))
                 .orElseThrow(() -> new FormatException(Texts.get("error.noObject"), -1));
         return sorter.splice(0, text.length(), List.of(root.get()), node -> node == target);
@@ -70,6 +70,11 @@ final class KeySorter {
         if (error.isPresent()) {
             throw new FormatException(error.get().message(), error.get().offset());
         }
+    }
+
+    // whether the text has no value, only white space and comments
+    private boolean empty() {
+        return this.lexemes.stream().allMatch(lexeme -> lexeme.kind().comment());
     }
 
     /// A value of the text, with the index of its first character and the index after its last one.
@@ -184,8 +189,8 @@ final class KeySorter {
     }
 
     /// The place of a member, which stays: the white space before it, its comma, whether a line break follows it, and
-    /// the indentation of its line.
-    private record Slot(String before, String comma, boolean endsLine, String indent) {
+    /// where the member in it starts.
+    private record Slot(String before, String comma, boolean endsLine, int start) {
     }
 
     private String sortMembers(final ObjectNode object, final Predicate<Node> sort) {
@@ -212,7 +217,7 @@ final class KeySorter {
             final var endsLine = firstAt(end).map(next -> !sameLine(end, next.start())).orElse(true);
             final var lineComment = boundary > afterComma
                     && lastBefore(boundary).kind() == Lexeme.Kind.LINE_COMMENT;
-            slots.add(new Slot(before, member.comma().isPresent() ? "," : "", endsLine, indent(lead)));
+            slots.add(new Slot(before, member.comma().isPresent() ? "," : "", endsLine, lead));
             units.add(new Unit(member.key(), body, this.text.substring(afterComma, boundary), lineComment));
         }
         groups.add(units.size());
@@ -231,7 +236,7 @@ final class KeySorter {
             } else if (unit.lineComment()) {
                 // a comment to the end of the line needs a line of its own there, or it would hide what follows
                 // the next member keeps the indentation of its place, the closing bracket that of the object
-                final var indent = i < slots.size() - 1 ? slot.indent() : indent(object.start());
+                final var indent = indent(i < slots.size() - 1 ? slot.start() : object.start());
                 out.append(slot.comma()).append(unit.trailing()).append('\n').append(indent);
             } else {
                 // in the middle of a line the comment stays before the comma, so it stays with its member

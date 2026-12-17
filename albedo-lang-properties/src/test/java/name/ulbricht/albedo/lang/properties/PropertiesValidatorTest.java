@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.Set;
 
 import name.ulbricht.albedo.spi.Diagnostic;
 import name.ulbricht.albedo.spi.Fix;
@@ -83,6 +84,32 @@ final class PropertiesValidatorTest {
     }
 
     @Test
+    void aFileOfACountryMayLackTheKeysOfTheFileOfItsLanguage() {
+        final var validator = new PropertiesValidator();
+        final var all = "a = 1\nb = 2";
+        assertEquals(List.of(), validator.validate(all, new Folder("messages.properties",
+                Map.of("messages_de.properties", all, "messages_de_CH.properties", "a = 1"))));
+        assertEquals(List.of(), validator.validate(all, new Folder("messages_de.properties",
+                Map.of("messages.properties", all, "messages_de_CH.properties", "a = 1"))));
+        final var swiss = new Folder("messages_de_CH.properties",
+                Map.of("messages.properties", all, "messages_de.properties", all));
+        assertEquals(List.of(), validator.validate("a = 1", swiss));
+        assertEquals(List.of(new Diagnostic(6, 1, Severity.WARNING,
+                "Key \"c\" is missing in messages.properties, messages_de.properties")),
+                validator.validate("a = 1\nc = 3", swiss).stream().map(found -> new Diagnostic(found.offset(),
+                        found.length(), found.severity(), found.message().replace(
+                                "messages_de.properties, messages.properties",
+                                "messages.properties, messages_de.properties"))).toList(),
+                "a key that only the country has");
+        assertEquals(List.of(new Diagnostic(0, 0, Severity.WARNING,
+                "Keys of messages_de_CH.properties that are missing here: c")),
+                plain(validator.validate("a = 1", new Folder("messages_de.properties",
+                        Map.of("messages_de_CH.properties", "c = 3\na = 1")))));
+        assertEquals(1, validator.validate(all, new Folder("messages.properties",
+                Map.of("messages_de_CH.properties", "a = 1"))).size(), "the file of the language does not exist");
+    }
+
+    @Test
     void filesThatShareNoKeyAreNoBundleUnlessOneHasNoneYet() {
         final var validator = new PropertiesValidator();
         assertEquals(List.of(), validator.validate("url = x", new Folder("config.properties",
@@ -153,6 +180,33 @@ final class PropertiesValidatorTest {
         final var ended = new PropertiesValidator().validate("a = 1\na = 2 \\\n\nb = 3").getFirst().fixes();
         assertEquals("a = 1\n\nb = 3", apply("a = 1\na = 2 \\\n\nb = 3", ended.getFirst()),
                 "the empty line that ends the entry stays");
+    }
+
+    @Test
+    void removingTheLastEntryLeavesNoBackslashThatBecomesAnEmptyKey() throws IOException {
+        for (final var end : List.of("", "\n")) {
+            final var text = "a = 1\n \\\n\\\na = 2" + end;
+            final var fixed = apply(text, only(new PropertiesValidator().validate(text)).fixes().getFirst());
+            assertEquals("a = 1" + end, fixed);
+            assertEquals(Set.of("a"), load(fixed).keySet());
+        }
+        final var text = "\\\na = 1\na = 2";
+        assertEquals("\\\na = 2", apply(text, only(new PropertiesValidator().validate(text)).fixes().get(1)),
+                "a backslash before another entry stays");
+        final var space = "a = 1\n\\ \na = 2\n";
+        assertEquals("a = 1\n\\ \n", apply(space, only(new PropertiesValidator().validate(space)).fixes().getFirst()),
+                "an escaped space is a key");
+    }
+
+    @Test
+    void aBackslashAboveBlankLinesGoesWithTheLastEntryToo() throws IOException {
+        for (final var text : List.of("b\n\\\n\nb", "b\n\\\n\n \\\n\nb", "b\n\\\n\n\nb\n", "b\n\\\nb")) {
+            final var fix = only(new PropertiesValidator().validate(text)).fixes().getFirst();
+            assertEquals("Remove this entry", fix.title());
+            assertEquals(load("b"), load(apply(text, fix)), text);
+        }
+        assertEquals("b\n\n", apply("b\n\n\nb", only(new PropertiesValidator().validate("b\n\n\nb")).fixes()
+                .getFirst()), "blank lines alone stay");
     }
 
     @Test

@@ -15,8 +15,8 @@ import name.ulbricht.albedo.spi.Fix;
 /// valid. A comment after a value is part of the value.
 ///
 /// In INI files, as Python's `configparser` reads them, a line that is indented deeper than the entry above it goes on
-/// with the value of that entry; comments between them do not end the value, a blank line or any other line does.
-/// EditorConfig files have no such lines.
+/// with the value of that entry; comments and blank lines between them do not end the value, any other line does.
+/// Blank lines belong to the value only if such a line follows them. EditorConfig files have no such lines.
 final class IniLines {
 
     /// The state between lines when no value goes on.
@@ -57,7 +57,7 @@ final class IniLines {
     static int next(final Line line, final int indent) {
         return switch (line) {
             case Entry entry -> entry.keyStart() - entry.start();
-            case Continuation _, Comment _ -> indent;
+            case Continuation _, Comment _, Blank _ -> indent;
             default -> NO_ENTRY;
         };
     }
@@ -173,7 +173,7 @@ final class IniLines {
             final var line = lines.get(index);
             if (line instanceof Continuation) {
                 last = line;
-            } else if (!(line instanceof Comment)) {
+            } else if (!(line instanceof Comment) && !(line instanceof Blank)) {
                 break;
             }
         }

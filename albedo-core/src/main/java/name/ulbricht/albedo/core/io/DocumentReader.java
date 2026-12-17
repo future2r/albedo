@@ -121,16 +121,6 @@ public final class DocumentReader {
         return content;
     }
 
-    /// Decodes the bytes of a file and finds their charset.
-    ///
-    /// @param file the file, for the message of an exception
-    /// @param bytes the bytes of the file
-    /// @return the text, encoding and line separator
-    /// @throws BinaryFileException if the bytes are not text
-    public TextFile decode(final Path file, final byte[] bytes) throws BinaryFileException {
-        return decode(file, bytes, Optional.empty());
-    }
-
     /// Decodes the bytes of a file and finds their charset, also with the rules of its language.
     ///
     /// @param file the file, for the message of an exception

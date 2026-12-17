@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Spinner;
 import javafx.scene.layout.GridPane;
@@ -58,7 +59,7 @@ final class DialogTextsTest {
             final var model = new FormatOptionsViewModel(List.of(TestLanguage.UPPER, TestLanguage.WIDTH),
                     FormatSettings.defaults().with(TestLanguage.WIDTH, 100));
             final var grid = new GridPane();
-            final var form = new FormatOptionsForm(grid, model);
+            final var form = new FormatOptionsForm(grid, model, new SimpleBooleanProperty());
             final var box = (CheckBox) grid.getChildren().get(0);
             final var spinner = (Spinner<?>) grid.getChildren().get(2);
             assertEquals(100, spinner.getValue());
@@ -71,11 +72,21 @@ final class DialogTextsTest {
             final var number = model.apply(FormatSettings.defaults());
             spinner.getEditor().setText("many");
             form.commit();
-            return List.of(typed, number, model.apply(FormatSettings.defaults()));
+            final var word = model.apply(FormatSettings.defaults());
+            spinner.getEditor().setText("");
+            form.commit();
+            final var emptied = model.apply(FormatSettings.defaults());
+            assertEquals("120", spinner.getEditor().getText());
+            // a field that loses the focus takes the empty text itself
+            spinner.getEditor().setText("");
+            spinner.commitValue();
+            assertEquals(FormatSettings.defaults().with(TestLanguage.UPPER, true),
+                    model.apply(FormatSettings.defaults()));
+            return List.of(typed, number, word, emptied);
         });
         final var expected = FormatSettings.defaults().with(TestLanguage.UPPER, true);
         assertEquals(List.of(expected.with(TestLanguage.WIDTH, 100), expected.with(TestLanguage.WIDTH, 120),
-                expected.with(TestLanguage.WIDTH, 120)), chosen);
+                expected.with(TestLanguage.WIDTH, 120), expected.with(TestLanguage.WIDTH, 120)), chosen);
     }
 
     @Test

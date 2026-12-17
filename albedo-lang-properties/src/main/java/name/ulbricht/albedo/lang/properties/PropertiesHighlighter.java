@@ -11,7 +11,7 @@ import name.ulbricht.albedo.spi.TokenType;
 /// Colours a Properties file: keys, separators, values, escapes, comments and the backslashes that join lines.
 ///
 /// A line that ends with an odd number of backslashes goes on in the next one; the state tells in which part of
-/// an entry the next line goes on.
+/// an entry the next line goes on. A line that holds only a backslash where an entry could start joins nothing.
 final class PropertiesHighlighter implements Highlighter {
 
     /// Where a line starts.
@@ -45,6 +45,10 @@ final class PropertiesHighlighter implements Highlighter {
             }
             if (Syntax.startsComment(line.charAt(start))) {
                 tokens.add(new Token(start, line.length() - start, TokenType.COMMENT));
+                return new LineResult(tokens, Part.START);
+            }
+            if (start == line.length() - 1 && line.charAt(start) == '\\') {
+                tokens.add(new Token(start, 1, TokenType.PUNCTUATION));
                 return new LineResult(tokens, Part.START);
             }
         } else if (start == line.length()) {

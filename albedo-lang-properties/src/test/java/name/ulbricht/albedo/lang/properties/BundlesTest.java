@@ -1,6 +1,8 @@
 package name.ulbricht.albedo.lang.properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +34,18 @@ final class BundlesTest {
         assertEquals(Optional.of("x_de_"), Bundles.baseName("x_de_.properties"));
         assertEquals(Optional.empty(), Bundles.baseName("messages.txt"));
         assertEquals(Optional.empty(), Bundles.baseName(".properties"));
+    }
+
+    @Test
+    void theFileOfTheLanguageIsFoundForACountry() {
+        final var files = List.of("m.properties", "m_de.properties", "m_zh_Hant.properties", "m_fr_FR.properties");
+        assertTrue(Bundles.hasLanguageFile("m_de_CH.properties", files));
+        assertTrue(Bundles.hasLanguageFile("m_de__POSIX.properties", files));
+        assertTrue(Bundles.hasLanguageFile("m_zh_Hant_TW.properties", files));
+        assertFalse(Bundles.hasLanguageFile("m_zh_Hant.properties", files), "no country");
+        assertFalse(Bundles.hasLanguageFile("m_de.properties", files), "the file of the language itself");
+        assertFalse(Bundles.hasLanguageFile("m.properties", files));
+        assertFalse(Bundles.hasLanguageFile("m_fr_FR.properties", files), "no file for French");
     }
 
     @Test

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import name.ulbricht.albedo.spi.CommandContext;
@@ -18,6 +19,10 @@ final class Columns {
 
     // the columns of a tab when aligning, the tab width the editor starts with
     private static final int TAB_WIDTH = 8;
+
+    // a number with points between the thousands, such as 1.234, and one with more than one point
+    private static final Pattern GROUPED = Pattern.compile("[-+]?\\d{1,3}(\\.\\d{3})+");
+    private static final Pattern GROUPED_TWICE = Pattern.compile("[-+]?\\d{1,3}(\\.\\d{3}){2,}");
 
     // empty for CSV, whose delimiter comes from the text
     private final Optional<Dialect> dialect;
@@ -65,7 +70,9 @@ final class Columns {
 
     /// Sorts the rows below the heading by the values of the column of the caret: as numbers if every value that is
     /// not blank is one, otherwise as texts without regard to case. A table that is not separated by commas may write
-    /// numbers with a decimal comma and points between the thousands. Rows with the same value keep their order.
+    /// numbers with a decimal comma and points between the thousands: where a value of the column has a comma or
+    /// several points, `1.234` is read as 1234, otherwise as a number with three decimals. Rows with the same value
+    /// keep their order.
     ///
     /// @param context the text and the caret
     /// @return the sorted text
@@ -80,7 +87,8 @@ final class Columns {
         }
         final var body = new ArrayList<>(rows.subList(1, rows.size()));
         // a table that does not separate by commas may write numbers with a decimal comma
-        final var decimalComma = table.dialect().delimiter() != ',';
+        final var decimalComma = table.dialect().delimiter() != ',' && body.stream().map(row -> value(row, column))
+                .anyMatch(value -> value.indexOf(',') >= 0 || GROUPED_TWICE.matcher(value.strip()).matches());
         final var numeric = body.stream().map(row -> value(row, column).strip())
                 .allMatch(value -> value.isEmpty() || number(value, decimalComma).isPresent());
         final Comparator<Table.Row> order = numeric
@@ -95,8 +103,8 @@ final class Columns {
         return new CommandResult.Replace(sorted.append(text.substring(rows.getLast().end())).toString());
     }
 
-    /// Deletes the column of the caret from every row that has it, with one delimiter next to it. If the first line of
-    /// a CSV text would then tell another delimiter, the values that hold one are put in quotes.
+    /// Deletes the column of the caret from every row that has it, with one delimiter next to it. If the heading of a
+    /// CSV text would then tell another delimiter, the values that hold one are put in quotes.
     ///
     /// @param context the text and the caret
     /// @return the text without the column
@@ -105,24 +113,33 @@ final class Columns {
         final var text = context.text();
         final var table = readClosed(text);
         final var column = columnAt(table, context.caret());
-        final var result = new StringBuilder(text);
-        for (final var row : table.rows().reversed()) {
+        final var result = new StringBuilder(text.length());
+        var position = 0;
+        for (final var row : table.rows()) {
             final var fields = row.fields();
             if (column >= fields.size() || row.blank()) {
                 continue;
             }
+            final int start;
+            final int end;
             if (fields.size() == 1) {
-                result.delete(row.start(), row.end());
+                start = row.start();
+                end = row.end();
             } else if (column == 0) {
-                result.delete(fields.getFirst().start(), fields.get(1).start());
+                start = fields.getFirst().start();
+                end = fields.get(1).start();
             } else {
-                result.delete(fields.get(column - 1).end(), fields.get(column).end());
+                start = fields.get(column - 1).end();
+                end = fields.get(column).end();
             }
+            result.append(text, position, start);
+            position = end;
         }
+        result.append(text, position, text.length());
         return new CommandResult.Replace(keepDelimiter(result.toString(), table.dialect()));
     }
 
-    // the text so that its first line tells the delimiter it was read with: delimiters within the values of the
+    // the text so that its heading tells the delimiter it was read with: delimiters within the values of the
     // heading get quotes, and those of every row if the heading is left with one column and so tells none
     private String keepDelimiter(final String text, final Dialect used) {
         if (this.dialect.isPresent() || Dialect.csv(text).equals(used)) {
@@ -130,15 +147,17 @@ final class Columns {
         }
         final var rows = Table.read(text, used).rows();
         final var single = !rows.isEmpty() && rows.getFirst().fields().size() == 1;
-        final var result = new StringBuilder(text);
-        for (final var row : (single ? rows : rows.subList(0, Math.min(1, rows.size()))).reversed()) {
-            for (final var field : row.fields().reversed()) {
+        final var result = new StringBuilder(text.length());
+        var position = 0;
+        for (final var row : single ? rows : rows.subList(0, Math.min(1, rows.size()))) {
+            for (final var field : row.fields()) {
                 if (Dialect.holdsAny(field.value(), Dialect.CSV_DELIMITERS) && !field.wellQuoted(text)) {
-                    result.replace(field.start(), field.end(), Dialect.quote(field.value()));
+                    result.append(text, position, field.start()).append(Dialect.quote(field.value()));
+                    position = field.end();
                 }
             }
         }
-        return result.toString();
+        return result.append(text, position, text.length()).toString();
     }
 
     /// Copies the values of the column of the caret below the heading, one per line.
@@ -266,9 +285,10 @@ final class Columns {
         return column < row.fields().size() ? row.fields().get(column).value() : "";
     }
 
-    // a number, with a decimal comma and points between the thousands if the table may write them, such as 1.234,5
+    // a number, with a decimal comma and points between the thousands if the column writes them, such as 1.234,5
     private static Optional<BigDecimal> number(final String value, final boolean decimalComma) {
-        final var plain = decimalComma && value.indexOf(',') >= 0 ? value.replace(".", "").replace(',', '.') : value;
+        final var plain = decimalComma && (value.indexOf(',') >= 0 || GROUPED.matcher(value).matches())
+                ? value.replace(".", "").replace(',', '.') : value;
         try {
             return Optional.of(new BigDecimal(plain));
         } catch (NumberFormatException _) {

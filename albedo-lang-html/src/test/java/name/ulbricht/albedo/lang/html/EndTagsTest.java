@@ -35,6 +35,12 @@ final class EndTagsTest {
     }
 
     @Test
+    void nothingIsCompletedBeforeAName() {
+        assertEquals(Optional.empty(), new EndTags().complete(_ -> "<b>text</b>", 0, 9));
+        assertEquals(Optional.of("b>"), new EndTags().complete(_ -> "<b>text</ more", 0, 9).map(Result::text));
+    }
+
+    @Test
     void onlyTheLastLinesAreSearched() {
         final var lines = new ArrayList<String>(List.of("<div>"));
         lines.addAll(Collections.nCopies(EndTags.MAX_LINES, "<br>"));

@@ -39,6 +39,15 @@ final class TableFormatterTest {
     }
 
     @Test
+    void aRowWithOnlyAnEmptyValueDoesNotBecomeABlankLine() throws FormatException {
+        assertEquals("a\n\"\"\nb", this.csv.format("\"a\"\n \"\" \nb", FormatSettings.defaults()));
+        assertEquals("a\n\"\"\nb", this.csv.format("a\n\"  \"\nb",
+                FormatSettings.defaults().with(TableFormatter.TRIM, true)));
+        assertEquals("a,b\n,", this.csv.format("a,b\n\"\",\"\"", FormatSettings.defaults()), "two fields");
+        assertEquals("a\n\"\"\nb", new Columns(Optional.empty()).align("a\n\"\"\nb", true));
+    }
+
+    @Test
     void everyFieldInQuotesAndValuesTrimmed() throws FormatException {
         final var settings = FormatSettings.defaults().with(TableFormatter.QUOTE_ALL, true)
                 .with(TableFormatter.TRIM, true);

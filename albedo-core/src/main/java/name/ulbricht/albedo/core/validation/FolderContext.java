@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Predicate;
 
 import name.ulbricht.albedo.core.task.Blocking;
 import name.ulbricht.albedo.core.workspace.Folders;
@@ -66,17 +67,29 @@ public final class FolderContext implements ValidationContext {
     /// Lists the folder; documents that are open there count even if their files are gone.
     @Override
     public List<String> siblings() {
-        this.listed.set(true);
-        Blocking.check("Listing " + this.folder);
-        final var names = new TreeSet<>(this.open.keySet());
-        try {
-            Folders.children(this.folder).stream().filter(Files::isRegularFile)
-                    .map(path -> path.getFileName().toString()).forEach(names::add);
-        } catch (IOException _) {
-            // a folder that cannot be listed has only the open documents
-        }
+        final var names = children(Files::isRegularFile);
+        names.addAll(this.open.keySet());
         names.remove(this.file.getFileName().toString());
         return List.copyOf(names);
+    }
+
+    @Override
+    public List<String> folders() {
+        return List.copyOf(children(Files::isDirectory));
+    }
+
+    // the names of what the folder holds on the disk, sorted; none if it cannot be listed
+    private Set<String> children(final Predicate<Path> filter) {
+        this.listed.set(true);
+        Blocking.check("Listing " + this.folder);
+        final var names = new TreeSet<String>();
+        try {
+            Folders.children(this.folder).stream().filter(filter)
+                    .map(path -> path.getFileName().toString()).forEach(names::add);
+        } catch (IOException _) {
+            // a folder that cannot be listed is as good as empty
+        }
+        return names;
     }
 
     @Override

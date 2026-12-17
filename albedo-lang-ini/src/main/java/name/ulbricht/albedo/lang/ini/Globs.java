@@ -3,7 +3,8 @@ package name.ulbricht.albedo.lang.ini;
 import java.util.ArrayDeque;
 
 /// Checks the globs of EditorConfig sections. A `[` without its `]` and a `{` without its `}` match themselves, which
-/// is rarely what was meant; `\` takes the next character as it is.
+/// is rarely what was meant; `\` takes the next character as it is, and a `]` that comes first in brackets is one of
+/// their characters.
 final class Globs {
 
     private Globs() {
@@ -43,11 +44,15 @@ final class Globs {
 
     private static int closingBracket(final String glob, final int open) {
         var index = open + 1;
+        if (index < glob.length() && (glob.charAt(index) == '!' || glob.charAt(index) == '^')) {
+            index++;
+        }
+        final var first = index;
         while (index < glob.length()) {
             final var c = glob.charAt(index);
             if (c == '\\') {
                 index += 2;
-            } else if (c == ']') {
+            } else if (c == ']' && index > first) {
                 return index;
             } else {
                 index++;

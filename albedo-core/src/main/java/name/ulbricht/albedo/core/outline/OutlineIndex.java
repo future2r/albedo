@@ -12,11 +12,16 @@ import name.ulbricht.albedo.spi.Symbol;
 /// find the parts at a position. It is made in the background, where the [Outliner] of the language runs, and does
 /// not change; it knows no file format.
 ///
-/// At most [#MAX] parts are taken, in the order of the text; an outline with more counts as not complete.
+/// At most [#MAX] parts are taken, in the order of the text, and none deeper than [#MAX_DEPTH]; an outline with more
+/// counts as not complete.
 public final class OutlineIndex {
 
     /// How many parts an index holds at most.
     public static final int MAX = Outline.MAX_SYMBOLS;
+
+    /// How many levels of parts an index holds at most, so that whoever walks through them one inside the other does
+    /// not run out of stack.
+    public static final int MAX_DEPTH = 500;
 
     /// An index without any part, for a document whose language has no outliner.
     public static final OutlineIndex EMPTY =
@@ -103,7 +108,7 @@ public final class OutlineIndex {
 
     /// Tells whether no part of the structure is missing.
     ///
-    /// @return `false` if the text has an error or has more parts than the index holds
+    /// @return `false` if the text has an error or has more or deeper parts than the index holds
     public boolean complete() {
         return this.complete;
     }
@@ -165,7 +170,7 @@ public final class OutlineIndex {
         return this.lineStarts[index] + Math.max(0, column);
     }
 
-    /// Walks the structure once, depth first, and stops taking parts at [#MAX].
+    /// Walks the structure once, depth first, and stops taking parts at [#MAX] and [#MAX_DEPTH].
     private static final class Builder {
 
         private final Outliner outliner;
@@ -181,7 +186,7 @@ public final class OutlineIndex {
         List<Node> nodes(final List<Symbol> symbols, final List<Symbol> chain) {
             final var result = new ArrayList<Node>();
             for (final var symbol : symbols) {
-                if (this.all.size() >= MAX) {
+                if (this.all.size() >= MAX || chain.size() >= MAX_DEPTH) {
                     this.full = true;
                     break;
                 }

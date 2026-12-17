@@ -21,10 +21,24 @@ final class GlobTest {
             sub/*.txt    | sub/deep/a.txt | false
             sub/**.txt   | sub/deep/a.txt | true
             **/a.txt     | x/y/a.txt      | true
+            **/a.txt     | a.txt          | true
+            **/a.txt     | ba.txt         | false
+            /**/a.txt    | a.txt          | true
+            a/**/b.txt   | a/b.txt        | true
+            a/**/b.txt   | a/x/y/b.txt    | true
+            a/**/b.txt   | ab.txt         | false
+            a/**/b.txt   | a/xb.txt       | false
+            a**/b.txt    | a/b.txt        | true
+            a**/b.txt    | ab.txt         | false
+            {**/a,c}.txt | a.txt          | true
+            x{**/a,c}.txt | xa.txt        | false
             [abc].txt    | b.txt          | true
             [abc].txt    | d.txt          | false
             [!abc].txt   | d.txt          | true
             [!abc].txt   | a.txt          | false
+            a[!b]c       | a/c            | false
+            a[!-x]c      | abc            | true
+            a[+-9]c      | a/c            | false
             [a-c].txt    | b.txt          | true
             [z-a].txt    | a.txt          | false
             [\\d].txt    | d.txt          | true

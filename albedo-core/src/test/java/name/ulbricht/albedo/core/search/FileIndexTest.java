@@ -1,5 +1,6 @@
 package name.ulbricht.albedo.core.search;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -9,6 +10,12 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.AclEntry;
+import java.nio.file.attribute.AclEntryPermission;
+import java.nio.file.attribute.AclEntryType;
+import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -16,6 +23,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 final class FileIndexTest {
@@ -89,6 +97,40 @@ final class FileIndexTest {
     }
 
     @Test
+    void aNewFolderThatCannotBeReadKeepsNoOtherChangeOut() throws IOException {
+        this.index.rebuild(this.root, FILTER, _ -> { });
+        write("b.txt");
+        write("closed/secret.txt");
+        write("later/New.java");
+        final var closed = this.root.resolve("closed");
+        final var reopen = close(closed);
+        try {
+            Assumptions.assumeFalse(readable(closed), "the folder stays readable");
+            this.index.refresh(Set.of(this.root));
+        } finally {
+            reopen.run();
+        }
+        assertEquals(List.of("a.txt", "b.txt", "later/New.java", "src/Main.java", "src/deep/Util.java"), relatives());
+    }
+
+    @Test
+    void aWalkReportsNoHiddenOrExcludedFolderThatCannotBeRead() throws IOException {
+        final var reopen = new ArrayList<Runnable>();
+        final var unreadable = new ArrayList<Path>();
+        final var deep = this.root.resolve("src/deep");
+        try {
+            for (final var folder : List.of(this.root.resolve(".git"), this.root.resolve("target"), deep)) {
+                reopen.add(close(folder));
+                Assumptions.assumeFalse(readable(folder), "the folder stays readable");
+            }
+            FolderWalk.walk(this.root, this.root, FILTER, _ -> true, unreadable::add);
+        } finally {
+            reopen.forEach(Runnable::run);
+        }
+        assertEquals(List.of(deep), unreadable);
+    }
+
+    @Test
     void aFolderThatIsGoneTakesItsFilesAlong() throws IOException {
         this.index.rebuild(this.root, FILTER, _ -> { });
         Files.delete(this.root.resolve("src/deep/Util.java"));
@@ -115,6 +157,29 @@ final class FileIndexTest {
         this.index.rebuild(this.root, FILTER, _ -> { });
         this.index.rebuild(this.root, FILTER, _ -> this.index.deleted(this.root.resolve("a.txt")));
         assertEquals(List.of("src/Main.java", "src/deep/Util.java"), relatives());
+    }
+
+    @Test
+    void aBuildThatTakesOverTheFirstOnePutsItsFilesIntoTheIndexMeanwhile() throws IOException {
+        for (var number = 0; number < 4500; number++) {
+            write("many/" + number + ".txt");
+        }
+        final var sizes = new ArrayList<Integer>();
+        this.index.rebuild(this.root, FILTER, _ -> {
+            if (sizes.isEmpty()) {
+                sizes.add(this.index.snapshot().entries().size());
+                try {
+                    this.index.rebuild(this.root, FILTER, _ -> sizes.add(this.index.snapshot().entries().size()));
+                } catch (final IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            }
+        });
+        assertEquals(List.of(2000, 4000, 4000), sizes, "the last one before the remaining files are in the index");
+        assertTrue(this.index.snapshot().complete());
+        sizes.clear();
+        this.index.rebuild(this.root, FILTER, sizes::add);
+        assertEquals(List.of(4503), sizes, "a later build changes nothing until it is done");
     }
 
     @Test
@@ -210,11 +275,86 @@ final class FileIndexTest {
     }
 
     @Test
+    void theFilesOfALinkedFolderAreNotInTheIndex() throws Exception {
+        final var outside = Files.createDirectories(this.directory.resolve("target/outside"));
+        Files.writeString(outside.resolve("far.txt"), "far");
+        final var link = this.root.toAbsolutePath().normalize().resolve("linked");
+        linkFolder(link, outside.toAbsolutePath().normalize());
+        try {
+            this.index.rebuild(this.root, FILTER, _ -> { });
+            final var built = relatives();
+            this.index.refresh(Set.of(link));
+            assertEquals(built, relatives());
+            assertFalse(built.contains("linked/far.txt"));
+        } finally {
+            Files.delete(link);
+        }
+    }
+
+    private static void linkFolder(final Path link, final Path folder) throws Exception {
+        try {
+            Files.createSymbolicLink(link, folder);
+        } catch (final IOException | UnsupportedOperationException e) {
+            // without the right to create symbolic links, Windows still creates junctions
+            Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"), e::toString);
+            assertEquals(0, new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), folder.toString())
+                    .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor());
+        }
+    }
+
+    @Test
+    void theFolderItselfMayBeALink() throws Exception {
+        final var link = this.directory.toAbsolutePath().normalize().resolve("target/link");
+        linkFolder(link, this.root.resolve("src"));
+        try {
+            this.index.rebuild(link, FILTER, _ -> { });
+            assertEquals(List.of("Main.java", "deep/Util.java"), relatives());
+            assertTrue(this.index.snapshot().entries().stream().allMatch(entry -> entry.path().startsWith(link)),
+                    "the paths go through the link, as in the tree of the folder");
+            write("src/New.java");
+            this.index.refresh(Set.of(link));
+            assertEquals(List.of("Main.java", "New.java", "deep/Util.java"), relatives());
+        } finally {
+            Files.delete(link);
+        }
+    }
+
+    @Test
     void withoutAFolderChangesAreIgnored() {
         this.index.refresh(Set.of(this.root));
         this.index.moved(this.root.resolve("a.txt"), this.root.resolve("b.txt"));
         this.index.deleted(this.root.resolve("a.txt"));
         assertEquals(FileIndex.Snapshot.EMPTY, this.index.snapshot());
+    }
+
+    // takes the right to list a folder away and returns what gives it back
+    private static Runnable close(final Path folder) throws IOException {
+        final var posix = Files.getFileAttributeView(folder, PosixFileAttributeView.class);
+        if (posix != null) {
+            final var permissions = posix.readAttributes().permissions();
+            posix.setPermissions(Set.of());
+            return () -> unchecked(() -> posix.setPermissions(permissions));
+        }
+        final var acl = Files.getFileAttributeView(folder, AclFileAttributeView.class);
+        Assumptions.assumeTrue(acl != null, "no permissions to take away");
+        final var entries = acl.getAcl();
+        final var denied = new ArrayList<>(entries);
+        denied.addFirst(AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(acl.getOwner())
+                .setPermissions(AclEntryPermission.LIST_DIRECTORY).build());
+        acl.setAcl(denied);
+        return () -> unchecked(() -> acl.setAcl(entries));
+    }
+
+    private static void unchecked(final Executable action) {
+        assertDoesNotThrow(action);
+    }
+
+    private static boolean readable(final Path folder) {
+        try (var files = Files.list(folder)) {
+            return files.count() >= 0;
+        } catch (IOException _) {
+            return false;
+        }
     }
 
     private List<String> relatives() {

@@ -3,16 +3,34 @@ package name.ulbricht.albedo.lang.html;
 import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
 /// Reads and writes the charset that an HTML file declares in a `meta` element: `<meta charset="...">` or, in older
 /// files, `<meta http-equiv="Content-Type" content="text/html; charset=...">`. Like a browser, it reads only the
 /// first [#LIMIT] bytes, as ASCII.
+///
+/// A label means the charset that a browser takes for it by the Encoding Standard, which is often a larger one than its
+/// name says: `ISO-8859-1` and `US-ASCII` mean windows-1252. A text saved in ISO-8859-1 is therefore read again as
+/// windows-1252. Its characters are the same, except for the control characters from U+0080 to U+009F, which HTML has
+/// no label for; the other charsets may differ in a few characters as well.
 final class Prescan {
 
     /// How many bytes at the start of a file are searched for the declaration.
     static final int LIMIT = 1024;
+
+    // the charsets browsers take for others, and for labels that Java does not know; the names in lower case
+    private static final Map<String, String> BROWSER = Map.ofEntries(
+            Map.entry("iso-8859-1", "windows-1252"), Map.entry("us-ascii", "windows-1252"),
+            Map.entry("iso88591", "windows-1252"), Map.entry("x-cp1252", "windows-1252"),
+            Map.entry("iso-8859-9", "windows-1254"), Map.entry("gb2312", "GBK"),
+            Map.entry("shift_jis", "windows-31j"), Map.entry("euc-kr", "x-windows-949"),
+            Map.entry("x-iso-8859-11", "x-windows-874"), Map.entry("tis-620", "x-windows-874"));
+
+    // charsets whose name in Java has an `x-` that browsers do not know
+    private static final Pattern PREFIXED = Pattern.compile("x-(windows-949|windows-874|iso-8859-11)");
 
     private static final Pattern CONTENT = Pattern.compile("(?i)charset\\s*=\\s*[\"']?([^\\s;\"']+)");
 
@@ -30,8 +48,8 @@ final class Prescan {
     /// Finds the charset that the start of a file declares.
     ///
     /// @param head the first bytes of the file
-    /// @return the declared charset, if it is known to Java; UTF-8 for a declaration of UTF-16, which a file without
-    ///     a byte order mark cannot be in
+    /// @return the charset a browser takes for the declared one, if it is known to Java; UTF-8 for a declaration of
+    ///     UTF-16, which a file without a byte order mark cannot be in
     static Optional<Charset> charset(final byte[] head) {
         final var text = new String(head, 0, Math.min(head.length, LIMIT), StandardCharsets.ISO_8859_1);
         for (final var item : Markup.items(text)) {
@@ -47,14 +65,17 @@ final class Prescan {
 
     /// Names a charset in the declaration of a text: it replaces the charset that every `meta` element before the body
     /// names, and adds `<meta charset="...">` at the start of the head unless one of them ends within the first
-    /// [#LIMIT] bytes, where alone it is read. A text in UTF-8 needs no declaration, a Unicode charset with a byte
-    /// order mark none at all.
+    /// [#LIMIT] bytes, where alone it is read. If the start of the head lies beyond them, one that is there already is
+    /// enough. A text in UTF-8 needs no declaration, a Unicode charset with a byte
+    /// order mark none at all. A declaration that a browser reads as the same charset stays as it is.
     ///
     /// @param text the text
     /// @param charset the charset it will be saved in
     /// @return the text with the charset named
     static String declare(final String text, final Charset charset) {
-        final var name = charset.name();
+        final var prefixed = PREFIXED.matcher(charset.name());
+        final var name = prefixed.matches() ? prefixed.group(1) : charset.name();
+        final var read = browser(charset);
         if (name.startsWith("UTF-16") || name.startsWith("UTF-32")) {
             return text;
         }
@@ -68,7 +89,7 @@ final class Prescan {
             }
             final var label = isMeta(item) ? label(text, item) : Optional.<Label>empty();
             if (label.isPresent()) {
-                if (resolve(label.get().name()).filter(charset::equals).isEmpty()) {
+                if (resolve(label.get().name()).filter(read::equals).isEmpty()) {
                     final var at = label.get().start() + result.length() - text.length();
                     result.replace(at, at + label.get().end() - label.get().start(), name);
                 }
@@ -82,7 +103,9 @@ final class Prescan {
                 || charset.equals(StandardCharsets.UTF_8)) {
             return result.toString();
         }
-        return insert(result.toString(), "<meta charset=\"" + name + "\">");
+        final var inserted = insert(result.toString(), "<meta charset=\"" + name + "\">");
+        // another one that is not read either would only be one more each time
+        return firstEnd >= 0 && charset(inserted.getBytes(charset)).isEmpty() ? result.toString() : inserted;
     }
 
     // whether the characters up to an index take at most LIMIT bytes in a charset that has at least one per character
@@ -162,8 +185,19 @@ final class Prescan {
         if (label.regionMatches(true, 0, "utf-16", 0, 6)) {
             return Optional.of(StandardCharsets.UTF_8);
         }
+        return named(label).map(Prescan::browser)
+                .or(() -> Optional.ofNullable(BROWSER.get(label.toLowerCase(Locale.ROOT))).flatMap(Prescan::named));
+    }
+
+    // the charset a browser takes for another one; that one itself if Java lacks the charset of the browser
+    private static Charset browser(final Charset charset) {
+        return Optional.ofNullable(BROWSER.get(charset.name().toLowerCase(Locale.ROOT))).flatMap(Prescan::named)
+                .orElse(charset);
+    }
+
+    private static Optional<Charset> named(final String name) {
         try {
-            return Charset.isSupported(label) ? Optional.of(Charset.forName(label)) : Optional.empty();
+            return Charset.isSupported(name) ? Optional.of(Charset.forName(name)) : Optional.empty();
         } catch (IllegalCharsetNameException _) {
             return Optional.empty();
         }

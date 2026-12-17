@@ -18,6 +18,9 @@ public record Skipped(Path file, Reason reason) {
         TOO_LARGE,
 
         /// The file or its folder could not be read.
-        UNREADABLE
+        UNREADABLE,
+
+        /// The file has a line that is too long for the regular expression.
+        LINE_TOO_LONG
     }
 }
