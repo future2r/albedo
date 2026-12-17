@@ -22,7 +22,9 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -751,22 +753,26 @@ final class EditorTabsTest {
 
         // what is saved while the file is read is not replaced by the text before
         type(tab, "b");
-        await(onFx(() -> {
-            final var reopened = this.tabs.reopen(tab, StandardCharsets.ISO_8859_1);
-            return this.tabs.save(tab).thenCompose(_ -> reopened);
-        }));
+        reopenWhileSaving(tab, () -> this.tabs.save(tab));
         assertEquals("bä\n", onFx(() -> tab.editor().text()));
         assertEquals("bä\n", Files.readString(file, StandardCharsets.ISO_8859_1));
 
         // nor is that of another file it is saved in
         type(tab, "c");
         final var other = this.directory.resolve("b.txt");
-        await(onFx(() -> {
-            final var reopened = this.tabs.reopen(tab, StandardCharsets.ISO_8859_1);
-            return this.tabs.saveAs(tab, other).thenCompose(_ -> reopened);
-        }));
+        reopenWhileSaving(tab, () -> this.tabs.saveAs(tab, other));
         assertEquals("cbä\n", onFx(() -> tab.editor().text()));
         assertTrue(onFx(() -> tab.document().isFile(other)));
+    }
+
+    // starts to read the file again once it is being written, not while saving still looks at the file on the disk
+    private void reopenWhileSaving(final EditorTab tab, final Callable<CompletableFuture<Boolean>> save)
+            throws Exception {
+        final var reopened = new CompletableFuture<Void>();
+        whileRunning("task.save", "a.txt", () -> this.tabs.reopen(tab, StandardCharsets.ISO_8859_1)
+                .whenComplete((_, _) -> reopened.complete(null)));
+        assertTrue(await(onFx(save)));
+        await(reopened);
     }
 
     @Test
