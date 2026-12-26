@@ -8,8 +8,9 @@ import java.util.OptionalInt;
 import name.ulbricht.albedo.core.text.LineSeparator;
 
 /// What the user chose for every editor: the line separator of new files, the width of a tab, the indentation, the
-/// font and whether brackets and quotes are closed as they are typed. A value that is empty is the default of the
-/// editor or of the system; EditorConfig files and a choice for one document come before these values.
+/// font, whether brackets and quotes are closed as they are typed, and whether a document is formatted when it is
+/// saved. A value that is empty is the default of the editor or of the system; EditorConfig files and a choice for one
+/// document come before these values.
 ///
 /// @param newFileSeparator the line separator of a new file; empty for the one of the system
 /// @param tabWidth the columns of a tab, from [#MIN_TAB_WIDTH] to [#MAX_TAB_WIDTH]; empty for the default of the
@@ -19,8 +20,9 @@ import name.ulbricht.albedo.core.text.LineSeparator;
 /// @param fontSize the size of the font in points, from [#MIN_FONT_SIZE] to [#MAX_FONT_SIZE]; empty for the
 ///     default of the editor
 /// @param autoClose whether brackets and quotes are closed as they are typed
+/// @param formatOnSave whether saving a document formats it first, if its language has a formatter
 public record EditorSettings(Optional<LineSeparator> newFileSeparator, OptionalInt tabWidth, IndentChoice indent,
-        Optional<String> fontFamily, OptionalDouble fontSize, boolean autoClose) {
+        Optional<String> fontFamily, OptionalDouble fontSize, boolean autoClose, boolean formatOnSave) {
 
     /// The smallest width of a tab.
     public static final int MIN_TAB_WIDTH = 1;
@@ -35,9 +37,9 @@ public record EditorSettings(Optional<LineSeparator> newFileSeparator, OptionalI
     public static final double MAX_FONT_SIZE = 72;
 
     /// Nothing chosen: every value is the default of the editor or of the system, and lines are indented as the
-    /// language does; brackets and quotes are closed.
+    /// language does; brackets and quotes are closed, and saving does not format.
     public static final EditorSettings DEFAULTS = new EditorSettings(Optional.empty(), OptionalInt.empty(),
-            IndentChoice.LANGUAGE, Optional.empty(), OptionalDouble.empty(), true);
+            IndentChoice.LANGUAGE, Optional.empty(), OptionalDouble.empty(), true, false);
 
     /// Checks the values.
     ///
@@ -47,6 +49,7 @@ public record EditorSettings(Optional<LineSeparator> newFileSeparator, OptionalI
     /// @param fontFamily the family of the font, not blank
     /// @param fontSize the size of the font
     /// @param autoClose whether brackets and quotes are closed
+    /// @param formatOnSave whether saving formats
     /// @throws IllegalArgumentException if a value is out of range
     public EditorSettings {
         Objects.requireNonNull(newFileSeparator, "newFileSeparator");
@@ -65,7 +68,7 @@ public record EditorSettings(Optional<LineSeparator> newFileSeparator, OptionalI
         }
     }
 
-    /// Creates settings that close brackets and quotes as they are typed.
+    /// Creates settings that close brackets and quotes as they are typed and do not format when saving.
     ///
     /// @param newFileSeparator the line separator of a new file
     /// @param tabWidth the columns of a tab
@@ -75,7 +78,7 @@ public record EditorSettings(Optional<LineSeparator> newFileSeparator, OptionalI
     /// @throws IllegalArgumentException if a value is out of range
     public EditorSettings(final Optional<LineSeparator> newFileSeparator, final OptionalInt tabWidth,
             final IndentChoice indent, final Optional<String> fontFamily, final OptionalDouble fontSize) {
-        this(newFileSeparator, tabWidth, indent, fontFamily, fontSize, true);
+        this(newFileSeparator, tabWidth, indent, fontFamily, fontSize, true, false);
     }
 
     /// Tells whether a width of a tab is in range.

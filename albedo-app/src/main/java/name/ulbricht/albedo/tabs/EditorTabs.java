@@ -107,6 +107,8 @@ public final class EditorTabs {
     private BiConsumer<String, String> errors = this::showError;
     // asks what to do with the unsaved changes of a document, by its name
     private Function<String, UnsavedChangesDialog.Choice> unsaved = this::askUnsaved;
+    // the values the user chose for the options of the formatter of a language
+    private Function<Language, FormatSettings> formatOptions = _ -> FormatSettings.defaults();
     // what the user chose for every editor
     private EditorSettings settings = EditorSettings.DEFAULTS;
     private ViewSettings view = ViewSettings.DEFAULTS;
@@ -186,6 +188,14 @@ public final class EditorTabs {
     /// @param listener receives the file, on the JavaFX thread
     public void onFileUsed(final Consumer<Path> listener) {
         this.used = listener;
+    }
+
+    /// Names who knows the values the user chose for the options of the formatter of a language, for documents that are
+    /// formatted when they are saved.
+    ///
+    /// @param options gives the values, on the JavaFX thread
+    public void formatOptions(final Function<Language, FormatSettings> options) {
+        this.formatOptions = Objects.requireNonNull(options, "options");
     }
 
     /// Returns what the user chose for every editor.
@@ -937,6 +947,7 @@ public final class EditorTabs {
     private CompletableFuture<Boolean> write(final EditorTab tab, final Path file) {
         final var document = tab.document();
         final var before = document.path();
+        final var changeShown = tab.isChangedShown();
         if (document.replacedBytes() && !ConfirmDialog.ask(window(), this.themes,
                 Messages.format("replaced.header", tab.name()),
                 Messages.format("replaced.text", document.encoding().charset().name()),
@@ -948,12 +959,36 @@ public final class EditorTabs {
                 Messages.format("mixed.text", document.lineSeparator().name()), Messages.get("mixed.confirm"))) {
             return CompletableFuture.completedFuture(false);
         }
-        // a new file follows its own EditorConfig files already when it is cleaned up
+        // a new file follows its own EditorConfig files already when it is formatted and cleaned up
         final var config = document.isFile(file) ? CompletableFuture.completedFuture(document.editorConfig())
                 : this.tasks.submit(() -> this.editorConfigs.lookup(file));
-        return config.thenComposeAsync(found -> cleanUp(tab, found), FX)
-                .thenCompose(_ -> document.path().equals(before) ? write(tab, file, false, false)
-                        : CompletableFuture.completedFuture(false));
+        return config.thenComposeAsync(found -> formatOnSave(tab, file, found)
+                .thenCompose(_ -> cleanUp(tab, found)), FX)
+                .thenCompose(_ -> {
+                    // someone else changed the file meanwhile: the bar above the editor asks what to keep
+                    final var changed = !changeShown && tab.isChangedShown() && document.isFile(file);
+                    return document.path().equals(before) && !changed ? write(tab, file, false, false)
+                            : CompletableFuture.completedFuture(false);
+                });
+    }
+
+    /// Formats a document that is about to be saved, if the user chose so, with the formatter of the language it has in
+    /// the file; as one edit in the background that can be undone, and only if the text was not edited meanwhile. The
+    /// document is saved whether it could be formatted or not.
+    private CompletableFuture<Boolean> formatOnSave(final EditorTab tab, final Path file, final EditorConfig config) {
+        if (!this.settings.formatOnSave()) {
+            return CompletableFuture.completedFuture(true);
+        }
+        final var document = tab.document();
+        final var language = (document.isFile(file) ? document.language() : this.resolver.renamed(document.language(),
+                file, tab.editor().head(LanguageResolver.HEAD))).language();
+        final var formatter = language.flatMap(PluginCalls::formatter);
+        if (formatter.isEmpty()) {
+            return CompletableFuture.completedFuture(true);
+        }
+        final var unit = this.conventions.prescribedUnit(document, config, PluginCalls.editingRules(language.get()));
+        return this.changes.formatAside(tab, formatter.get(),
+                this.formatOptions.apply(language.get()).withIndent(unit));
     }
 
     /// Removes white space at the end of lines and ends the text with a line separator or without one, as the

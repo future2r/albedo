@@ -121,6 +121,7 @@ final class MainViewModel {
         final var resolver = new LanguageResolver(languages);
         this.tabs = new EditorTabs(tasks, DocumentReader.system(), resolver, this.dialogs, this.themes, watcher);
         this.tabs.editorSettings(settings.editorSettings());
+        this.tabs.formatOptions(this::formatOptions);
         this.view = new SimpleObjectProperty<>(settings.viewSettings());
         this.tabs.viewSettings(this.view.get());
         this.view.subscribe((_, changed) -> {
@@ -502,9 +503,13 @@ final class MainViewModel {
         final var tab = this.tabs.selectedProperty().get();
         final var language = selectedLanguage();
         if (tab != null && language.flatMap(PluginCalls::formatter).isPresent()) {
-            this.tabs.format(tab, this.settings.formatSettings(language.get().id(),
-                    PluginCalls.formatOptions(language.get())));
+            this.tabs.format(tab, formatOptions(language.get()));
         }
+    }
+
+    /// Returns the values the user chose for the options of the formatter of a language.
+    private FormatSettings formatOptions(final Language language) {
+        return this.settings.formatSettings(language.id(), PluginCalls.formatOptions(language));
     }
 
     /// Returns the languages whose formatter has options, with the values the user chose for them, for the settings

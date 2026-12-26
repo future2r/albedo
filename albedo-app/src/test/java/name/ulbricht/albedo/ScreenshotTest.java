@@ -76,7 +76,7 @@ final class ScreenshotTest {
     private static final double WIDTH = 1040;
     private static final double HEIGHT = 640;
     private static final double SETTINGS_WIDTH = 580;
-    private static final double SETTINGS_HEIGHT = 385;
+    private static final double SETTINGS_HEIGHT = 415;
     private static final double PLUGINS_WIDTH = 1050;
     private static final double PLUGINS_HEIGHT = 540;
     private static final TaskService TASKS = new TaskService();

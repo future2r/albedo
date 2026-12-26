@@ -76,16 +76,16 @@ final class SettingsViewModelTest {
     @Test
     void chosenValuesAreShownAndKept() {
         final var chosen = new Values(new EditorSettings(Optional.of(LineSeparator.CRLF), OptionalInt.of(4),
-                IndentChoice.spaces(2), Optional.of("Consolas"), OptionalDouble.of(14), false), Theme.DARK, true, true,
-                Map.of("alpha", ALPHA.current(), "beta", BETA.current()));
+                IndentChoice.spaces(2), Optional.of("Consolas"), OptionalDouble.of(14), false, true), Theme.DARK, true,
+                true, Map.of("alpha", ALPHA.current(), "beta", BETA.current()));
         final var model = model(chosen);
         assertEquals("Consolas", model.fontFamilyProperty().get());
         assertEquals(14.0, model.fontSizeProperty().get());
         assertEquals(4, model.tabWidthProperty().get());
         assertEquals(IndentKind.SPACES, model.indentProperty().get());
         assertEquals(2, model.indentSizeProperty().get());
-        assertEquals(List.of(false, true, true), List.of(model.autoCloseProperty().get(), model.wrapProperty().get(),
-                model.whitespaceProperty().get()));
+        assertEquals(List.of(false, true, true, true), List.of(model.autoCloseProperty().get(),
+                model.formatOnSaveProperty().get(), model.wrapProperty().get(), model.whitespaceProperty().get()));
         assertEquals(Optional.of(LineSeparator.CRLF), model.separatorProperty().get());
         assertEquals(chosen, model.values());
         assertFalse(model.dirtyProperty().get());
@@ -110,16 +110,16 @@ final class SettingsViewModelTest {
     @Test
     void theSwitchesCountUntilTheyAreApplied() {
         final var model = model(defaults());
-        for (final var property : List.of(model.autoCloseProperty(), model.wrapProperty(),
-                model.whitespaceProperty())) {
+        for (final var property : List.of(model.autoCloseProperty(), model.formatOnSaveProperty(),
+                model.wrapProperty(), model.whitespaceProperty())) {
             property.set(!property.get());
             assertTrue(model.dirtyProperty().get(), property.getName());
             model.apply();
             assertFalse(model.dirtyProperty().get(), property.getName());
         }
         final var applied = model.values();
-        assertEquals(List.of(false, true, true), List.of(applied.editor().autoClose(), applied.wrap(),
-                applied.whitespace()));
+        assertEquals(List.of(false, true, true, true), List.of(applied.editor().autoClose(),
+                applied.editor().formatOnSave(), applied.wrap(), applied.whitespace()));
     }
 
     @Test

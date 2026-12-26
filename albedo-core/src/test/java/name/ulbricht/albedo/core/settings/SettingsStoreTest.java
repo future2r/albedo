@@ -107,13 +107,15 @@ final class SettingsStoreTest {
                 IndentChoice.spaces(3), Optional.of("Consolas"), OptionalDouble.of(14.5));
         this.store.editorSettings(chosen);
         assertTrue(this.store.editorSettings().autoClose());
+        assertFalse(this.store.editorSettings().formatOnSave());
         assertEquals(chosen, new SettingsStore(this.node).editorSettings());
 
         final var tabs = new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.TABS,
                 Optional.empty(), OptionalDouble.empty());
         this.store.editorSettings(new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.TABS,
-                Optional.empty(), OptionalDouble.empty(), false));
+                Optional.empty(), OptionalDouble.empty(), false, true));
         assertFalse(this.store.editorSettings().autoClose());
+        assertTrue(this.store.editorSettings().formatOnSave());
         this.store.editorSettings(tabs);
         assertEquals(tabs, this.store.editorSettings(), "values that are empty again are removed");
         this.store.editorSettings(EditorSettings.DEFAULTS);

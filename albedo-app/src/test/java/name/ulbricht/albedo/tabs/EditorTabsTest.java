@@ -168,6 +168,35 @@ final class EditorTabsTest {
         }
     };
 
+    // a language whose formatter writes the prescribed indentation for ">", but fails at "boom"
+    private static final Language ZETA = new Language() {
+
+        @Override
+        public String id() {
+            return "zeta";
+        }
+
+        @Override
+        public String displayName() {
+            return "Zeta";
+        }
+
+        @Override
+        public Set<String> extensions() {
+            return Set.of("zeta");
+        }
+
+        @Override
+        public Optional<Formatter> formatter() {
+            return Optional.of((text, settings) -> {
+                if (text.contains("boom")) {
+                    throw new IllegalStateException("boom (expected by the test)");
+                }
+                return text.replace(">", settings.indent().orElse("none"));
+            });
+        }
+    };
+
     private final TaskService tasks = new TaskService();
     private DiskWatcher watcher;
     private Locale locale;
@@ -184,7 +213,7 @@ final class EditorTabsTest {
         this.watcher = new DiskWatcher(_ -> { });
         final var reader = new DocumentReader(StandardCharsets.ISO_8859_1, LineSeparator.LF);
         final var resolver = new LanguageResolver(new LanguageRegistry(List.of(ALPHA, BETA, GAMMA, DELTA,
-                EPSILON)));
+                EPSILON, ZETA)));
         final var dialogs = new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories(),
                 this.tasks);
         this.tabs = onFx(() -> new EditorTabs(this.tasks, reader, resolver, dialogs, new ThemeManager(Theme.LIGHT),
@@ -1559,6 +1588,98 @@ final class EditorTabsTest {
             return null;
         });
         assertEquals("a  \nb\t c ", onFx(() -> tab.editor().text()), "the clean-up is one edit");
+    }
+
+    @Test
+    void savingFormatsOnlyIfTheUserChoseSo() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.alpha"), "one  \ntwo");
+        final var tab = open(file);
+        assertTrue(save(tab));
+        assertEquals("one  \ntwo", Files.readString(file), "not by default");
+
+        formatOnSave();
+        onFx(() -> {
+            this.tabs.formatOptions(language -> FormatSettings.defaults().with(TestLanguage.UPPER,
+                    language.equals(ALPHA)));
+            tab.editor().area().select(TextPos.ofLeading(0, 1), TextPos.ofLeading(1, 2));
+            return null;
+        });
+        assertTrue(save(tab));
+        assertEquals("ONE\nTWO", Files.readString(file), "with the options the user chose");
+        assertEquals("ONE\nTWO", onFx(() -> tab.editor().text()));
+        assertFalse(onFx(() -> tab.editor().isModified()));
+        final var selection = onFx(() -> tab.editor().area().getSelection());
+        assertEquals(List.of(TextPos.ofLeading(0, 1), TextPos.ofLeading(1, 2)),
+                List.of(selection.getAnchor(), selection.getCaret()));
+        onFx(() -> {
+            tab.editor().area().getModel().undo(null);
+            return null;
+        });
+        assertEquals("one  \ntwo", onFx(() -> tab.editor().text()), "formatting is one edit");
+    }
+
+    @Test
+    void aTextThatCannotBeFormattedIsSavedAsItIs() throws Exception {
+        formatOnSave();
+        final var errors = new ArrayList<String>();
+        this.tabs.errors((header, _) -> errors.add(header));
+        for (final var name : List.of("invalid.alpha", "broken.zeta", "none.txt")) {
+            final var file = Files.writeString(this.directory.resolve(name), "a");
+            final var tab = open(file);
+            type(tab, "boom!!  \n");
+            assertTrue(save(tab), name);
+            assertEquals("boom!!  \na", Files.readString(file), name);
+            assertFalse(onFx(() -> tab.editor().isModified()), name);
+        }
+        assertEquals(List.of(), errors);
+    }
+
+    @Test
+    void savingAsFormatsAsTheNewFileSays() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), """
+                root = true
+                [*.zeta]
+                indent_style = space
+                indent_size = 3
+                """);
+        formatOnSave();
+        final var file = this.directory.resolve("new.zeta");
+        final var saved = onFx(() -> {
+            final var tab = this.tabs.newFile();
+            tab.editor().area().appendText(">text");
+            return this.tabs.saveAs(tab, file);
+        });
+        assertTrue(await(saved));
+        assertEquals("   text", Files.readString(file));
+    }
+
+    @Test
+    void aChangeOnTheDiskWhileSavingFormatsIsNotOverwritten() throws Exception {
+        formatOnSave();
+        final var file = Files.writeString(this.directory.resolve("a.alpha"), "a");
+        final var tab = open(file);
+        type(tab, "mine ");
+        final var saved = onFx(() -> {
+            this.tabs.formatOptions(_ -> {
+                // the change is noticed after saving looked for one and before the file is written
+                tab.showChanged(() -> { }, () -> { }, () -> { });
+                return FormatSettings.defaults();
+            });
+            return this.tabs.save(tab);
+        });
+        assertFalse(await(saved));
+        assertEquals("a", Files.readString(file));
+        assertTrue(onFx(tab::isChangedShown));
+        assertTrue(save(tab), "saving again overwrites it");
+        assertEquals("mine a", Files.readString(file));
+    }
+
+    private void formatOnSave() throws Exception {
+        onFx(() -> {
+            this.tabs.editorSettings(new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.LANGUAGE,
+                    Optional.empty(), OptionalDouble.empty(), true, true));
+            return null;
+        });
     }
 
     @Test

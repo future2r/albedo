@@ -55,6 +55,8 @@ final class SettingsController {
     @FXML
     private CheckBox autoClose;
     @FXML
+    private CheckBox formatOnSave;
+    @FXML
     private ChoiceBox<Theme> theme;
     @FXML
     private CheckBox wrap;
@@ -106,6 +108,7 @@ final class SettingsController {
         this.separator.setConverter(converter(SettingsViewModel::label));
         this.separator.valueProperty().bindBidirectional(this.model.separatorProperty());
         this.autoClose.selectedProperty().bindBidirectional(this.model.autoCloseProperty());
+        this.formatOnSave.selectedProperty().bindBidirectional(this.model.formatOnSaveProperty());
 
         this.theme.getItems().setAll(Theme.values());
         this.theme.setConverter(converter(SettingsViewModel::label));

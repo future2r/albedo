@@ -25,7 +25,7 @@
     <content>
         <!-- the pages do not shrink below their size, so the dialog never hides their fields -->
         <TabPane fx:id="pages" styleClass="settings-pages" tabClosingPolicy="UNAVAILABLE" prefWidth="580"
-                 prefHeight="340" minWidth="-Infinity" minHeight="-Infinity">
+                 prefHeight="370" minWidth="-Infinity" minHeight="-Infinity">
             <Tab text="%settings.page.editor">
                 <VBox styleClass="settings-page">
                     <GridPane styleClass="settings-grid">
@@ -47,6 +47,8 @@
                         <Label text="%settings.separator" GridPane.rowIndex="4" GridPane.columnIndex="0"/>
                         <ChoiceBox fx:id="separator" GridPane.rowIndex="4" GridPane.columnIndex="1"/>
                         <CheckBox fx:id="autoClose" text="%settings.autoClose" GridPane.rowIndex="5"
+                                  GridPane.columnIndex="1"/>
+                        <CheckBox fx:id="formatOnSave" text="%settings.formatOnSave" GridPane.rowIndex="6"
                                   GridPane.columnIndex="1"/>
                     </GridPane>
                     <Label text="%settings.note" styleClass="format-note" wrapText="true"/>

@@ -17,6 +17,7 @@ import name.ulbricht.albedo.core.language.PluginCalls;
 import name.ulbricht.albedo.core.settings.EditorSettings;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.core.text.Encoding;
+import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.IndentRule;
 
 /// The conventions the open documents follow: the indentation, the charset and the line separator that the user, the
@@ -125,26 +126,27 @@ final class Conventions {
 
     /// Returns the unit of indentation that comes before the one of the language of a document when nothing else
     /// prescribes one: the one of the settings, or the one of the language.
-    private String baseIndent(final EditorTab tab) {
-        return this.settings.get().indent().unit().orElse(tab.languageRules().indent().unit());
+    private String baseIndent(final EditingRules rules) {
+        return this.settings.get().indent().unit().orElse(rules.indent().unit());
     }
 
     /// Returns the indentation the EditorConfig files of a document prescribe; when they name spaces but no number,
     /// the unit of the settings or of the language stays, and a tab of it becomes as many spaces as the tab width of
     /// the settings, otherwise four.
-    private Optional<String> editorConfigIndent(final EditorTab tab) {
-        return tab.document().editorConfig().indentUnit(baseIndent(tab), this.settings.get().tabWidth().orElse(SPACES));
+    private Optional<String> editorConfigIndent(final EditorConfig config, final EditingRules rules) {
+        return config.indentUnit(baseIndent(rules), this.settings.get().tabWidth().orElse(SPACES));
     }
 
     /// Returns the indentation the user, the EditorConfig files or the settings prescribe for a document, before the
     /// one of its language, and who of them it is. EditorConfig files that name spaces but no number keep the unit of
     /// the settings or of the language. A language whose unit is fixed has none prescribed.
-    private Optional<PrescribedIndent> prescribedIndent(final EditorTab tab) {
-        if (tab.languageRules().indent().fixed()) {
+    private Optional<PrescribedIndent> prescribedIndent(final Document document, final EditorConfig config,
+            final EditingRules rules) {
+        if (rules.indent().fixed()) {
             return Optional.empty();
         }
-        return tab.document().indentOverride().map(unit -> new PrescribedIndent(unit, Indent.Source.USER))
-                .or(() -> editorConfigIndent(tab)
+        return document.indentOverride().map(unit -> new PrescribedIndent(unit, Indent.Source.USER))
+                .or(() -> editorConfigIndent(config, rules)
                         .map(unit -> new PrescribedIndent(unit, Indent.Source.EDITOR_CONFIG)))
                 .or(() -> this.settings.get().indent().unit()
                         .map(unit -> new PrescribedIndent(unit, Indent.Source.SETTINGS)));
@@ -159,7 +161,7 @@ final class Conventions {
     void applyIndent(final EditorTab tab) {
         final var rules = tab.languageRules();
         final var language = rules.indent().unit();
-        final var prescribed = prescribedIndent(tab);
+        final var prescribed = prescribedIndent(tab.document(), tab.document().editorConfig(), rules);
         final var unit = prescribed.map(PrescribedIndent::unit).orElse(language);
         tab.editor().editingRules(unit.equals(language) ? rules
                 : rules.withIndent(new IndentRule(unit, rules.indent().opens(), rules.indent().fixed(),
@@ -175,6 +177,17 @@ final class Conventions {
     /// @param tab the document
     /// @return the text of one level, empty if only the language gives it
     Optional<String> prescribedUnit(final EditorTab tab) {
-        return prescribedIndent(tab).map(PrescribedIndent::unit);
+        return prescribedUnit(tab.document(), tab.document().editorConfig(), tab.languageRules());
+    }
+
+    /// Returns the indentation the user, EditorConfig files or the settings prescribe for a document that is about to
+    /// get another file, whose EditorConfig files and language count already.
+    ///
+    /// @param document the document
+    /// @param config the EditorConfig properties of the file
+    /// @param rules the editing rules of the language of the file
+    /// @return the text of one level, empty if only the language gives it
+    Optional<String> prescribedUnit(final Document document, final EditorConfig config, final EditingRules rules) {
+        return prescribedIndent(document, config, rules).map(PrescribedIndent::unit);
     }
 }

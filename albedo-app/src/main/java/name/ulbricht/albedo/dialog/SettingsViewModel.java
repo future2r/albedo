@@ -52,6 +52,7 @@ final class SettingsViewModel {
     private final ObjectProperty<Integer> indentSize;
     private final ObjectProperty<Optional<LineSeparator>> separator;
     private final BooleanProperty autoClose;
+    private final BooleanProperty formatOnSave;
     private final ObjectProperty<Theme> theme;
     private final BooleanProperty wrap;
     private final BooleanProperty whitespace;
@@ -83,13 +84,15 @@ final class SettingsViewModel {
                 editor.indent() instanceof IndentChoice.Spaces(final var count) ? count : SPACES);
         this.separator = new SimpleObjectProperty<>(this, "separator", editor.newFileSeparator());
         this.autoClose = new SimpleBooleanProperty(this, "autoClose", editor.autoClose());
+        this.formatOnSave = new SimpleBooleanProperty(this, "formatOnSave", editor.formatOnSave());
         this.theme = new SimpleObjectProperty<>(this, "theme", current.theme());
         this.wrap = new SimpleBooleanProperty(this, "wrap", current.wrap());
         this.whitespace = new SimpleBooleanProperty(this, "whitespace", current.whitespace());
         this.fonts.add(this.fontFamily.get());
         this.languages = List.copyOf(languages);
         final var observed = new ArrayList<Observable>(List.of(this.fontFamily, this.fontSize, this.tabWidth,
-                this.indent, this.indentSize, this.separator, this.autoClose, this.theme, this.wrap, this.whitespace));
+                this.indent, this.indentSize, this.separator, this.autoClose, this.formatOnSave, this.theme, this.wrap,
+                this.whitespace));
         for (final var language : this.languages) {
             final var model = new FormatOptionsViewModel(language.options(), language.current());
             this.formats.put(language.id(), model);
@@ -189,6 +192,13 @@ final class SettingsViewModel {
         return this.autoClose;
     }
 
+    /// Whether saving a document formats it first.
+    ///
+    /// @return the property
+    BooleanProperty formatOnSaveProperty() {
+        return this.formatOnSave;
+    }
+
     /// Whether long lines wrap.
     ///
     /// @return the property
@@ -264,7 +274,7 @@ final class SettingsViewModel {
                 .filter(value -> value != this.defaultTabWidth && EditorSettings.validTabWidth(value))
                 .map(OptionalInt::of).orElse(OptionalInt.empty());
         final var editor = new EditorSettings(this.separator.get(), width, indentChoice(), family, size,
-                this.autoClose.get());
+                this.autoClose.get(), this.formatOnSave.get());
         final var chosen = new LinkedHashMap<String, FormatSettings>();
         for (final var language : this.languages) {
             chosen.put(language.id(), this.formats.get(language.id()).apply(language.current()));

@@ -28,6 +28,7 @@ import name.ulbricht.albedo.spi.Diagnostic;
 import name.ulbricht.albedo.spi.Fix;
 import name.ulbricht.albedo.spi.FormatException;
 import name.ulbricht.albedo.spi.FormatSettings;
+import name.ulbricht.albedo.spi.Formatter;
 import name.ulbricht.albedo.spi.LanguageCommand;
 import name.ulbricht.albedo.spi.Severity;
 
@@ -95,6 +96,26 @@ final class TextChanges {
         }
         return transform(tab, Messages.format("task.format", tab.name()),
                 text -> formatter.get().format(text, settings));
+    }
+
+    /// Formats the text of a document while it is saved, like [#format(EditorTab, FormatSettings)], but the selection
+    /// and the focus stay. A text that cannot be formatted, usually because it is not valid yet, stays as it is without
+    /// a message, since it is saved all the same.
+    ///
+    /// @param tab the document
+    /// @param formatter the formatter
+    /// @param settings the values of the options of the formatter, with the indentation prescribed for the document
+    /// @return completes on the JavaFX thread with `false` if the text was edited meanwhile and is not formatted
+    CompletableFuture<Boolean> formatAside(final EditorTab tab, final Formatter formatter,
+            final FormatSettings settings) {
+        return transformAside(tab, Messages.format("task.format", tab.name()),
+                text -> PluginCalls.call(formatter, "format", () -> {
+                    try {
+                        return formatter.format(text, settings);
+                    } catch (FormatException _) {
+                        return text;
+                    }
+                }, text));
     }
 
     /// Runs a command of the language of a document, in the background, with the text, the caret and the selection
