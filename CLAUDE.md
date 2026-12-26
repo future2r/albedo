@@ -58,6 +58,7 @@ A small IDE for text files with Java 27 and JavaFX 27. Modules, plugins and rele
   One class per scenario, since JavaFX starts an application once per JVM. They operate Albedo only through
   `RunningAlbedo`, never name a language module as a dependency, and cover only how the parts work together.
 - Generated files, never edited by hand: the icons (`java tools/IconGenerator.java` from the project root, after
-  changing the motif) and `docs/screenshot.png` (`ReadmeScreenshotIT`, command in `README.md`, after visible changes
-  to the main window). Commit the output.
+  changing the motif) and, after visible changes to the main window, `docs/screenshot.png`: `mvnw verify -pl albedo-e2e
+  -am -Dtest=NoUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=ReadmeScreenshotIT
+  -Dscreenshot=docs/screenshot.png`. Commit the output.
 - `README.md` is an overview, not a user manual: no details of how features behave.
