@@ -17,10 +17,10 @@ import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 
 import javafx.application.Platform;
+import javafx.beans.binding.Bindings;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
-import javafx.beans.property.ReadOnlyObjectWrapper;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.beans.value.ObservableValue;
@@ -49,6 +49,7 @@ import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.dialog.SettingsDialog;
 import name.ulbricht.albedo.editor.EditorView;
 import name.ulbricht.albedo.outline.OutlineViewModel;
+import name.ulbricht.albedo.problems.ProblemsViewModel;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel;
 import name.ulbricht.albedo.search.SearchViewModel;
 import name.ulbricht.albedo.spi.FormatSettings;
@@ -74,8 +75,6 @@ final class MainViewModel {
     private static final Executor FX = Platform::runLater;
     // what the side shows without a folder: never the search
     private static final ObservableValue<Boolean> NO_SEARCH = new ReadOnlyBooleanWrapper(false).getReadOnlyProperty();
-    private static final ObservableValue<Side> STRUCTURE =
-            new ReadOnlyObjectWrapper<>(Side.STRUCTURE).getReadOnlyProperty();
 
     private final SettingsStore settings;
     private final LanguageRegistry languages;
@@ -91,11 +90,12 @@ final class MainViewModel {
     private final ObjectProperty<ViewSettings> view;
     private final BooleanProperty sideHidden;
     private final ObservableValue<Boolean> sideSearch;
-    // whether the side shows the structure of the selected document instead of the folder or the search
-    private final BooleanProperty sideStructure = new SimpleBooleanProperty(this, "sideStructure");
+    // what the side shows of the open documents instead of the folder or the search, null for nothing
+    private final ObjectProperty<Side> sideDocuments = new SimpleObjectProperty<>(this, "sideDocuments");
     private final ObservableValue<Side> side;
     private final SearchViewModel search;
     private final OutlineViewModel outline;
+    private final ProblemsViewModel problems;
     // kept, so that it goes on telling Quick Open about the structure of the selected document
     private final ObservableValue<OutlineIndex> selectedOutline;
     // the files of the opened folder, for Quick Open
@@ -144,15 +144,21 @@ final class MainViewModel {
                 new SearchContext());
         this.sideSearch = this.tree.workspaceProperty().map(_ -> true).orElse(false)
                 .flatMap(folder -> folder ? this.search.shownProperty() : NO_SEARCH);
-        // the search, shown by Find in Files, takes the place of the structure
+        // the search, shown by Find in Files, takes the place of the structure and the problems
         this.search.shownProperty().subscribe(shown -> {
             if (shown) {
-                this.sideStructure.set(false);
+                this.sideDocuments.set(null);
             }
         });
-        this.side = this.sideStructure.flatMap(structure -> structure ? STRUCTURE
-                : this.sideSearch.map(searching -> searching ? Side.SEARCH : Side.FOLDER));
+        this.side = Bindings.createObjectBinding(() -> {
+            final var documents = this.sideDocuments.get();
+            if (documents != null) {
+                return documents;
+            }
+            return this.sideSearch.getValue() ? Side.SEARCH : Side.FOLDER;
+        }, this.sideDocuments, this.sideSearch);
         this.outline = new OutlineViewModel(this.tabs.selectedProperty());
+        this.problems = new ProblemsViewModel(this.tabs);
         // the matches belong to the folder they were found in
         this.tree.workspaceProperty().subscribe((_, _) -> this.search.reset());
         this.quickOpen = new QuickOpenViewModel(tasks, new QuickOpenContext());
@@ -249,16 +255,23 @@ final class MainViewModel {
         return this.outline;
     }
 
-    /// Tells what the side shows: the search only with a folder, and only if the user chose it; the structure if
-    /// the user chose it.
+    /// Returns the problems of the open documents.
+    ///
+    /// @return the view model of the problem list
+    ProblemsViewModel problems() {
+        return this.problems;
+    }
+
+    /// Tells what the side shows: the search only with a folder, and only if the user chose it; the structure and
+    /// the problems if the user chose them.
     ///
     /// @return the property; [Side#FOLDER] also for the offer to open a folder
     ObservableValue<Side> sideProperty() {
         return this.side;
     }
 
-    /// Answers a click on a button of the bar on the left: shows the side with the folder, the search or the
-    /// structure; if the side shows that already, it hides the side.
+    /// Answers a click on a button of the bar on the left: shows what it stands for on the side; if the side shows
+    /// that already, it hides the side.
     ///
     /// @param which what to show
     void side(final Side which) {
@@ -269,12 +282,12 @@ final class MainViewModel {
         }
     }
 
-    /// Shows the side with the folder, the search or the structure, whatever it showed before.
+    /// Shows the side, whatever it showed before.
     ///
     /// @param which what to show
     void showSide(final Side which) {
         this.search.shownProperty().set(which == Side.SEARCH);
-        this.sideStructure.set(which == Side.STRUCTURE);
+        this.sideDocuments.set(which == Side.STRUCTURE || which == Side.PROBLEMS ? which : null);
         this.sideHidden.set(false);
     }
 

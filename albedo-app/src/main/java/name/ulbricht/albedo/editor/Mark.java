@@ -18,7 +18,9 @@ import name.ulbricht.albedo.spi.Severity;
 /// @param severity how serious the problem is
 /// @param message the description
 /// @param fixes the corrections of the problem; they refer to the text that was checked
-public record Mark(int line, int start, int end, Severity severity, String message, List<Fix> fixes) {
+/// @param continued whether the problem starts in an earlier line and has a mark there, too
+public record Mark(int line, int start, int end, Severity severity, String message, List<Fix> fixes,
+        boolean continued) {
 
     /// How many marks an editor shows at most.
     public static final int MAX = 1000;
@@ -31,8 +33,22 @@ public record Mark(int line, int start, int end, Severity severity, String messa
     /// @param severity how serious the problem is
     /// @param message the description
     /// @param fixes the corrections of the problem
+    /// @param continued whether the problem starts in an earlier line
     public Mark {
         fixes = List.copyOf(fixes);
+    }
+
+    /// Creates the mark of a problem in the line in which it starts.
+    ///
+    /// @param line the index of the line
+    /// @param start the index of the first marked character in the line
+    /// @param end the index after the last marked character; equal to `start` marks a position
+    /// @param severity how serious the problem is
+    /// @param message the description
+    /// @param fixes the corrections of the problem
+    public Mark(final int line, final int start, final int end, final Severity severity, final String message,
+            final List<Fix> fixes) {
+        this(line, start, end, severity, message, fixes, false);
     }
 
     /// Creates a mark of a problem without corrections.
@@ -51,7 +67,8 @@ public record Mark(int line, int start, int end, Severity severity, String messa
     /// @param shift how many lines it moves down; negative to move up
     /// @return the moved mark
     public Mark moved(final int shift) {
-        return new Mark(this.line + shift, this.start, this.end, this.severity, this.message, this.fixes);
+        return new Mark(this.line + shift, this.start, this.end, this.severity, this.message, this.fixes,
+                this.continued);
     }
 
     /// Returns the style class of the wavy line.
@@ -90,7 +107,7 @@ public record Mark(int line, int start, int end, Severity severity, String messa
                 final var length = lines.get(current).length();
                 final var to = Math.min(stop - currentStart, length);
                 marks.add(new Mark(current, from, Math.max(from, to), diagnostic.severity(), diagnostic.message(),
-                        diagnostic.fixes()));
+                        diagnostic.fixes(), current > line));
                 // a problem that ends with the line feed marks nothing in the next line
                 if (stop <= currentStart + length + 1 || current == lines.size() - 1 || marks.size() >= MAX) {
                     break;
@@ -103,6 +120,14 @@ public record Mark(int line, int start, int end, Severity severity, String messa
         // a problem may start within another one that goes on in later lines
         marks.sort(Comparator.comparingInt(Mark::line).thenComparingInt(Mark::start));
         return List.copyOf(marks);
+    }
+
+    /// Returns one mark for each problem: the one in the line in which it starts.
+    ///
+    /// @param marks the marks
+    /// @return the marks without those that continue a problem, in their order
+    public static List<Mark> problems(final List<Mark> marks) {
+        return marks.stream().filter(mark -> !mark.continued()).toList();
     }
 
     /// Returns the mark to go to from a selection: the next one after its start, or the one before it; after the

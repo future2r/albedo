@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.status;
 
 import static name.ulbricht.albedo.FxTesting.await;
+import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import name.ulbricht.albedo.core.io.DocumentReader;
 import name.ulbricht.albedo.core.language.LanguageChoice;
@@ -73,6 +75,32 @@ final class StatusBarViewModelTest {
         assertEquals("1 error, no warnings", StatusBarViewModel.marks(List.of(new Mark(0, 0, 1, Severity.ERROR, "e"))));
         assertEquals("2 errors, 1 warning", StatusBarViewModel.marks(List.of(new Mark(0, 0, 1, Severity.ERROR, "e"),
                 new Mark(1, 0, 1, Severity.ERROR, "e"), new Mark(2, 0, 1, Severity.WARNING, "w"))));
+    }
+
+    @Test
+    void theMenuOfTheMarksGoesToAProblemAndShowsAllOfThem(@TempDir final Path directory) throws Exception {
+        final var file = Files.writeString(directory.resolve("a.alpha"), "bad\n".repeat(StatusBarViewModel.LISTED + 2));
+        try (var tasks = new TaskService(); var watcher = new DiskWatcher(_ -> { })) {
+            final var tabs = onFx(() -> new EditorTabs(tasks, new DocumentReader(StandardCharsets.UTF_8,
+                    LineSeparator.LF), new LanguageResolver(new LanguageRegistry(List.of(TestLanguage.of("alpha")))),
+                    new FileDialogs(new SettingsStore(InMemoryPreferences.root()).lastDirectories(), tasks),
+                    new ThemeManager(Theme.LIGHT), watcher));
+            final var model = onFx(() -> new StatusBarViewModel(tabs, tasks));
+            final var shown = new AtomicInteger();
+            model.onShowProblems(shown::incrementAndGet);
+            await(onFx(() -> tabs.open(List.of(file))));
+            eventually("marked", () -> model.marksShownProperty().getValue());
+            final var entries = onFx(model::markEntries);
+            assertEquals(StatusBarViewModel.LISTED + 2, entries.size(), "the first problems, a line and the list");
+            assertEquals("Line 2: Word bad", entries.get(1).text());
+            onFx(() -> {
+                entries.get(1).action().run();
+                entries.getLast().action().run();
+                return null;
+            });
+            assertEquals(1, onFx(() -> tabs.selectedProperty().get().editor().area().getCaretPosition().index()));
+            assertEquals(1, shown.get());
+        }
     }
 
     @Test

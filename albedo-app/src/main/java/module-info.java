@@ -18,6 +18,7 @@ module name.ulbricht.albedo {
     opens name.ulbricht.albedo.dialog to javafx.fxml;
     opens name.ulbricht.albedo.editor to javafx.fxml;
     opens name.ulbricht.albedo.outline to javafx.fxml;
+    opens name.ulbricht.albedo.problems to javafx.fxml;
     opens name.ulbricht.albedo.quickopen to javafx.fxml;
     opens name.ulbricht.albedo.search to javafx.fxml;
     opens name.ulbricht.albedo.status to javafx.fxml;

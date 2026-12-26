@@ -107,12 +107,14 @@
                 <MenuItem fx:id="zoomOut" text="%menu.view.zoomOut" onAction="#zoomOut"/>
                 <MenuItem text="%menu.view.resetZoom" accelerator="Shortcut+0" onAction="#resetZoom"/>
                 <SeparatorMenuItem/>
-                <!-- the side with the folder, the search or the structure, as the buttons of the bar on the left show it -->
+                <!-- the side, as the buttons of the bar on the left show it -->
                 <CheckMenuItem fx:id="sideBar" text="%menu.view.side" onAction="#toggleSide"/>
                 <MenuItem fx:id="folderSide" text="%menu.view.folder" accelerator="Shortcut+Shift+E"
                           onAction="#showFolderSide"/>
                 <MenuItem fx:id="structureSide" text="%menu.view.structure" accelerator="Shortcut+Shift+L"
                           onAction="#showStructureSide"/>
+                <MenuItem fx:id="problemsSide" text="%menu.view.problems" accelerator="Shortcut+Shift+M"
+                          onAction="#showProblemsSide"/>
                 <SeparatorMenuItem/>
                 <Menu fx:id="theme" text="%menu.view.theme"/>
             </Menu>
@@ -124,8 +126,8 @@
         </MenuBar>
     </top>
     <!--
-        the bar on the left shows the side with the folder, the search or the structure of the selected document; a click
-        on the one shown hides the side
+        the bar on the left shows the side with the folder, the search, the structure of the selected document or the
+        problems of the open ones; a click on the one shown hides the side
     -->
     <left>
         <VBox styleClass="activity-bar">
@@ -154,6 +156,15 @@
                 </graphic>
                 <tooltip>
                     <Tooltip fx:id="structureTip"/>
+                </tooltip>
+            </ToggleButton>
+            <ToggleButton fx:id="showProblems" accessibleText="%side.problems" focusTraversable="false"
+                          onAction="#showProblems">
+                <graphic>
+                    <Region styleClass="activity-icon, activity-problems"/>
+                </graphic>
+                <tooltip>
+                    <Tooltip fx:id="problemsTip"/>
                 </tooltip>
             </ToggleButton>
         </VBox>

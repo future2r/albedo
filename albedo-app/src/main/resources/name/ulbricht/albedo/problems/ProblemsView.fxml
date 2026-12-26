@@ -1,0 +1,19 @@
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TreeView?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+
+<!--
+    The problems of the open documents, on the left side of the window: how many there are, and the problems by
+    document as a tree, or a notice when there are none. The controller adds the problems.
+-->
+<VBox xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
+      fx:controller="name.ulbricht.albedo.problems.ProblemsController"
+      fx:id="root" styleClass="problems-view">
+    <Label fx:id="summary" styleClass="problems-summary"/>
+    <StackPane VBox.vgrow="ALWAYS">
+        <TreeView fx:id="tree" showRoot="false" styleClass="problems-tree" onKeyPressed="#treeKeyPressed"/>
+        <Label fx:id="placeholder" styleClass="placeholder,problems-placeholder" wrapText="true"
+               StackPane.alignment="TOP_CENTER"/>
+    </StackPane>
+</VBox>

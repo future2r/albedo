@@ -10,5 +10,8 @@ enum Side {
     SEARCH,
 
     /// The structure of the selected document.
-    STRUCTURE
+    STRUCTURE,
+
+    /// The problems of the open documents.
+    PROBLEMS
 }

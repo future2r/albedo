@@ -553,6 +553,26 @@ final class MainViewTest {
     }
 
     @Test
+    void theProblemsTakeTheSideFromTheStructureAndGiveItToTheFolder() throws Exception {
+        click(onFx(() -> activity(this.window, 2)));
+        onFx(() -> {
+            item("menu.view", "menu.view.problems").fire();
+            return null;
+        });
+        assertEquals(List.of(false, true), onFx(() -> List.of(activity(this.window, 2).isSelected(),
+                activity(this.window, 3).isSelected())));
+        assertEquals(List.of(false, true), onFx(() -> List.of(sideNode(this.window, ".outline-view").isVisible(),
+                sideNode(this.window, ".problems-view").isVisible())));
+        click(onFx(() -> activity(this.window, 0)));
+        assertEquals(List.of(true, false), onFx(() -> List.of(activity(this.window, 0).isSelected(),
+                sideNode(this.window, ".problems-view").isVisible())));
+        click(onFx(() -> activity(this.window, 3)));
+        assertEquals(2, onFx(() -> side(this.window)).getLast());
+        click(onFx(() -> activity(this.window, 3)));
+        assertEquals(1, onFx(() -> side(this.window)).getLast(), "a second click hides the side");
+    }
+
+    @Test
     void theEditMenuOffersWhatTheEditorCanDoNow() throws Exception {
         assertEquals(List.of(false, false, false, false, false), editItems(), "no document");
         final var editor = onFx(() -> {

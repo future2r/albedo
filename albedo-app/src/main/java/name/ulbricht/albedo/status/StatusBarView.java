@@ -41,4 +41,11 @@ public final class StatusBarView {
     public void notice(final String text, final Runnable action) {
         this.model.notice(text, action);
     }
+
+    /// Names what the menu of the problems does to show those of every open document.
+    ///
+    /// @param action shows the problems
+    public void onShowProblems(final Runnable action) {
+        this.model.onShowProblems(action);
+    }
 }

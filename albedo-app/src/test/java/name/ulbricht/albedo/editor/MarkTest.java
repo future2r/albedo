@@ -26,16 +26,20 @@ final class MarkTest {
 
     @Test
     void aProblemOverSeveralLinesIsMarkedInEach() {
-        assertEquals(List.of(new Mark(0, 3, 5, Severity.ERROR, "x"), new Mark(1, 0, 3, Severity.ERROR, "x"),
-                new Mark(2, 0, 1, Severity.ERROR, "x")),
-                Mark.of(List.of(new Diagnostic(3, 8, Severity.ERROR, "x")), List.of("first", "two", "three")));
+        final var marks = Mark.of(List.of(new Diagnostic(3, 8, Severity.ERROR, "x")), List.of("first", "two", "three"));
+        assertEquals(List.of(new Mark(0, 3, 5, Severity.ERROR, "x"), continued(1, 3), continued(2, 1)), marks);
+        assertEquals(List.of(new Mark(0, 3, 5, Severity.ERROR, "x")), Mark.problems(marks), "one problem");
+    }
+
+    /// Returns the mark of a problem `x` that starts in an earlier line.
+    private static Mark continued(final int line, final int end) {
+        return new Mark(line, 0, end, Severity.ERROR, "x", List.of(), true);
     }
 
     @Test
     void theMarksOfProblemsWithinOthersComeInTheOrderOfTheirLines() {
         assertEquals(List.of(new Mark(0, 3, 5, Severity.ERROR, "x"), new Mark(0, 4, 5, Severity.ERROR, "y"),
-                new Mark(1, 0, 3, Severity.ERROR, "x"), new Mark(1, 1, 2, Severity.ERROR, "z"),
-                new Mark(2, 0, 1, Severity.ERROR, "x")),
+                continued(1, 3), new Mark(1, 1, 2, Severity.ERROR, "z"), continued(2, 1)),
                 Mark.of(List.of(new Diagnostic(3, 8, Severity.ERROR, "x"), new Diagnostic(4, 1, Severity.ERROR, "y"),
                         new Diagnostic(7, 1, Severity.ERROR, "z")), List.of("first", "two", "three")));
     }
@@ -90,6 +94,7 @@ final class MarkTest {
                 List.of("first", "two", "three"));
         assertEquals(3, marks.size());
         marks.forEach(mark -> assertEquals(List.of(fix), mark.fixes()));
+        assertEquals(marks.getLast().continued(), marks.getLast().moved(1).continued());
         final var moved = marks.getFirst().moved(2);
         assertEquals(2, moved.line());
         assertEquals(List.of(fix), moved.fixes());

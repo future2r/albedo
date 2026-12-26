@@ -42,6 +42,7 @@ import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.dialog.ErrorDialog;
 import name.ulbricht.albedo.dialog.SettingsDialog;
 import name.ulbricht.albedo.outline.OutlineView;
+import name.ulbricht.albedo.problems.ProblemsView;
 import name.ulbricht.albedo.quickopen.QuickOpenView;
 import name.ulbricht.albedo.search.SearchView;
 import name.ulbricht.albedo.spi.Language;
@@ -76,6 +77,8 @@ final class MainController {
     private SearchView searchView;
     // the structure of the selected document, on the side instead of the tree
     private OutlineView outlineView;
+    // the problems of the open documents, on the side instead of the tree
+    private ProblemsView problemsView;
     // finds a file of the folder or a line or a symbol of the selected document, over the editors
     private QuickOpenView quickOpenView;
     // how many lines the wheel turned with the shortcut key held, not yet enough for a step of the zoom
@@ -159,7 +162,11 @@ final class MainController {
     @FXML
     private Tooltip structureTip;
     @FXML
+    private Tooltip problemsTip;
+    @FXML
     private MenuItem structureSide;
+    @FXML
+    private MenuItem problemsSide;
     @FXML
     private SplitPane split;
     @FXML
@@ -168,6 +175,8 @@ final class MainController {
     private ToggleButton showSearch;
     @FXML
     private ToggleButton showStructure;
+    @FXML
+    private ToggleButton showProblems;
     @FXML
     private StackPane side;
     @FXML
@@ -268,6 +277,7 @@ final class MainController {
         this.model.onGoToLine(this.quickOpenView::openLine);
 
         this.root.setBottom(this.status.root());
+        this.status.onShowProblems(this::showProblemsSide);
         // a plugin that was not loaded should not go unnoticed; the plugins say why
         this.model.pluginNotice().ifPresent(notice -> this.status.notice(notice,
                 () -> showPlugins(PluginsViewModel.Filter.NOT_LOADED)));
@@ -618,16 +628,18 @@ final class MainController {
         this.quickOpenView.openSymbols();
     }
 
-    /// Puts the tree, the search and the structure on the left side: without a folder it offers to open one; with a
-    /// folder the bar on the left shows the tree or the search; the structure needs no folder. A click on the button of
-    /// what the side shows hides the side.
+    /// Puts the tree, the search, the structure and the problems on the left side: without a folder it offers to open
+    /// one; with a folder the bar on the left shows the tree or the search; the others need no folder. A click on the
+    /// button of what the side shows hides the side.
     private void side() {
         final var tree = this.model.tree().view();
         this.searchView = SearchView.load(this.model.search());
         final var search = this.searchView.node();
         this.outlineView = OutlineView.load(this.model.outline());
         final var structure = this.outlineView.node();
-        this.side.getChildren().addAll(tree, search, structure);
+        this.problemsView = ProblemsView.load(this.model.problems());
+        final var problems = this.problemsView.node();
+        this.side.getChildren().addAll(tree, search, structure, problems);
         final var noFolder = this.model.noFolderProperty();
         final var shown = this.model.sideProperty();
         final var folder = shown.map(which -> which == Side.FOLDER);
@@ -637,6 +649,7 @@ final class MainController {
                 () -> !noFolder.getValue() && folder.getValue(), noFolder, folder));
         search.visibleProperty().bind(shown.map(which -> which == Side.SEARCH));
         structure.visibleProperty().bind(shown.map(which -> which == Side.STRUCTURE));
+        problems.visibleProperty().bind(shown.map(which -> which == Side.PROBLEMS));
         this.showSearch.disableProperty().bind(noFolder);
         this.folderTip.setText(Messages.format("side.tip", Messages.get("side.folder"),
                 this.folderSide.getAccelerator().getDisplayText()));
@@ -644,6 +657,8 @@ final class MainController {
                 this.findInFiles.getAccelerator().getDisplayText()));
         this.structureTip.setText(Messages.format("side.tip", Messages.get("side.structure"),
                 this.structureSide.getAccelerator().getDisplayText()));
+        this.problemsTip.setText(Messages.format("side.tip", Messages.get("side.problems"),
+                this.problemsSide.getAccelerator().getDisplayText()));
         this.sideDivider = this.split.getDividerPositions()[0];
         final var hidden = this.model.sideHiddenProperty();
         hidden.subscribe(this::hideSide);
@@ -686,6 +701,12 @@ final class MainController {
         this.outlineView.focus();
     }
 
+    @FXML
+    private void showProblemsSide() {
+        this.model.showSide(Side.PROBLEMS);
+        this.problemsView.focus();
+    }
+
     /// Marks the button of what the side shows; none while it is hidden.
     private void selectSide() {
         final var shown = !this.model.sideHiddenProperty().get();
@@ -693,6 +714,7 @@ final class MainController {
         this.showFolder.setSelected(shown && which == Side.FOLDER);
         this.showSearch.setSelected(shown && which == Side.SEARCH);
         this.showStructure.setSelected(shown && which == Side.STRUCTURE);
+        this.showProblems.setSelected(shown && which == Side.PROBLEMS);
     }
 
     @FXML
@@ -711,6 +733,12 @@ final class MainController {
     @FXML
     private void showStructure() {
         this.model.side(Side.STRUCTURE);
+        selectSide();
+    }
+
+    @FXML
+    private void showProblems() {
+        this.model.side(Side.PROBLEMS);
         selectSide();
     }
 

@@ -48,6 +48,8 @@ final class StatusBarViewModel {
     private final ReadOnlyStringWrapper separator = new ReadOnlyStringWrapper(this, "separator", "");
     private final ReadOnlyStringWrapper notice = new ReadOnlyStringWrapper(this, "notice", "");
     private Runnable noticeAction = () -> { };
+    // shows the problems of every open document
+    private Runnable problems = () -> { };
     private Subscription editor = Subscription.EMPTY;
 
     /// Creates the view model.
@@ -58,7 +60,7 @@ final class StatusBarViewModel {
         this.tabs = tabs;
         this.tasks = new TaskStatus(tasks);
         this.selected = tabs.selectedProperty();
-        this.marks = this.selected.flatMap(tab -> tab.editor().marksProperty()).orElse(List.of());
+        this.marks = this.selected.flatMap(tab -> tab.editor().marksProperty()).map(Mark::problems).orElse(List.of());
         this.selected.subscribe(tab -> {
             this.editor.unsubscribe();
             if (tab == null) {
@@ -96,6 +98,13 @@ final class StatusBarViewModel {
     void notice(final String text, final Runnable action) {
         this.noticeAction = action;
         this.notice.set(text);
+    }
+
+    /// Names what the last entry of the menu of the marks does.
+    ///
+    /// @param action shows the problems of every open document
+    void onShowProblems(final Runnable action) {
+        this.problems = action;
     }
 
     /// The notice, empty while there is none.
@@ -187,7 +196,7 @@ final class StatusBarViewModel {
         Optional.ofNullable(this.selected.getValue()).ifPresent(this.tabs::goToLine);
     }
 
-    /// Returns the menu of the marks: the first problems, each moving the caret to it.
+    /// Returns the menu of the marks: the first problems, each moving the caret to it, and the list of all of them.
     ///
     /// @return the entries
     List<MenuEntry> markEntries() {
@@ -195,17 +204,15 @@ final class StatusBarViewModel {
         if (tab == null) {
             return List.of();
         }
-        final var all = tab.editor().marksProperty().get();
+        final var all = Mark.problems(tab.editor().marksProperty().get());
         final var entries = new ArrayList<MenuEntry>();
         for (final var mark : all.subList(0, Math.min(LISTED, all.size()))) {
             entries.add(MenuEntry.plain(Messages.format("status.mark", String.valueOf(mark.line() + 1),
                     mark.message()), () -> tab.editor().moveTo(mark.line(), mark.start()))
                     .styled(mark.styleClass()).verbatim());
         }
-        if (all.size() > LISTED) {
-            entries.add(MenuEntry.plain(Messages.format("status.marks.more", all.size() - LISTED), () -> { })
-                    .disabled(true));
-        }
+        entries.add(MenuEntry.separator());
+        entries.add(MenuEntry.plain(Messages.get("status.marks.all"), this.problems));
         return entries;
     }
 

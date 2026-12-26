@@ -104,6 +104,7 @@ final class ScreenshotTest {
             render(() -> structure(theme, false), WIDTH, HEIGHT, directory.resolve("structure-" + suffix + ".png"));
             render(() -> structure(theme, true), WIDTH, HEIGHT,
                     directory.resolve("quick-open-symbol-" + suffix + ".png"));
+            render(() -> problems(theme), WIDTH, HEIGHT, directory.resolve("problems-" + suffix + ".png"));
             render(() -> plugins(theme), PLUGINS_WIDTH, PLUGINS_HEIGHT,
                     directory.resolve("plugins-" + suffix + ".png"));
             render(() -> menu(theme), WIDTH, HEIGHT, directory.resolve("menu-" + suffix + ".png"));
@@ -310,6 +311,33 @@ final class ScreenshotTest {
                 ((TextField) root.lookup(".quick-open-field")).setText("@wi");
             }
             return until(() -> tab.outlineProperty().get().nodes().size() > 3);
+        });
+        return new Shot(window.root(), window.themes(), ready);
+    }
+
+    /// The main window with the problems of two documents on the side; the files lie below `target` like the folder of
+    /// [#folder(Theme)].
+    private static Shot problems(final Theme theme) {
+        final Path plan;
+        final Path notes;
+        try {
+            final var folder = Path.of("target", "problems-" + theme.name().toLowerCase(Locale.ROOT)).toAbsolutePath();
+            delete(folder);
+            Files.createDirectories(folder);
+            plan = Files.writeString(folder.resolve("plan.one"), "LANGUAGE first\nMARKS a bad word\nand an odd one\n");
+            notes = Files.writeString(folder.resolve("notes.one"), "NOTES\n\nnothing odd here\n");
+        } catch (final IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        final var window = mainWindow(theme);
+        final var ready = window.tabs().open(List.of(plan, notes)).thenCompose(_ -> {
+            final var root = window.root();
+            root.applyCss();
+            ((MenuBar) ((BorderPane) root).getTop()).getMenus().get(3).getItems().stream()
+                    .filter(item -> Messages.get("menu.view.problems").equals(item.getText())).findFirst()
+                    .orElseThrow().fire();
+            return until(() -> window.tabs().tabs().stream()
+                    .noneMatch(tab -> tab.editor().marksProperty().get().isEmpty()));
         });
         return new Shot(window.root(), window.themes(), ready);
     }
