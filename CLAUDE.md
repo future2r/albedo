@@ -1,6 +1,6 @@
 # Albedo
 
-A small IDE for text files with Java 27 and JavaFX 27. Modules, plugins and releases: `README.md`.
+A small IDE for text files with Java 27 and JavaFX 27.
 
 ## Build
 
@@ -22,6 +22,7 @@ A small IDE for text files with Java 27 and JavaFX 27. Modules, plugins and rele
 - Run `mvnw verify` before every commit and commit only if it passes. Then review the diff for
   leftovers (debug output, commented-out code, missing tests).
 - Code, identifiers, Javadoc and all documentation are in English.
+- Documentation describes the current state briefly: no history, no user manual, nothing the code already says.
 - Doc comments are Markdown only (`///`, JEP 467); never write `/** */`.
 - Local variables use `var` wherever the type stays exactly the same (not with `null`, lambdas,
   array initializers, numeric widening or boxing).
@@ -33,12 +34,17 @@ A small IDE for text files with Java 27 and JavaFX 27. Modules, plugins and rele
 
 ## Project specifics
 
+- Modules: `albedo-spi` (the contract of a language module, depends on `java.base` only), `albedo-core` (everything
+  without user interface), `albedo-app` (the JavaFX application), `albedo-lang-*` (one per format, each depends on the
+  SPI only), `albedo-dist` (collects the plugins, starts and packages the application), `albedo-e2e` (end-to-end tests).
+- Plugins are loaded at the start from the folder `plugins` next to the launcher, or from the folder in the system
+  property `albedo.plugins`; the rules are in `PluginLoader`.
 - **Format neutrality:** everything that concerns one file format lives only in its module `albedo-lang-<id>`;
   SPI, core and application know formats only through `Language`. The Enforcer rules in the module POMs and
   `FormatNeutralityTest` check this; tests of core and application use `TestLanguage`, never a real language module.
 - A new language module goes into the parent's `<modules>` and `dependencyManagement`, into the dependencies of
-  `albedo-dist` with scope `provided` (which copies it into the plugin folder), into `AllPluginsIT` and into
-  `README.md`. Language modules are plugins, never part of the runtime image, and can use only the modules the
+  `albedo-dist` with scope `provided` (which copies it into the plugin folder) and into `AllPluginsIT`.
+  Language modules are plugins, never part of the runtime image, and can use only the modules the
   application loads itself; adding a module of the JDK to `jlink.modules` does not make it available to them.
 - New methods of `Language` are `default` methods, so existing language modules keep working.
 - User interface texts: `messages.properties` (English) and `messages_de.properties` with the same keys; a language
@@ -61,4 +67,3 @@ A small IDE for text files with Java 27 and JavaFX 27. Modules, plugins and rele
   changing the motif) and, after visible changes to the main window, `docs/screenshot.png`: `mvnw verify -pl albedo-e2e
   -am -Dtest=NoUnitTest -Dsurefire.failIfNoSpecifiedTests=false -Dit.test=ReadmeScreenshotIT
   -Dscreenshot=docs/screenshot.png`. Commit the output.
-- `README.md` is an overview, not a user manual: no details of how features behave.

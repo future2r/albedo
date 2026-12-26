@@ -6,45 +6,6 @@ separate modules.
 
 ![Albedo: the tree of an opened folder on the left, a JSON file with coloured syntax and a marked problem in the editor, its encoding and language in the status bar](docs/screenshot.png)
 
-## Features
-
-- **Editor** – tabs, syntax highlighting, find and replace, bracket matching, word wrap, visible whitespace and zoom
-- **Files** – any encoding of the JDK with or without a byte order mark, LF, CRLF and CR, `.editorconfig`, and a
-  comparison with the file on the disk
-- **Folder** – a tree that follows changes on the disk, file operations, search in all files, and Quick Open for
-  files, lines and symbols
-- **Languages** – CSV and TSV, HTML, INI and EditorConfig, JSON and JSON with comments, log files, Markdown,
-  Properties, XML and YAML; depending on the language with validation, quick fixes, formatting, structure view and
-  commands
-- **User interface** – light and dark theme, English and German, and a window that never blocks: files are read and
-  written in the background
-
-## Architecture
-
-| Module | Content |
-|---|---|
-| `albedo-spi` | The contract of a language module: `Language` and what it may bring; depends on `java.base` only |
-| `albedo-core` | Documents, encodings, search, comparison, settings and the plugin loader, without user interface |
-| `albedo-app` | The JavaFX application, with views in FXML (MVVM) |
-| `albedo-lang-*` | The language modules; each depends on the SPI only |
-| `albedo-dist` | Collects the plugins, starts the application and packages it |
-| `albedo-e2e` | End-to-end tests of the whole application |
-
-Albedo itself knows only plain text. Everything that concerns a file format lives in its language module, and the build
-checks that.
-
-## Plugins
-
-Language modules are plugins. Albedo loads them at the start from the folder `plugins` next to its launcher, or from
-the folder the system property `albedo.plugins` names.
-
-- A plugin is a modular JAR, an exploded module or a folder of modules that belong together. It provides
-  `name.ulbricht.albedo.spi.Language` as a service.
-- Each plugin gets a module layer of its own. It can use the SPI and the modules the application loads itself, among
-  them `java.xml`, but no other plugin and no further module of the JDK.
-- The identifier of a language consists of lower case letters, digits and hyphens; its extensions are in lower case.
-- Two plugins with a module of the same name or a language of the same identifier are both left out.
-
 ## Requirements
 
 JDK 27 as `JAVA_HOME` (Maven runs on it) and as a toolchain in `~/.m2/toolchains.xml` (compiling, tests, running and
