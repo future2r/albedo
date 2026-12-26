@@ -103,6 +103,23 @@ final class FileOperationsTest {
         assertEquals(List.of(), names());
     }
 
+    @Test
+    void aJunctionIsDeletedAndItsTargetStays() throws Exception {
+        Assumptions.assumeTrue(System.getProperty("os.name").startsWith("Windows"), "only Windows has junctions");
+        final var kept = Files.writeString(Files.createDirectory(this.directory.resolve("target"))
+                .resolve("kept.txt"), "kept");
+        final var folder = Files.createDirectory(this.directory.resolve("folder"));
+        for (final var junction : List.of(folder.resolve("inner"), this.directory.resolve("junction"))) {
+            assertEquals(0, new ProcessBuilder("cmd", "/c", "mklink", "/J", junction.toString(),
+                    kept.getParent().toString()).redirectErrorStream(true)
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD).start().waitFor());
+        }
+        FileOperations.delete(folder);
+        FileOperations.delete(this.directory.resolve("junction"));
+        assertEquals(List.of("target"), names());
+        assertEquals("kept", Files.readString(kept));
+    }
+
     private List<String> names() throws IOException {
         try (var files = Files.list(this.directory)) {
             return files.map(path -> path.getFileName().toString()).sorted().toList();

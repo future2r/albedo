@@ -3,7 +3,9 @@ package name.ulbricht.albedo.tree;
 import java.awt.Desktop;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Locale;
 
@@ -16,13 +18,52 @@ final class SystemFileManager implements FileManager {
     private static final String SYSTEM = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
 
     @Override
-    public boolean hasTrash() {
-        return Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH);
+    public boolean hasTrash(final Path path) {
+        if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.MOVE_TO_TRASH)) {
+            return false;
+        }
+        try {
+            return !isLink(path) && (!SYSTEM.startsWith("windows") || onDriveWithRecycleBin(path));
+        } catch (IOException _) {
+            return false;
+        }
+    }
+
+    /// Tells whether a path is a symbolic link or a junction of Windows.
+    ///
+    /// @param path the path
+    /// @return `true` if it leads to another file or folder
+    /// @throws IOException if the path cannot be read
+    static boolean isLink(final Path path) throws IOException {
+        final var attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        if (attributes.isSymbolicLink()) {
+            return true;
+        }
+        // a junction is something other, but so may be a file that a cloud service keeps
+        final var file = path.toAbsolutePath();
+        return attributes.isOther()
+                && !file.toRealPath().equals(file.getParent().toRealPath().resolve(file.getFileName()));
+    }
+
+    // a folder above may be a link to another drive, and a drive may stand for a folder of another one
+    private static boolean onDriveWithRecycleBin(final Path path) throws IOException {
+        final var file = path.toAbsolutePath();
+        return hasRecycleBin(file.getRoot()) && hasRecycleBin(file.toRealPath().getRoot());
+    }
+
+    /// Tells whether a drive of Windows has a recycle bin. Without one, such as on a network drive, Windows deletes a
+    /// file for good when it is moved to the trash, and reports that as a success.
+    ///
+    /// @param drive the root folder of the drive
+    /// @return `true` if it has one
+    static boolean hasRecycleBin(final Path drive) {
+        // the share of a whole drive shows the folder of that drive, but Windows does not use it
+        return !WindowsDrives.isRemote(drive) && Files.isDirectory(drive.resolve("$Recycle.Bin"));
     }
 
     @Override
     public void moveToTrash(final Path path) throws IOException {
-        if (!hasTrash() || !Desktop.getDesktop().moveToTrash(path.toFile())) {
+        if (!hasTrash(path) || !Desktop.getDesktop().moveToTrash(path.toFile())) {
             throw new IOException(Messages.get("error.trash"));
         }
     }

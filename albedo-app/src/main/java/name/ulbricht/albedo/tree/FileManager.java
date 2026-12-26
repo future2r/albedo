@@ -7,10 +7,12 @@ import java.nio.file.Path;
 /// may take a while and is called in the background.
 public interface FileManager {
 
-    /// Tells whether the system has a trash files can be moved to.
+    /// Tells whether a file or folder can be moved to the trash and restored from there. The drive may have no trash,
+    /// and a link has none, so that its target stays untouched.
     ///
-    /// @return `true` if [#moveToTrash(Path)] works
-    boolean hasTrash();
+    /// @param path the file or folder
+    /// @return `true` if [#moveToTrash(Path)] works; `false` also if that cannot be found out
+    boolean hasTrash(Path path);
 
     /// Moves a file or folder to the trash, from where the user can restore it.
     ///

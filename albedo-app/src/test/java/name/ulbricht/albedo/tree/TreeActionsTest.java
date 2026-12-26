@@ -67,7 +67,7 @@ final class TreeActionsTest {
         final var files = new FileManager() {
 
             @Override
-            public boolean hasTrash() {
+            public boolean hasTrash(final Path path) {
                 return true;
             }
 

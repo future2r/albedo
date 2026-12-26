@@ -84,7 +84,7 @@
         <main.module>name.ulbricht.albedo</main.module>
         <main.class>name.ulbricht.albedo.Main</main.class>
         <!-- JVM options for tests, exec:exec and the packaged launcher (may be empty) -->
-        <jvm.options>--enable-native-access=javafx.graphics</jvm.options>
+        <jvm.options>--enable-native-access=javafx.graphics,${main.module}</jvm.options>
         <!-- JVM options for the tests, set per module (may be empty); modules with JavaFX add ${jvm.options} -->
         <test.jvm.options/>
         <!-- Modules for the runtime image: the main module, jdk.charsets, so the image knows every charset of the JDK,

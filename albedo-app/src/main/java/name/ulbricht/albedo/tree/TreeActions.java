@@ -44,8 +44,8 @@ public final class TreeActions {
     private final TaskService tasks;
     private final ThemeManager themes;
     private final FileManager files;
-    // asked once, when the user first deletes something
-    private CompletableFuture<Boolean> trash;
+    // from the key or the menu item until the question is answered
+    private boolean deleting;
     private PathChanges changes = PathChanges.NONE;
 
     private TreeActions(final WorkspaceTree tree, final EditorTabs tabs, final TaskService tasks,
@@ -207,15 +207,28 @@ public final class TreeActions {
                 .ifPresent(name -> rename(path, name)));
     }
 
-    /// Asks before deleting; without a trash the question says that it is for good.
+    /// Asks before deleting; if there is no trash for it, the question says that it is for good. While it finds that
+    /// out, which may take a while on a network drive, and while it asks, it does not ask again.
     void askDelete() {
-        changeable().ifPresent(path -> trash().thenAcceptAsync(toTrash -> {
-            final var kind = toTrash ? "delete.trash." : "delete.permanent.";
-            if (ConfirmDialog.ask(window(), this.themes, Messages.format(kind + "header", name(path)),
-                    Messages.get(kind + "text"), Messages.get(kind + "action"))) {
-                delete(path, toTrash);
-            }
-        }, FX));
+        if (this.deleting) {
+            return;
+        }
+        changeable().ifPresent(path -> {
+            this.deleting = true;
+            this.tasks.submit(() -> this.files.hasTrash(path)).exceptionally(_ -> false).thenAcceptAsync(toTrash -> {
+                final var kind = toTrash ? "delete.trash." : "delete.permanent.";
+                final boolean confirmed;
+                try {
+                    confirmed = ConfirmDialog.ask(window(), this.themes, Messages.format(kind + "header", name(path)),
+                            Messages.get(kind + "text"), Messages.get(kind + "action"));
+                } finally {
+                    this.deleting = false;
+                }
+                if (confirmed) {
+                    delete(path, toTrash);
+                }
+            }, FX);
+        });
     }
 
     /// Shows the selected file or folder, or the opened folder, in the file manager.
@@ -229,13 +242,6 @@ public final class TreeActions {
                     failed(Messages.format("error.show", name(path)), error);
                     return null;
                 }, FX));
-    }
-
-    private CompletableFuture<Boolean> trash() {
-        if (this.trash == null) {
-            this.trash = this.tasks.submit(this.files::hasTrash).exceptionally(_ -> false);
-        }
-        return this.trash;
     }
 
     /// Changes the disk in the background, then lets the documents follow, lists the folder again and selects the
