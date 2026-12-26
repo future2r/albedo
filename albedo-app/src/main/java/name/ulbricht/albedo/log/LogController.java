@@ -15,7 +15,7 @@ import javafx.scene.control.TextArea;
 
 import name.ulbricht.albedo.core.log.LogEntry;
 
-/// The controller of `LogDialog.fxml`: fills the table from the [LogViewModel] and shows the details of the selected
+/// The controller of `LogView.fxml`: fills the table from the [LogViewModel] and shows the details of the selected
 /// entry.
 final class LogController {
 
@@ -71,9 +71,15 @@ final class LogController {
         final var none = Bindings.isEmpty(this.model.entries());
         this.copy.disableProperty().bind(none);
         this.clear.disableProperty().bind(none);
+    }
+
+    /// Selects the newest entry and gives the table the focus.
+    void focus() {
         if (!this.model.entries().isEmpty()) {
             this.table.getSelectionModel().select(0);
+            this.table.scrollTo(0);
         }
+        this.table.requestFocus();
     }
 
     @FXML
@@ -84,5 +90,10 @@ final class LogController {
     @FXML
     private void clear() {
         this.model.clear();
+    }
+
+    @FXML
+    private void close() {
+        this.model.shownProperty().set(false);
     }
 }

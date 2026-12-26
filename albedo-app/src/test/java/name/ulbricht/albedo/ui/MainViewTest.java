@@ -29,6 +29,7 @@ import javafx.event.Event;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Button;
 import javafx.scene.control.CheckMenuItem;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
@@ -44,6 +45,8 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyCodeCombination;
 import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
+import javafx.scene.input.MouseButton;
+import javafx.scene.input.MouseEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.Pane;
@@ -694,6 +697,44 @@ final class MainViewTest {
     }
 
     @Test
+    void theViewMenuShowsAndHidesTheLogBelowTheEditors() throws Exception {
+        final var log = (CheckMenuItem) onFx(() -> item("menu.view", "menu.view.log"));
+        final var editors = onFx(() -> (SplitPane) ((SplitPane) ((BorderPane) this.window.root()).getCenter())
+                .getItems().getLast());
+        assertFalse(onFx(log::isSelected), "hidden on the start");
+        assertEquals(1, onFx(() -> editors.getItems().size()));
+        onFx(() -> {
+            // the menu ticks the item itself before it runs it
+            log.setSelected(true);
+            log.fire();
+            return null;
+        });
+        final var view = (Parent) onFx(() -> editors.getItems().getLast());
+        assertTrue(view.getStyleClass().contains("log-pane"));
+        onFx(() -> {
+            // the button of the view closes it, which the menu follows
+            ((Button) ((Parent) view.getChildrenUnmodifiable().getFirst()).getChildrenUnmodifiable().getLast()).fire();
+            return null;
+        });
+        assertEquals(1, onFx(() -> editors.getItems().size()));
+        assertFalse(onFx(log::isSelected));
+    }
+
+    @Test
+    void aClickOnTheNoticeShowsTheLog() throws Exception {
+        final var notice = (Label) onFx(() -> this.window.root().lookup(".status-notice"));
+        Log.application().error("test", "expected by the test");
+        eventually("noticed", () -> Messages.get("status.log").equals(notice.getText()));
+        onFx(() -> {
+            notice.fireEvent(new MouseEvent(MouseEvent.MOUSE_CLICKED, 1, 1, 1, 1, MouseButton.PRIMARY, 1, false,
+                    false, false, false, true, false, false, true, false, true, null));
+            return null;
+        });
+        assertTrue(onFx(() -> ((CheckMenuItem) item("menu.view", "menu.view.log")).isSelected()));
+        assertEquals("", onFx(notice::getText), "seen");
+    }
+
+    @Test
     void openingAFolderShowsItsTreeAlsoOnAHiddenSide() throws Exception {
         final var folder = Files.createDirectory(this.directory.resolve("folder"));
         final var model = onFx(() -> new MainViewModel(new SettingsStore(InMemoryPreferences.root()),
@@ -880,7 +921,8 @@ final class MainViewTest {
     private static List<Hyperlink> links(final MainView window) {
         // without a scene the split pane has no skin, which would make its items its children
         final var split = (SplitPane) ((BorderPane) window.root()).getCenter();
-        return split.getItems().stream().flatMap(item -> item.lookupAll(".welcome-recent-list").stream())
+        final var editors = (SplitPane) split.getItems().getLast();
+        return editors.getItems().getFirst().lookupAll(".welcome-recent-list").stream()
                 .flatMap(list -> ((Parent) list).getChildrenUnmodifiable().stream())
                 .filter(Hyperlink.class::isInstance).map(Hyperlink.class::cast).toList();
     }

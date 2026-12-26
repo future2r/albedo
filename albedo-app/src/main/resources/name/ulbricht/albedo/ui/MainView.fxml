@@ -155,12 +155,12 @@
                           onAction="#showStructureSide"/>
                 <MenuItem fx:id="problemsSide" text="%menu.view.problems" accelerator="Shortcut+Shift+M"
                           onAction="#showProblemsSide"/>
+                <CheckMenuItem fx:id="logItem" text="%menu.view.log" onAction="#toggleLog"/>
                 <SeparatorMenuItem/>
                 <Menu fx:id="theme" text="%menu.view.theme"/>
             </Menu>
             <Menu text="%menu.help">
                 <MenuItem text="%menu.help.plugins" onAction="#showPlugins"/>
-                <MenuItem text="%menu.help.log" onAction="#showLog"/>
                 <SeparatorMenuItem/>
                 <MenuItem text="%menu.help.about" onAction="#about"/>
             </Menu>
@@ -218,36 +218,39 @@
                     <Button text="%tree.openFolder" onAction="#openFolder"/>
                 </VBox>
             </StackPane>
-            <StackPane fx:id="editorArea" styleClass="editor-area">
-                <VBox fx:id="welcome" styleClass="welcome">
-                    <ImageView fx:id="welcomeIcon" fitWidth="96" fitHeight="96" smooth="true"/>
-                    <Label text="%app.title" styleClass="welcome-title"/>
-                    <Label text="%welcome.text" styleClass="welcome-text"/>
-                    <GridPane styleClass="welcome-shortcuts">
-                        <Label text="%welcome.new" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
-                        <Label fx:id="newShortcut" styleClass="welcome-shortcut"
-                               GridPane.rowIndex="0" GridPane.columnIndex="1"/>
-                        <Label text="%welcome.open" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
-                        <Label fx:id="openShortcut" styleClass="welcome-shortcut"
-                               GridPane.rowIndex="1" GridPane.columnIndex="1"/>
-                        <Label text="%welcome.quickOpen" GridPane.rowIndex="2" GridPane.columnIndex="0"/>
-                        <Label fx:id="quickOpenShortcut" styleClass="welcome-shortcut"
-                               GridPane.rowIndex="2" GridPane.columnIndex="1"/>
-                        <Label text="%welcome.openFolder" GridPane.rowIndex="3" GridPane.columnIndex="0"/>
-                        <Label fx:id="openFolderShortcut" styleClass="welcome-shortcut"
-                               GridPane.rowIndex="3" GridPane.columnIndex="1"/>
-                    </GridPane>
-                    <!-- the files and folders used last, as links; a list without entries is hidden -->
-                    <HBox styleClass="welcome-recent">
-                        <VBox fx:id="welcomeFiles" styleClass="welcome-recent-list">
-                            <Label text="%welcome.recentFiles" styleClass="welcome-recent-title"/>
-                        </VBox>
-                        <VBox fx:id="welcomeFolders" styleClass="welcome-recent-list">
-                            <Label text="%welcome.recentFolders" styleClass="welcome-recent-title"/>
-                        </VBox>
-                    </HBox>
-                </VBox>
-            </StackPane>
+            <!-- the log comes below the editors while it is shown -->
+            <SplitPane fx:id="editorSplit" orientation="VERTICAL" styleClass="editor-split">
+                <StackPane fx:id="editorArea" styleClass="editor-area">
+                    <VBox fx:id="welcome" styleClass="welcome">
+                        <ImageView fx:id="welcomeIcon" fitWidth="96" fitHeight="96" smooth="true"/>
+                        <Label text="%app.title" styleClass="welcome-title"/>
+                        <Label text="%welcome.text" styleClass="welcome-text"/>
+                        <GridPane styleClass="welcome-shortcuts">
+                            <Label text="%welcome.new" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+                            <Label fx:id="newShortcut" styleClass="welcome-shortcut"
+                                   GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+                            <Label text="%welcome.open" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
+                            <Label fx:id="openShortcut" styleClass="welcome-shortcut"
+                                   GridPane.rowIndex="1" GridPane.columnIndex="1"/>
+                            <Label text="%welcome.quickOpen" GridPane.rowIndex="2" GridPane.columnIndex="0"/>
+                            <Label fx:id="quickOpenShortcut" styleClass="welcome-shortcut"
+                                   GridPane.rowIndex="2" GridPane.columnIndex="1"/>
+                            <Label text="%welcome.openFolder" GridPane.rowIndex="3" GridPane.columnIndex="0"/>
+                            <Label fx:id="openFolderShortcut" styleClass="welcome-shortcut"
+                                   GridPane.rowIndex="3" GridPane.columnIndex="1"/>
+                        </GridPane>
+                        <!-- the files and folders used last, as links; a list without entries is hidden -->
+                        <HBox styleClass="welcome-recent">
+                            <VBox fx:id="welcomeFiles" styleClass="welcome-recent-list">
+                                <Label text="%welcome.recentFiles" styleClass="welcome-recent-title"/>
+                            </VBox>
+                            <VBox fx:id="welcomeFolders" styleClass="welcome-recent-list">
+                                <Label text="%welcome.recentFolders" styleClass="welcome-recent-title"/>
+                            </VBox>
+                        </HBox>
+                    </VBox>
+                </StackPane>
+            </SplitPane>
         </SplitPane>
     </center>
 </BorderPane>

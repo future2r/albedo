@@ -41,7 +41,7 @@ import name.ulbricht.albedo.Errors;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.dialog.ErrorDialog;
 import name.ulbricht.albedo.dialog.SettingsDialog;
-import name.ulbricht.albedo.log.LogDialog;
+import name.ulbricht.albedo.log.LogView;
 import name.ulbricht.albedo.outline.OutlineView;
 import name.ulbricht.albedo.problems.ProblemsView;
 import name.ulbricht.albedo.quickopen.QuickOpenView;
@@ -70,17 +70,20 @@ final class MainController {
     private static final long STEP_PAUSE = 80_000_000L;
     // how many files and folders the welcome page lists
     private static final int WELCOME_ENTRIES = 5;
+    // where the divider above the log stands when it is shown for the first time
+    private static final double LOG_DIVIDER = 0.7;
 
     private final MainViewModel model;
     private final StatusBarView status;
     private final BiConsumer<Window, PluginsDialog.Request> pluginsDialog;
-    private final LogDialog logDialog;
     // the search in the files of the folder, on the side instead of the tree
     private SearchView searchView;
     // the structure of the selected document, on the side instead of the tree
     private OutlineView outlineView;
     // the problems of the open documents, on the side instead of the tree
     private ProblemsView problemsView;
+    // the log, below the editors while it is shown
+    private LogView logView;
     // finds a file of the folder or a line or a symbol of the selected document, over the editors
     private QuickOpenView quickOpenView;
     // how many lines the wheel turned with the shortcut key held, not yet enough for a step of the zoom
@@ -90,6 +93,8 @@ final class MainController {
     // where the divider of the layout stands, and how wide the side was when it was hidden, to bring it back so
     private double sideDivider;
     private double sideWidth;
+    // how high the log was when it was hidden
+    private double logHeight;
 
     @FXML
     private BorderPane root;
@@ -170,7 +175,11 @@ final class MainController {
     @FXML
     private MenuItem problemsSide;
     @FXML
+    private CheckMenuItem logItem;
+    @FXML
     private SplitPane split;
+    @FXML
+    private SplitPane editorSplit;
     @FXML
     private ToggleButton showFolder;
     @FXML
@@ -216,7 +225,6 @@ final class MainController {
         this.model = model;
         this.status = status;
         this.pluginsDialog = pluginsDialog;
-        this.logDialog = new LogDialog(model.log(), model.themes());
     }
 
     @FXML
@@ -281,6 +289,8 @@ final class MainController {
 
         this.root.setBottom(this.status.root());
         this.status.onShowProblems(this::showProblemsSide);
+        this.logView = LogView.load(this.model.log());
+        this.model.log().shownProperty().subscribe(this::showLog);
         this.model.log().unseenProperty().subscribe(this::notice);
     }
 
@@ -288,7 +298,7 @@ final class MainController {
     /// last, otherwise the plugins that were not loaded, which say why.
     private void notice(final boolean unseen) {
         if (unseen) {
-            this.status.notice(Messages.get("status.log"), this::showLog);
+            this.status.notice(Messages.get("status.log"), () -> this.model.log().shownProperty().set(true));
         } else {
             this.status.notice(this.model.pluginNotice().orElse(""),
                     () -> showPlugins(PluginsViewModel.Filter.NOT_LOADED));
@@ -870,8 +880,30 @@ final class MainController {
     }
 
     @FXML
-    private void showLog() {
-        this.logDialog.show(window());
+    private void toggleLog() {
+        this.model.log().shownProperty().set(this.logItem.isSelected());
+    }
+
+    /// Puts the log below the editors, as high as it was, and gives it the focus, or takes it out of the window; then
+    /// the focus it had goes to the editor.
+    private void showLog(final boolean shown) {
+        this.logItem.setSelected(shown);
+        final var items = this.editorSplit.getItems();
+        final var log = this.logView.node();
+        if (shown && !items.contains(log)) {
+            items.add(log);
+            final var height = this.editorSplit.getHeight();
+            this.editorSplit.setDividerPositions(this.logHeight > 0 && height > 0 ? 1 - this.logHeight / height
+                    : LOG_DIVIDER);
+            this.logView.focus();
+        } else if (!shown && items.contains(log)) {
+            this.logHeight = log.getHeight();
+            final var focused = log.isFocusWithin();
+            items.remove(log);
+            if (focused) {
+                this.model.withSelected(tab -> tab.editor().area().requestFocus());
+            }
+        }
     }
 
     private void showPlugins(final PluginsViewModel.Filter filter) {

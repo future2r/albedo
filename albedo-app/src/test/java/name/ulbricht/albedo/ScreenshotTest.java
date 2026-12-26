@@ -83,8 +83,7 @@ final class ScreenshotTest {
     private static final double SETTINGS_HEIGHT = 415;
     private static final double PLUGINS_WIDTH = 1050;
     private static final double PLUGINS_HEIGHT = 540;
-    private static final double LOG_WIDTH = 920;
-    private static final double LOG_HEIGHT = 520;
+    private static final double LOG_HEIGHT = 240;
     private static final TaskService TASKS = new TaskService();
     private static final DiskWatcher WATCHER = watcher();
 
@@ -113,7 +112,7 @@ final class ScreenshotTest {
             render(() -> problems(theme), WIDTH, HEIGHT, directory.resolve("problems-" + suffix + ".png"));
             render(() -> plugins(theme), PLUGINS_WIDTH, PLUGINS_HEIGHT,
                     directory.resolve("plugins-" + suffix + ".png"));
-            render(() -> log(theme), LOG_WIDTH, LOG_HEIGHT, directory.resolve("log-" + suffix + ".png"));
+            render(() -> log(theme), WIDTH, LOG_HEIGHT, directory.resolve("log-" + suffix + ".png"));
             render(() -> menu(theme, 0), WIDTH, HEIGHT, directory.resolve("menu-" + suffix + ".png"));
             render(() -> menu(theme, 1), WIDTH, HEIGHT, directory.resolve("menu-edit-" + suffix + ".png"));
             render(() -> alert(theme), 0, 0, directory.resolve("alert-" + suffix + ".png"));
@@ -464,7 +463,7 @@ final class ScreenshotTest {
                 new IllegalStateException("no fonts"));
         log.error("example.BrokenLanguage.validate", "Failed and is ignored",
                 new IndexOutOfBoundsException("Index 3 out of bounds for length 3"));
-        return new Shot(LogTesting.pane(log), new ThemeManager(theme));
+        return new Shot(LogTesting.view(log), new ThemeManager(theme));
     }
 
     /// The plugins dialog with a plugin that was not loaded and one that is switched off.

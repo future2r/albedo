@@ -7,8 +7,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 
 import javafx.application.Platform;
+import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanProperty;
 import javafx.beans.property.ReadOnlyBooleanWrapper;
+import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 
@@ -30,13 +32,18 @@ public final class LogViewModel {
     private final ReadOnlyBooleanWrapper unseen = new ReadOnlyBooleanWrapper(this, "unseen");
     // entries may come on any thread, many at once
     private final AtomicBoolean updating = new AtomicBoolean();
-    private boolean shown;
+    private final BooleanProperty shown = new SimpleBooleanProperty(this, "shown");
 
     /// Creates the view model; the entries that are in the log already count as seen.
     ///
     /// @param log the log
     public LogViewModel(final Log log) {
         this.log = log;
+        this.shown.subscribe(visible -> {
+            if (visible) {
+                this.unseen.set(false);
+            }
+        });
         log.onChange(() -> {
             if (this.updating.compareAndSet(false, true)) {
                 Platform.runLater(this::update);
@@ -59,7 +66,7 @@ public final class LogViewModel {
             this.entries.addAll(0, added);
             this.entries.remove(now.size(), this.entries.size());
         }
-        if (!this.shown && added.stream().anyMatch(entry -> entry.level() == Level.ERROR)) {
+        if (!this.shown.get() && added.stream().anyMatch(entry -> entry.level() == Level.ERROR)) {
             this.unseen.set(true);
         } else if (now.isEmpty()) {
             this.unseen.set(false);
@@ -80,14 +87,11 @@ public final class LogViewModel {
         return this.unseen.getReadOnlyProperty();
     }
 
-    /// Notes that the log is shown or hidden; what comes while it is shown counts as seen.
+    /// Whether the log is shown; what comes while it is shown counts as seen.
     ///
-    /// @param visible whether it is shown
-    public void shown(final boolean visible) {
-        this.shown = visible;
-        if (visible) {
-            this.unseen.set(false);
-        }
+    /// @return the property
+    public BooleanProperty shownProperty() {
+        return this.shown;
     }
 
     /// Removes every entry from the log.

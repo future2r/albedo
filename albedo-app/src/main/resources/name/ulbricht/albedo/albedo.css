@@ -461,6 +461,17 @@
     -fx-padding: 0 1 0 0;
 }
 
+.editor-split {
+    -fx-background-color: -a-editor;
+    -fx-background-insets: 0;
+    -fx-padding: 0;
+}
+
+.editor-split > .split-pane-divider {
+    -fx-background-color: -a-line;
+    -fx-padding: 1 0 0 0;
+}
+
 .side-panel {
     -fx-background-color: -a-panel;
 }
@@ -1527,10 +1538,15 @@
     -fx-background-color: -a-mark-warning;
 }
 
-/* The log: a table of the entries and the details of the selected one below */
-.log-pane,
-.log-bottom {
-    -fx-spacing: 8;
+/* The log below the editors: a table of the entries and the details of the selected one beside it */
+.log-pane {
+    -fx-background-color: -a-panel;
+}
+
+.log-title {
+    -fx-alignment: center-left;
+    -fx-padding: 4 6 4 8;
+    -fx-spacing: 4;
 }
 
 .log-pane > .split-pane {
@@ -1539,8 +1555,8 @@
 }
 
 .log-pane > .split-pane > .split-pane-divider {
-    -fx-background-color: transparent;
-    -fx-padding: 0 0 8 0;
+    -fx-background-color: -a-line;
+    -fx-padding: 0 1 0 0;
 }
 
 .log-table .table-row-cell:selected {

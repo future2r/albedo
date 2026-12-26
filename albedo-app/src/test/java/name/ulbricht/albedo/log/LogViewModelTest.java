@@ -32,6 +32,10 @@ final class LogViewModelTest {
                 .equals(List.of(messages)));
     }
 
+    private static SplitPane split(final LogView view) {
+        return (SplitPane) ((VBox) view.node()).getChildren().getLast();
+    }
+
     @Test
     void theNewestEntryComesFirstAndOldOnesGo() throws Exception {
         this.log.info("test", "one");
@@ -61,7 +65,7 @@ final class LogViewModelTest {
         this.log.error("test", "error");
         eventually("unseen", () -> model.unseenProperty().get());
         onFx(() -> {
-            model.shown(true);
+            model.shownProperty().set(true);
             return null;
         });
         assertFalse(onFx(() -> model.unseenProperty().get()));
@@ -75,8 +79,9 @@ final class LogViewModelTest {
         this.log.info("test", "first");
         final var model = onFx(() -> new LogViewModel(this.log));
         final var details = onFx(() -> {
-            final var box = (VBox) LogDialog.pane(model, _ -> { }).getContent();
-            return (TextArea) ((SplitPane) box.getChildren().getFirst()).getItems().getLast();
+            final var view = LogView.load(model);
+            view.focus();
+            return (TextArea) split(view).getItems().getLast();
         });
         this.log.info("test", "second");
         awaitMessages(model, "second", "first");
@@ -92,21 +97,25 @@ final class LogViewModelTest {
     }
 
     @Test
-    void theWindowShowsTheDetailsOfTheSelectedEntryAndCopiesAll() throws Exception {
+    void theViewShowsTheDetailsOfTheSelectedEntryAndCopiesAll() throws Exception {
         this.log.info("start", "ready");
         this.log.error("plugin", "Failed", new IllegalStateException("broken"));
         final var model = onFx(() -> new LogViewModel(this.log));
         final var copied = new ArrayList<String>();
+        final var view = onFx(() -> LogView.load(model, copied::add));
         onFx(() -> {
-            final var box = (VBox) LogDialog.pane(model, copied::add).getContent();
-            final var split = (SplitPane) box.getChildren().getFirst();
+            view.focus();
+            return null;
+        });
+        onFx(() -> {
+            final var split = split(view);
             final var table = (TableView<?>) split.getItems().getFirst();
             final var details = (TextArea) split.getItems().getLast();
             assertTrue(details.getText().startsWith("plugin\nFailed: java.lang.IllegalStateException: broken\n\n"),
                     "the newest entry is selected");
             table.getSelectionModel().select(1);
             assertEquals("start\nready", details.getText());
-            box.lookupAll(".button").stream().map(Button.class::cast).filter(button -> !button.isDisabled())
+            view.node().lookupAll(".button").stream().map(Button.class::cast).filter(button -> !button.isDisabled())
                     .findFirst().orElseThrow().fireEvent(new ActionEvent());
             return null;
         });
