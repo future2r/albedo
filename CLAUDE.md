@@ -57,6 +57,7 @@ A small IDE for text files with Java 27 and JavaFX 27.
   `FormatNeutralityTest` rejects the word.
 - Listeners on an `ObservableValue` use `subscribe`, not `addListener`; `ObservableList`/`Map`/`Set` listeners stay
   `addListener`.
+- What fails without a message to the user goes to `Log.application()`, never straight to `System.err`.
 - Nothing blocks the JavaFX thread: file access and other slow work run in the background.
 - Look at the user interface without opening a window: `mvnw test -pl albedo-app -am -Dtest=ScreenshotTest
   -Dsurefire.failIfNoSpecifiedTests=false -Dshots=<directory>` (light and dark).

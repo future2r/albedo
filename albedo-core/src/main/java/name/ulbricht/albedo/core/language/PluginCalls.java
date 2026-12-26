@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
+import name.ulbricht.albedo.core.log.Log;
 import name.ulbricht.albedo.spi.CharacterEscaper;
 import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.FormatOption;
@@ -20,7 +21,7 @@ import name.ulbricht.albedo.spi.Validator;
 
 /// Calls code of a language module that runs while the user works, such as detecting a language or highlighting a
 /// line. A module that fails there must not break opening or showing files: its call counts as giving no result, and
-/// the failure is reported once on the standard error stream.
+/// the failure is written to the log, once for each kind of exception.
 public final class PluginCalls {
 
     private static final Set<String> REPORTED = ConcurrentHashMap.newKeySet();
@@ -42,8 +43,9 @@ public final class PluginCalls {
             return result == null ? fallback : result;
         } catch (final RuntimeException | LinkageError | StackOverflowError e) {
             final var name = module.getClass().getName() + "." + what;
-            if (REPORTED.add(name)) {
-                System.err.println("Albedo: " + name + " failed and is ignored: " + e);
+            // code that fails for every line must not flood the log
+            if (REPORTED.add(name + " " + e.getClass().getName())) {
+                Log.application().error(name, "Failed and is ignored", e);
             }
             return fallback;
         }

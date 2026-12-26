@@ -120,6 +120,7 @@
             </Menu>
             <Menu text="%menu.help">
                 <MenuItem text="%menu.help.plugins" onAction="#showPlugins"/>
+                <MenuItem text="%menu.help.log" onAction="#showLog"/>
                 <SeparatorMenuItem/>
                 <MenuItem text="%menu.help.about" onAction="#about"/>
             </Menu>

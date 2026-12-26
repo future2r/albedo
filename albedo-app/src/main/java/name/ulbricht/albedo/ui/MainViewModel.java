@@ -34,6 +34,7 @@ import name.ulbricht.albedo.core.language.LanguageChoice;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.language.LanguageResolver;
 import name.ulbricht.albedo.core.language.PluginCalls;
+import name.ulbricht.albedo.core.log.Log;
 import name.ulbricht.albedo.core.outline.OutlineIndex;
 import name.ulbricht.albedo.core.search.FileFilter;
 import name.ulbricht.albedo.core.search.FileIndex;
@@ -48,6 +49,7 @@ import name.ulbricht.albedo.core.workspace.Workspace;
 import name.ulbricht.albedo.dialog.FileDialogs;
 import name.ulbricht.albedo.dialog.SettingsDialog;
 import name.ulbricht.albedo.editor.EditorView;
+import name.ulbricht.albedo.log.LogViewModel;
 import name.ulbricht.albedo.outline.OutlineViewModel;
 import name.ulbricht.albedo.problems.ProblemsViewModel;
 import name.ulbricht.albedo.quickopen.QuickOpenViewModel;
@@ -96,6 +98,7 @@ final class MainViewModel {
     private final SearchViewModel search;
     private final OutlineViewModel outline;
     private final ProblemsViewModel problems;
+    private final LogViewModel log = new LogViewModel(Log.application());
     // kept, so that it goes on telling Quick Open about the structure of the selected document
     private final ObservableValue<OutlineIndex> selectedOutline;
     // the files of the opened folder, for Quick Open
@@ -260,6 +263,13 @@ final class MainViewModel {
     /// @return the view model of the problem list
     ProblemsViewModel problems() {
         return this.problems;
+    }
+
+    /// Returns the log of the application.
+    ///
+    /// @return the view model of the log
+    LogViewModel log() {
+        return this.log;
     }
 
     /// Tells what the side shows: the search only with a folder, and only if the user chose it; the structure and

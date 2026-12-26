@@ -57,6 +57,7 @@ import name.ulbricht.albedo.core.settings.Session;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.settings.ViewSettings;
 import name.ulbricht.albedo.core.task.TaskService;
+import name.ulbricht.albedo.core.log.Log;
 import name.ulbricht.albedo.core.testing.InMemoryPreferences;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.text.LineSeparator;
@@ -138,6 +139,15 @@ final class MainViewTest {
         assertTrue(request.openFolder().isPresent(), "there is a plugin folder to open");
         request.save().accept(Set.of("broken.jar"));
         assertEquals(Set.of("broken.jar"), store.disabledPlugins(), "the switched-off plugins go into the settings");
+    }
+
+    @Test
+    void anErrorThatComesToTheLogIsNoticedInTheStatusBar() throws Exception {
+        final var notice = (Label) onFx(() -> this.window.root().lookup(".status-notice"));
+        assertEquals("", onFx(notice::getText));
+        Log.application().error("test", "expected by the test");
+        eventually("noticed", () -> Messages.get("status.log").equals(notice.getText()));
+        assertTrue(onFx(notice::isVisible));
     }
 
     @Test

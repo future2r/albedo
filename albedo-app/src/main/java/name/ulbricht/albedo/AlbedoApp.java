@@ -9,6 +9,7 @@ import javafx.application.Platform;
 import javafx.stage.Stage;
 
 import name.ulbricht.albedo.core.language.LanguageRegistry;
+import name.ulbricht.albedo.core.log.Log;
 import name.ulbricht.albedo.core.settings.SettingsStore;
 import name.ulbricht.albedo.core.task.Blocking;
 import name.ulbricht.albedo.core.task.TaskService;
@@ -27,13 +28,30 @@ public final class AlbedoApp extends Application {
     public AlbedoApp() {
     }
 
-    /// Loads the language plugins, on the thread of the launcher, before the window opens; the plugins the user
-    /// switched off are left out.
+    /// Writes exceptions nobody caught to the log and loads the language plugins, on the thread of the launcher,
+    /// before the window opens; the plugins the user switched off are left out.
     @Override
     public void init() {
+        logUncaught();
         final var disabled = SettingsStore.user().disabledPlugins();
         this.languages = pluginFolder().map(folder -> LanguageRegistry.load(folder, disabled))
                 .orElseGet(LanguageRegistry::load);
+        Log.application().info(LanguageRegistry.class.getName(), "Languages loaded: "
+                + this.languages.languages().size());
+    }
+
+    /// Writes the exceptions nobody catches to the log; the handler there is, or the standard error stream, gets them
+    /// as before.
+    static void logUncaught() {
+        final var before = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            Log.application().error(thread.getName(), "Uncaught exception", error);
+            if (before != null) {
+                before.uncaughtException(thread, error);
+            } else {
+                error.printStackTrace();
+            }
+        });
     }
 
     /// Returns the folder Albedo loads its language plugins from: the system property `albedo.plugins` if it is set,

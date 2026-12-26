@@ -41,6 +41,7 @@ import name.ulbricht.albedo.Errors;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.dialog.ErrorDialog;
 import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.log.LogDialog;
 import name.ulbricht.albedo.outline.OutlineView;
 import name.ulbricht.albedo.problems.ProblemsView;
 import name.ulbricht.albedo.quickopen.QuickOpenView;
@@ -73,6 +74,7 @@ final class MainController {
     private final MainViewModel model;
     private final StatusBarView status;
     private final BiConsumer<Window, PluginsDialog.Request> pluginsDialog;
+    private final LogDialog logDialog;
     // the search in the files of the folder, on the side instead of the tree
     private SearchView searchView;
     // the structure of the selected document, on the side instead of the tree
@@ -214,6 +216,7 @@ final class MainController {
         this.model = model;
         this.status = status;
         this.pluginsDialog = pluginsDialog;
+        this.logDialog = new LogDialog(model.log(), model.themes());
     }
 
     @FXML
@@ -278,9 +281,18 @@ final class MainController {
 
         this.root.setBottom(this.status.root());
         this.status.onShowProblems(this::showProblemsSide);
-        // a plugin that was not loaded should not go unnoticed; the plugins say why
-        this.model.pluginNotice().ifPresent(notice -> this.status.notice(notice,
-                () -> showPlugins(PluginsViewModel.Filter.NOT_LOADED)));
+        this.model.log().unseenProperty().subscribe(this::notice);
+    }
+
+    /// Shows in the status bar what should not go unnoticed: an error that came to the log since the user looked at it
+    /// last, otherwise the plugins that were not loaded, which say why.
+    private void notice(final boolean unseen) {
+        if (unseen) {
+            this.status.notice(Messages.get("status.log"), this::showLog);
+        } else {
+            this.status.notice(this.model.pluginNotice().orElse(""),
+                    () -> showPlugins(PluginsViewModel.Filter.NOT_LOADED));
+        }
     }
 
     /// Returns the root of the window.
@@ -855,6 +867,11 @@ final class MainController {
     @FXML
     private void showPlugins() {
         showPlugins(PluginsViewModel.Filter.ALL);
+    }
+
+    @FXML
+    private void showLog() {
+        this.logDialog.show(window());
     }
 
     private void showPlugins(final PluginsViewModel.Filter filter) {

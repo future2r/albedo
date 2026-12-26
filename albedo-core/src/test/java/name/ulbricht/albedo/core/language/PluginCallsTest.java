@@ -10,6 +10,8 @@ import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 
+import name.ulbricht.albedo.core.log.Log;
+import name.ulbricht.albedo.core.log.LogEntry;
 import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.spi.EditingRules;
 import name.ulbricht.albedo.spi.Formatter;
@@ -37,6 +39,22 @@ class PluginCallsTest {
         assertEquals(Optional.empty(), PluginCalls.formatter(language));
         assertEquals(List.of(), PluginCalls.formatOptions(language));
         assertEquals(EditingRules.NONE, PluginCalls.editingRules(language));
+    }
+
+    @Test
+    void aFailureIsLoggedOnceForEachKindOfException() {
+        final var module = new Object() { };
+        for (final var failure : List.of(new IllegalStateException("first"), new IllegalStateException("second"),
+                new IllegalArgumentException("other"))) {
+            assertEquals("", PluginCalls.call(module, "test", () -> {
+                throw failure;
+            }, ""));
+        }
+        final var source = module.getClass().getName() + ".test";
+        assertEquals(List.of("Failed and is ignored: java.lang.IllegalStateException: first",
+                "Failed and is ignored: java.lang.IllegalArgumentException: other"),
+                Log.application().entries().stream().filter(entry -> entry.source().equals(source))
+                        .map(LogEntry::message).toList());
     }
 
     /// A language that fails wherever it is asked for more than its identifier.

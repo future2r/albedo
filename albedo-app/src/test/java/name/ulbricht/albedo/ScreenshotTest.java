@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,6 +49,7 @@ import javafx.scene.layout.StackPane;
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.language.Plugin;
 import name.ulbricht.albedo.core.language.PluginProblem;
+import name.ulbricht.albedo.core.log.Log;
 import name.ulbricht.albedo.core.settings.EditorSettings;
 import name.ulbricht.albedo.core.settings.IndentChoice;
 import name.ulbricht.albedo.core.settings.SettingsStore;
@@ -56,6 +59,7 @@ import name.ulbricht.albedo.core.testing.TestLanguage;
 import name.ulbricht.albedo.core.workspace.DiskWatcher;
 import name.ulbricht.albedo.dialog.DialogTesting;
 import name.ulbricht.albedo.dialog.SettingsDialog;
+import name.ulbricht.albedo.log.LogTesting;
 import name.ulbricht.albedo.spi.FormatSettings;
 import name.ulbricht.albedo.theme.Theme;
 import name.ulbricht.albedo.theme.ThemeManager;
@@ -79,6 +83,8 @@ final class ScreenshotTest {
     private static final double SETTINGS_HEIGHT = 415;
     private static final double PLUGINS_WIDTH = 1050;
     private static final double PLUGINS_HEIGHT = 540;
+    private static final double LOG_WIDTH = 920;
+    private static final double LOG_HEIGHT = 520;
     private static final TaskService TASKS = new TaskService();
     private static final DiskWatcher WATCHER = watcher();
 
@@ -107,6 +113,7 @@ final class ScreenshotTest {
             render(() -> problems(theme), WIDTH, HEIGHT, directory.resolve("problems-" + suffix + ".png"));
             render(() -> plugins(theme), PLUGINS_WIDTH, PLUGINS_HEIGHT,
                     directory.resolve("plugins-" + suffix + ".png"));
+            render(() -> log(theme), LOG_WIDTH, LOG_HEIGHT, directory.resolve("log-" + suffix + ".png"));
             render(() -> menu(theme), WIDTH, HEIGHT, directory.resolve("menu-" + suffix + ".png"));
             render(() -> alert(theme), 0, 0, directory.resolve("alert-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
@@ -441,6 +448,17 @@ final class ScreenshotTest {
 
     private static Shot about(final Theme theme) {
         return new Shot(UiTesting.about(plugins()), new ThemeManager(theme));
+    }
+
+    /// The log with an entry of each level.
+    private static Shot log(final Theme theme) {
+        final var log = new Log(() -> new PrintStream(OutputStream.nullOutputStream()));
+        log.info("name.ulbricht.albedo.core.language.LanguageRegistry", "Languages loaded: 2");
+        log.warning("name.ulbricht.albedo.dialog.Fonts", "The fonts could not be listed",
+                new IllegalStateException("no fonts"));
+        log.error("example.BrokenLanguage.validate", "Failed and is ignored",
+                new IndexOutOfBoundsException("Index 3 out of bounds for length 3"));
+        return new Shot(LogTesting.pane(log), new ThemeManager(theme));
     }
 
     /// The plugins dialog with a plugin that was not loaded and one that is switched off.

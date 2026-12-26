@@ -26,6 +26,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import name.ulbricht.albedo.core.language.PluginProblem.Kind;
+import name.ulbricht.albedo.core.log.Log;
 import name.ulbricht.albedo.core.workspace.Folders;
 import name.ulbricht.albedo.spi.Language;
 
@@ -79,7 +80,7 @@ final class PluginLoader {
             if (!Files.exists(folder)) {
                 return new Result(List.of());
             }
-            final var problem = new PluginProblem(folder, Kind.UNREADABLE, String.valueOf(e.getMessage()));
+            final var problem = failed(folder, Kind.UNREADABLE, e);
             // the folder is no plugin of its own, so it cannot be switched off
             return new Result(List.of(new Plugin(Optional.of(folder), List.of(), List.of(),
                     new Plugin.Failed(problem), false)));
@@ -107,7 +108,7 @@ final class PluginLoader {
                 }
             } catch (final FindException e) {
                 if (!off) {
-                    problems.add(new PluginProblem(entry, Kind.UNREADABLE, String.valueOf(e.getMessage())));
+                    problems.add(failed(entry, Kind.UNREADABLE, e));
                 }
             }
         }
@@ -118,7 +119,7 @@ final class PluginLoader {
         for (final var plugin : modules.entrySet()) {
             languages(plugin.getKey(), plugin.getValue(), problems).ifPresent(found -> {
                 if (found.isEmpty()) {
-                    problems.add(new PluginProblem(plugin.getKey(), Kind.NO_LANGUAGE, ""));
+                    problems.add(refused(plugin.getKey(), Kind.NO_LANGUAGE, ""));
                 } else {
                     languages.put(plugin.getKey(), found);
                 }
@@ -145,6 +146,19 @@ final class PluginLoader {
         return new Result(plugins);
     }
 
+    // the problem of a plugin that failed with an exception, which only the log keeps
+    private static PluginProblem failed(final Path plugin, final Kind kind, final Throwable cause) {
+        Log.application().error(plugin.toString(), "Plugin not loaded (" + kind + ")", cause);
+        return new PluginProblem(plugin, kind, String.valueOf(cause.getMessage()));
+    }
+
+    // the problem of a plugin that is not loaded for what it contains
+    private static PluginProblem refused(final Path plugin, final Kind kind, final String detail) {
+        Log.application().error(plugin.toString(), "Plugin not loaded (" + kind + ")"
+                + (detail.isEmpty() ? "" : ": " + detail));
+        return new PluginProblem(plugin, kind, detail);
+    }
+
     // a JAR or a folder; other files, such as a readme, are no plugins
     private static boolean isPlugin(final Path entry) {
         final var name = entry.getFileName().toString();
@@ -165,7 +179,7 @@ final class PluginLoader {
                     .sorted()
                     .findFirst();
             if (duplicate.isPresent()) {
-                problems.add(new PluginProblem(plugin.getKey(), Kind.DUPLICATE_MODULE, duplicate.get()));
+                problems.add(refused(plugin.getKey(), Kind.DUPLICATE_MODULE, duplicate.get()));
                 iterator.remove();
             }
         }
@@ -181,10 +195,10 @@ final class PluginLoader {
                     ModuleFinder.of(), names);
             layer = boot.defineModulesWithOneLoader(configuration, ClassLoader.getSystemClassLoader());
         } catch (final FindException | ResolutionException e) {
-            problems.add(new PluginProblem(plugin, Kind.UNRESOLVED, String.valueOf(e.getMessage())));
+            problems.add(failed(plugin, Kind.UNRESOLVED, e));
             return Optional.empty();
         } catch (final LayerInstantiationException | SecurityException e) {
-            problems.add(new PluginProblem(plugin, Kind.FAILED, String.valueOf(e.getMessage())));
+            problems.add(failed(plugin, Kind.FAILED, e));
             return Optional.empty();
         }
         try {
@@ -197,7 +211,7 @@ final class PluginLoader {
             return Optional.of(found);
         } catch (final ServiceConfigurationError | RuntimeException | LinkageError e) {
             // the code of a plugin may fail in any way; it must not keep Albedo from starting
-            problems.add(new PluginProblem(plugin, Kind.FAILED, String.valueOf(e.getMessage())));
+            problems.add(failed(plugin, Kind.FAILED, e));
             return Optional.empty();
         }
     }
@@ -239,7 +253,7 @@ final class PluginLoader {
                     .sorted()
                     .findFirst();
             if (duplicate.isPresent()) {
-                problems.add(new PluginProblem(plugin.getKey(), Kind.DUPLICATE_LANGUAGE, duplicate.get()));
+                problems.add(refused(plugin.getKey(), Kind.DUPLICATE_LANGUAGE, duplicate.get()));
                 iterator.remove();
             }
         }

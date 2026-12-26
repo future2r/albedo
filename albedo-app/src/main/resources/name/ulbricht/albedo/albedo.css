@@ -1464,3 +1464,39 @@
     -fx-shape: "M5 0.5L10 9.5H0Z";
     -fx-background-color: -a-mark-warning;
 }
+
+/* The log: a table of the entries and the details of the selected one below */
+.log-pane,
+.log-bottom {
+    -fx-spacing: 8;
+}
+
+.log-pane > .split-pane {
+    -fx-background-color: transparent;
+    -fx-padding: 0;
+}
+
+.log-pane > .split-pane > .split-pane-divider {
+    -fx-background-color: transparent;
+    -fx-padding: 0 0 8 0;
+}
+
+.log-table .table-row-cell:selected {
+    -fx-background-color: -a-selection;
+}
+
+.log-table .table-row-cell:selected .table-cell {
+    -fx-text-fill: -a-text;
+}
+
+.log-table .log-level-error .table-cell {
+    -fx-text-fill: -a-mark-error;
+}
+
+.log-table .log-level-warning .table-cell {
+    -fx-text-fill: -a-mark-warning;
+}
+
+.log-details {
+    -fx-font-family: monospace;
+}

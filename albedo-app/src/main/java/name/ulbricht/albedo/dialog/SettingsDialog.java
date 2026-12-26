@@ -14,8 +14,10 @@ import javafx.scene.control.Dialog;
 import javafx.scene.control.DialogPane;
 import javafx.stage.Window;
 
+import name.ulbricht.albedo.Errors;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.Views;
+import name.ulbricht.albedo.core.log.Log;
 import name.ulbricht.albedo.core.settings.EditorSettings;
 import name.ulbricht.albedo.core.task.TaskService;
 import name.ulbricht.albedo.editor.EditorView;
@@ -77,7 +79,8 @@ public final class SettingsDialog {
         tasks.submit(() -> Fonts.monospaced(closed::get)).thenAcceptAsync(model::fonts, Platform::runLater)
                 .exceptionally(error -> {
                     // the dialog still offers the font chosen so far
-                    System.err.println("Albedo: the fonts could not be listed: " + error);
+                    Log.application().warning(Fonts.class.getName(), "The fonts could not be listed",
+                            Errors.cause(error));
                     return null;
                 });
         dialog.showAndWait();
