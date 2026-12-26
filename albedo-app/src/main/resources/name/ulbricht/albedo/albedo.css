@@ -313,6 +313,68 @@
     -fx-background-color: -a-text;
 }
 
+/* only the items used most have an icon; like those of the bar on the left, it is an outline with holes that run the
+   other way round */
+.menu-icon {
+    -fx-min-width: 16;
+    -fx-min-height: 16;
+    -fx-max-width: 16;
+    -fx-max-height: 16;
+    -fx-background-color: -a-muted;
+    -fx-scale-shape: false;
+    -fx-position-shape: true;
+}
+
+.menu-item:focused .menu-icon {
+    -fx-background-color: -a-text;
+}
+
+/* a page with a plus */
+.menu-icon-new {
+    -fx-shape: "M2.5 1H9.5L13.5 5V15H2.5ZM3.8 2.3V13.7H12.2V5.5L9 2.3ZM7.35 5.5H8.65V7.85H11V9.15H8.65V11.5H7.35V9.15H5V7.85H7.35Z";
+}
+
+/* a page with lines of text */
+.menu-icon-open {
+    -fx-shape: "M2.5 1H9.5L13.5 5V15H2.5ZM3.8 2.3V13.7H12.2V5.5L9 2.3ZM5.3 6.4H10.7V7.6H5.3ZM5.3 8.7H10.7V9.9H5.3ZM5.3 11H10.7V12.2H5.3Z";
+}
+
+.menu-icon-folder {
+    -fx-shape: "M1 3.5Q1 2 2.5 2H6L8 4H13.5Q15 4 15 5.5V12.5Q15 14 13.5 14H2.5Q1 14 1 12.5ZM2.3 6V12.7H13.7V6Z";
+}
+
+/* a disk */
+.menu-icon-save {
+    -fx-shape: "M1.5 1.5H11.5L14.5 4.5V14.5H1.5ZM2.8 2.8V13.2H13.2V5L11 2.8ZM4.5 2.8H9.5V6H4.5ZM4 8.8H12V13.2H4Z";
+}
+
+/* sliders */
+.menu-icon-settings {
+    -fx-shape: "M1 3.35H15V4.65H1ZM1 7.35H15V8.65H1ZM1 11.35H15V12.65H1ZM5 2A2 2 0 1 1 5 6A2 2 0 1 1 5 2ZM11 6A2 2 0 1 1 11 10A2 2 0 1 1 11 6ZM6 10A2 2 0 1 1 6 14A2 2 0 1 1 6 10Z";
+}
+
+.menu-icon-undo {
+    -fx-shape: "M6 1.5V4.8H9.5A4.9 4.9 0 0 1 9.5 14.6H5V13.3H9.5A3.6 3.6 0 0 0 9.5 6.1H6V9.4L1.5 5.45Z";
+}
+
+.menu-icon-redo {
+    -fx-shape: "M10 1.5V4.8H6.5A4.9 4.9 0 0 0 6.5 14.6H11V13.3H6.5A3.6 3.6 0 0 1 6.5 6.1H10V9.4L14.5 5.45Z";
+}
+
+/* scissors */
+.menu-icon-cut {
+    -fx-shape: "M3.2 1.5H4.8L11.4 10.2L10.2 10.9ZM11.2 1.5H12.8L5.8 10.9L4.6 10.2ZM4 9.5A2.5 2.5 0 1 1 4 14.5A2.5 2.5 0 1 1 4 9.5ZM4 10.8A1.2 1.2 0 1 0 4 13.2A1.2 1.2 0 1 0 4 10.8ZM12 9.5A2.5 2.5 0 1 1 12 14.5A2.5 2.5 0 1 1 12 9.5ZM12 10.8A1.2 1.2 0 1 0 12 13.2A1.2 1.2 0 1 0 12 10.8Z";
+}
+
+.menu-icon-copy {
+    -fx-shape: "M2 2H11V3.3H3.3V11H2ZM5 5H14V14H5ZM6.3 6.3V12.7H12.7V6.3Z";
+}
+
+/* a clipboard */
+.menu-icon-paste {
+    -fx-shape: "M2.5 2.5H13.5V15H2.5ZM3.8 3.8V13.7H12.2V3.8ZM5.5 1H10.5V5H5.5ZM5.5 7H10.5V8.2H5.5ZM5.5 9.8H10.5V11H5.5Z";
+}
+
 .combo-box-popup > .list-view > .virtual-flow > .clipped-container > .sheet > .list-cell {
     -fx-background: -a-card;
     -fx-background-color: -a-card;

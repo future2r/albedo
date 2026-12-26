@@ -27,34 +27,74 @@
     <top>
         <MenuBar>
             <Menu text="%menu.file" onShowing="#fileMenuShowing">
-                <MenuItem text="%menu.file.new" accelerator="Shortcut+N" onAction="#newFile"/>
-                <MenuItem text="%menu.file.open" accelerator="Shortcut+O" onAction="#open"/>
+                <MenuItem text="%menu.file.new" accelerator="Shortcut+N" onAction="#newFile">
+                    <graphic>
+                        <Region styleClass="menu-icon, menu-icon-new"/>
+                    </graphic>
+                </MenuItem>
+                <MenuItem text="%menu.file.open" accelerator="Shortcut+O" onAction="#open">
+                    <graphic>
+                        <Region styleClass="menu-icon, menu-icon-open"/>
+                    </graphic>
+                </MenuItem>
                 <MenuItem text="%menu.file.quickOpen" accelerator="Shortcut+P" onAction="#quickOpen"/>
-                <MenuItem text="%menu.file.openFolder" accelerator="Shortcut+Shift+O" onAction="#openFolder"/>
+                <MenuItem text="%menu.file.openFolder" accelerator="Shortcut+Shift+O" onAction="#openFolder">
+                    <graphic>
+                        <Region styleClass="menu-icon, menu-icon-folder"/>
+                    </graphic>
+                </MenuItem>
                 <MenuItem fx:id="closeFolder" text="%menu.file.closeFolder" onAction="#closeFolder"/>
                 <SeparatorMenuItem/>
                 <!-- their items are the files and folders used last; opening the File menu checks which still exist -->
                 <Menu fx:id="recentFiles" text="%menu.file.recentFiles"/>
                 <Menu fx:id="recentFolders" text="%menu.file.recentFolders"/>
                 <SeparatorMenuItem/>
-                <MenuItem fx:id="save" text="%menu.file.save" accelerator="Shortcut+S" onAction="#save"/>
+                <MenuItem fx:id="save" text="%menu.file.save" accelerator="Shortcut+S" onAction="#save">
+                    <graphic>
+                        <Region styleClass="menu-icon, menu-icon-save"/>
+                    </graphic>
+                </MenuItem>
                 <MenuItem fx:id="saveAs" text="%menu.file.saveAs" accelerator="Shortcut+Shift+S" onAction="#saveAs"/>
                 <MenuItem fx:id="compare" text="%menu.file.compare" onAction="#compareWithFile"/>
                 <SeparatorMenuItem/>
                 <MenuItem fx:id="close" text="%menu.file.close" accelerator="Shortcut+W" onAction="#close"/>
                 <SeparatorMenuItem/>
-                <MenuItem text="%menu.file.settings" accelerator="Shortcut+Comma" onAction="#settings"/>
+                <MenuItem text="%menu.file.settings" accelerator="Shortcut+Comma" onAction="#settings">
+                    <graphic>
+                        <Region styleClass="menu-icon, menu-icon-settings"/>
+                    </graphic>
+                </MenuItem>
                 <SeparatorMenuItem/>
                 <MenuItem text="%menu.file.exit" onAction="#exit"/>
             </Menu>
             <!-- undo, redo and the clipboard have no shortcuts here: the editor handles them itself -->
             <Menu fx:id="edit" text="%menu.edit">
-                <MenuItem fx:id="undo" text="%menu.edit.undo" onAction="#undo"/>
-                <MenuItem fx:id="redo" text="%menu.edit.redo" onAction="#redo"/>
+                <MenuItem fx:id="undo" text="%menu.edit.undo" onAction="#undo">
+                    <graphic>
+                        <Region styleClass="menu-icon, menu-icon-undo"/>
+                    </graphic>
+                </MenuItem>
+                <MenuItem fx:id="redo" text="%menu.edit.redo" onAction="#redo">
+                    <graphic>
+                        <Region styleClass="menu-icon, menu-icon-redo"/>
+                    </graphic>
+                </MenuItem>
                 <SeparatorMenuItem/>
-                <MenuItem fx:id="cut" text="%menu.edit.cut" onAction="#cut"/>
-                <MenuItem fx:id="copy" text="%menu.edit.copy" onAction="#copy"/>
-                <MenuItem fx:id="paste" text="%menu.edit.paste" onAction="#paste"/>
+                <MenuItem fx:id="cut" text="%menu.edit.cut" onAction="#cut">
+                    <graphic>
+                        <Region styleClass="menu-icon, menu-icon-cut"/>
+                    </graphic>
+                </MenuItem>
+                <MenuItem fx:id="copy" text="%menu.edit.copy" onAction="#copy">
+                    <graphic>
+                        <Region styleClass="menu-icon, menu-icon-copy"/>
+                    </graphic>
+                </MenuItem>
+                <MenuItem fx:id="paste" text="%menu.edit.paste" onAction="#paste">
+                    <graphic>
+                        <Region styleClass="menu-icon, menu-icon-paste"/>
+                    </graphic>
+                </MenuItem>
                 <SeparatorMenuItem/>
                 <MenuItem text="%menu.edit.selectAll" onAction="#selectAll"/>
                 <SeparatorMenuItem/>

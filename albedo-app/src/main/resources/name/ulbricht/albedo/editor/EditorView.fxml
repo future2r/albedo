@@ -1,6 +1,7 @@
 <?import javafx.scene.control.ContextMenu?>
 <?import javafx.scene.control.MenuItem?>
 <?import javafx.scene.control.SeparatorMenuItem?>
+<?import javafx.scene.layout.Region?>
 
 <!--
     The menu of the right mouse button in an editor; the corrections where the mouse is come before these items
@@ -8,12 +9,32 @@
 <ContextMenu xmlns="http://javafx.com/javafx" xmlns:fx="http://javafx.com/fxml"
              fx:controller="name.ulbricht.albedo.editor.EditorController">
     <items>
-        <MenuItem fx:id="undo" text="%menu.edit.undo" onAction="#undo"/>
-        <MenuItem fx:id="redo" text="%menu.edit.redo" onAction="#redo"/>
+        <MenuItem fx:id="undo" text="%menu.edit.undo" onAction="#undo">
+            <graphic>
+                <Region styleClass="menu-icon, menu-icon-undo"/>
+            </graphic>
+        </MenuItem>
+        <MenuItem fx:id="redo" text="%menu.edit.redo" onAction="#redo">
+            <graphic>
+                <Region styleClass="menu-icon, menu-icon-redo"/>
+            </graphic>
+        </MenuItem>
         <SeparatorMenuItem/>
-        <MenuItem fx:id="cut" text="%menu.edit.cut" onAction="#cut"/>
-        <MenuItem fx:id="copy" text="%menu.edit.copy" onAction="#copy"/>
-        <MenuItem fx:id="paste" text="%menu.edit.paste" onAction="#paste"/>
+        <MenuItem fx:id="cut" text="%menu.edit.cut" onAction="#cut">
+            <graphic>
+                <Region styleClass="menu-icon, menu-icon-cut"/>
+            </graphic>
+        </MenuItem>
+        <MenuItem fx:id="copy" text="%menu.edit.copy" onAction="#copy">
+            <graphic>
+                <Region styleClass="menu-icon, menu-icon-copy"/>
+            </graphic>
+        </MenuItem>
+        <MenuItem fx:id="paste" text="%menu.edit.paste" onAction="#paste">
+            <graphic>
+                <Region styleClass="menu-icon, menu-icon-paste"/>
+            </graphic>
+        </MenuItem>
         <SeparatorMenuItem/>
         <MenuItem text="%menu.edit.selectAll" onAction="#selectAll"/>
     </items>

@@ -22,6 +22,8 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javafx.event.Event;
 import javafx.scene.Node;
@@ -44,6 +46,9 @@ import javafx.scene.input.KeyCombination;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.ScrollEvent;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.Pane;
+import javafx.scene.layout.Region;
+import javafx.scene.shape.SVGPath;
 
 import name.ulbricht.albedo.Messages;
 
@@ -806,6 +811,24 @@ final class MainViewTest {
         } finally {
             Locale.setDefault(before);
         }
+    }
+
+    @Test
+    void theItemsUsedMostHaveAnIconOfTheirOwn() throws Exception {
+        final var icons = onFx(() -> Stream.of("menu.file", "menu.edit", "menu.code", "menu.view", "menu.help")
+                .flatMap(key -> menu(key).getItems().stream()).filter(item -> item.getGraphic() != null)
+                .collect(Collectors.toMap(MenuItem::getText, item -> (Region) item.getGraphic())));
+        assertEquals(Stream.of("file.new", "file.open", "file.openFolder", "file.save", "file.settings", "edit.undo",
+                "edit.redo", "edit.cut", "edit.copy", "edit.paste").map(key -> Messages.get("menu." + key))
+                .collect(Collectors.toSet()), icons.keySet());
+        final var shapes = onFx(() -> {
+            final var root = new Pane(icons.values().toArray(Region[]::new));
+            this.window.themes().install(new Scene(root));
+            root.applyCss();
+            return icons.values().stream().map(icon -> ((SVGPath) icon.getShape()).getContent())
+                    .collect(Collectors.toSet());
+        });
+        assertEquals(icons.size(), shapes.size(), "every icon has a shape that no other one has");
     }
 
     // the texts of the items of a menu and its submenus whose mnemonic another item of the same menu has, too

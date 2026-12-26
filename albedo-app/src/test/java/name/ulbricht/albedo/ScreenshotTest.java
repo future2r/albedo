@@ -114,7 +114,8 @@ final class ScreenshotTest {
             render(() -> plugins(theme), PLUGINS_WIDTH, PLUGINS_HEIGHT,
                     directory.resolve("plugins-" + suffix + ".png"));
             render(() -> log(theme), LOG_WIDTH, LOG_HEIGHT, directory.resolve("log-" + suffix + ".png"));
-            render(() -> menu(theme), WIDTH, HEIGHT, directory.resolve("menu-" + suffix + ".png"));
+            render(() -> menu(theme, 0), WIDTH, HEIGHT, directory.resolve("menu-" + suffix + ".png"));
+            render(() -> menu(theme, 1), WIDTH, HEIGHT, directory.resolve("menu-edit-" + suffix + ".png"));
             render(() -> alert(theme), 0, 0, directory.resolve("alert-" + suffix + ".png"));
             render(() -> about(theme), 0, 0,
                     directory.resolve("about-" + suffix + ".png"));
@@ -395,13 +396,13 @@ final class ScreenshotTest {
         return done;
     }
 
-    /// The main window with its File menu open. A snapshot of the scene leaves out the windows of popups, so the
+    /// The main window with one of its menus open. A snapshot of the scene leaves out the windows of popups, so the
     /// content of the menu is drawn over the window below the menu bar, where the menu opens; it takes its colours
     /// from the menu bar, as a menu that is shown takes them from the node it belongs to.
-    private static Shot menu(final Theme theme) {
+    private static Shot menu(final Theme theme, final int index) {
         final var window = mainWindow(theme);
         final var bar = (MenuBar) window.root().lookup(".menu-bar");
-        final var items = bar.getMenus().getFirst().getItems().stream().map(ScreenshotTest::copy)
+        final var items = bar.getMenus().get(index).getItems().stream().map(ScreenshotTest::copy)
                 .toArray(MenuItem[]::new);
         final var popup = new ContextMenu(items) {
 
@@ -420,13 +421,18 @@ final class ScreenshotTest {
         return new Shot(new StackPane(window.root(), layer), window.themes());
     }
 
-    /// Copies an item of a menu with its text, its shortcut and whether it is disabled: an item can be in one menu
-    /// only.
+    /// Copies an item of a menu with its text, its icon, its shortcut and whether it is disabled: an item can be in
+    /// one menu only.
     private static MenuItem copy(final MenuItem item) {
         if (item instanceof SeparatorMenuItem) {
             return new SeparatorMenuItem();
         }
         final var copy = item instanceof Menu ? new Menu(item.getText()) : new MenuItem(item.getText());
+        if (item.getGraphic() != null) {
+            final var icon = new Region();
+            icon.getStyleClass().setAll(item.getGraphic().getStyleClass());
+            copy.setGraphic(icon);
+        }
         copy.setAccelerator(item.getAccelerator());
         copy.setDisable(item.isDisable());
         return copy;
