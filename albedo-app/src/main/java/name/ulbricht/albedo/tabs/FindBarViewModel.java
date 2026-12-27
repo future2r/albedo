@@ -208,8 +208,10 @@ final class FindBarViewModel {
     /// @return completes when the match is selected, or there is none
     CompletableFuture<Void> next(final boolean forward) {
         final var selection = this.editor.area().getSelection();
-        final var from = selection == null ? TextPos.ZERO : forward ? selection.getMax() : selection.getMin();
-        return search(from, forward);
+        if (selection == null) {
+            return search(TextPos.ZERO, forward);
+        }
+        return search(forward ? selection.getMax() : selection.getMin(), forward);
     }
 
     /// Replaces the selected match and selects the next one; without a selected match it only finds the next one.

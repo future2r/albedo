@@ -37,24 +37,20 @@ final class PropertiesHighlighter implements Highlighter {
 
     @Override
     public LineResult highlight(final String line, final Highlighter.State state) {
-        final var tokens = new ArrayList<Token>();
         final var start = Syntax.skipWhitespace(line, 0);
-        if (state == Part.START) {
-            if (start == line.length()) {
-                return new LineResult(List.of(), Part.START);
-            }
-            if (Syntax.startsComment(line.charAt(start))) {
-                tokens.add(new Token(start, line.length() - start, TokenType.COMMENT));
-                return new LineResult(tokens, Part.START);
-            }
-            if (start == line.length() - 1 && line.charAt(start) == '\\') {
-                tokens.add(new Token(start, 1, TokenType.PUNCTUATION));
-                return new LineResult(tokens, Part.START);
-            }
-        } else if (start == line.length()) {
-            // an empty line ends the entry that went on
+        if (start == line.length()) {
+            // a blank line; it also ends an entry that went on
             return new LineResult(List.of(), Part.START);
         }
+        if (state == Part.START) {
+            if (Syntax.startsComment(line.charAt(start))) {
+                return new LineResult(List.of(new Token(start, line.length() - start, TokenType.COMMENT)), Part.START);
+            }
+            if (isJoin(line, start)) {
+                return new LineResult(List.of(new Token(start, 1, TokenType.PUNCTUATION)), Part.START);
+            }
+        }
+        final var tokens = new ArrayList<Token>();
         var part = state == Part.START ? Part.KEY : (Part) state;
         var index = start;
         if (part == Part.KEY) {
@@ -69,13 +65,18 @@ final class PropertiesHighlighter implements Highlighter {
             if (index < line.length() && (line.charAt(index) == '=' || line.charAt(index) == ':')) {
                 tokens.add(new Token(index, 1, TokenType.OPERATOR));
                 index = Syntax.skipWhitespace(line, index + 1);
-            } else if (index == line.length() - 1 && line.charAt(index) == '\\') {
+            } else if (isJoin(line, index)) {
                 tokens.add(new Token(index, 1, TokenType.PUNCTUATION));
                 return new LineResult(tokens, Part.SEPARATOR);
             }
         }
         index = scan(line, index, false, TokenType.STRING, tokens);
         return new LineResult(tokens, index < 0 ? Part.VALUE : Part.START);
+    }
+
+    /// Tells whether an index is that of a backslash at the end of the line.
+    private static boolean isJoin(final String line, final int index) {
+        return index == line.length() - 1 && line.charAt(index) == '\\';
     }
 
     /// Scans a key or a value with its escapes.

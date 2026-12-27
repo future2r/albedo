@@ -38,30 +38,36 @@ final class References {
     /// @param index the index of the `&`
     /// @return the reference; empty if the `&` starts none that ends with a semicolon, such as a lone `&`
     static Optional<Reference> at(final CharSequence text, final int index) {
-        var i = index + 1;
-        if (i < text.length() && text.charAt(i) == '#') {
-            i++;
-            final var hex = i < text.length() && (text.charAt(i) == 'x' || text.charAt(i) == 'X');
-            if (hex) {
-                i++;
-            }
-            final var digits = i;
-            while (i < text.length() && (hex ? Character.digit(text.charAt(i), 16) >= 0 : isDigit(text.charAt(i)))) {
-                i++;
-            }
-            if (i == digits || i >= text.length() || text.charAt(i) != ';') {
-                return Optional.empty();
-            }
-            return Optional.of(new Reference(index, i + 1, Optional.empty()));
+        final var numeric = index + 1 < text.length() && text.charAt(index + 1) == '#';
+        return numeric ? numeric(text, index) : named(text, index);
+    }
+
+    private static Optional<Reference> numeric(final CharSequence text, final int index) {
+        final var x = index + 2;
+        final var hex = x < text.length() && (text.charAt(x) == 'x' || text.charAt(x) == 'X');
+        final var start = hex ? x + 1 : x;
+        var end = start;
+        while (end < text.length() && (hex ? Character.digit(text.charAt(end), 16) >= 0 : isDigit(text.charAt(end)))) {
+            end++;
         }
-        final var nameStart = i;
-        while (i < text.length() && isAlphanumeric(text.charAt(i))) {
-            i++;
+        return end > start && endsAt(text, end) ? Optional.of(new Reference(index, end + 1, Optional.empty()))
+                : Optional.empty();
+    }
+
+    private static Optional<Reference> named(final CharSequence text, final int index) {
+        final var start = index + 1;
+        var end = start;
+        while (end < text.length() && isAlphanumeric(text.charAt(end))) {
+            end++;
         }
-        if (i == nameStart || i >= text.length() || text.charAt(i) != ';') {
+        if (end == start || !endsAt(text, end)) {
             return Optional.empty();
         }
-        return Optional.of(new Reference(index, i + 1, Optional.of(text.subSequence(nameStart, i).toString())));
+        return Optional.of(new Reference(index, end + 1, Optional.of(text.subSequence(start, end).toString())));
+    }
+
+    private static boolean endsAt(final CharSequence text, final int index) {
+        return index < text.length() && text.charAt(index) == ';';
     }
 
     /// Tells whether HTML knows a named reference.

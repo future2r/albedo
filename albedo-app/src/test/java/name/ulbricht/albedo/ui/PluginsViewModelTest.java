@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.ui;
 
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -188,19 +189,13 @@ final class PluginsViewModelTest {
         assertTrue(onFx(() -> pane.lookup(".plugins-bottom .button").isDisabled()), "no folder to open");
         assertFalse(onFx(() -> pane.lookup(".plugins-restart").isVisible()));
 
-        onFx(() -> {
-            this.model.filterProperty().set(Filter.NOT_LOADED);
-            return null;
-        });
+        runOnFx(() -> this.model.filterProperty().set(Filter.NOT_LOADED));
         assertEquals(1, onFx(() -> table.getItems().size()));
         assertEquals("broken.jar", onFx(() -> ((Label) details(pane).lookup(".plugins-name")).getText()));
         assertEquals(Messages.format("plugin.unresolved", "missing.module"),
                 onFx(() -> ((Label) details(pane).lookup(".plugins-problem")).getText()));
 
-        onFx(() -> {
-            this.model.rows().get(2).enabled().set(false);
-            return null;
-        });
+        runOnFx(() -> this.model.rows().get(2).enabled().set(false));
         assertTrue(onFx(() -> pane.lookup(".plugins-restart").isVisible()));
     }
 

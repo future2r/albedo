@@ -34,7 +34,18 @@ record Comparison(List<Hunk> hunks, Map<Integer, Kind> diskLines, Map<Integer, K
         /// The line is only on the disk.
         REMOVED,
         /// The line is on both sides, with other content.
-        CHANGED
+        CHANGED;
+
+        /// Returns what kind of difference the lines of a block are.
+        ///
+        /// @param hunk the block
+        /// @return the kind
+        static Kind of(final Hunk hunk) {
+            if (hunk.isInsertion()) {
+                return ADDED;
+            }
+            return hunk.isDeletion() ? REMOVED : CHANGED;
+        }
     }
 
     /// Compares the lines of the disk with those of the document; it may be called on any thread and should be called
@@ -50,7 +61,7 @@ record Comparison(List<Hunk> hunks, Map<Integer, Kind> diskLines, Map<Integer, K
         final var diskCharacters = new ArrayList<Difference>();
         final var documentCharacters = new ArrayList<Difference>();
         for (final var hunk : hunks) {
-            final var kind = hunk.isInsertion() ? Kind.ADDED : hunk.isDeletion() ? Kind.REMOVED : Kind.CHANGED;
+            final var kind = Kind.of(hunk);
             for (var line = hunk.oldStart(); line < hunk.oldEnd(); line++) {
                 diskLines.put(line, kind);
             }

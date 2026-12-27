@@ -98,28 +98,7 @@ final class MarkdownValidatorTest {
 
     @Test
     void aLinkToAFileOfTheFolderNeedsTheFile() {
-        final var context = new ValidationContext() {
-
-            @Override
-            public Optional<String> fileName() {
-                return Optional.of("README.md");
-            }
-
-            @Override
-            public List<String> siblings() {
-                return List.of("LICENSE", "my notes.md");
-            }
-
-            @Override
-            public List<String> folders() {
-                return List.of("docs");
-            }
-
-            @Override
-            public Optional<String> read(final String name) {
-                return Optional.empty();
-            }
-        };
+        final var context = new Readme();
         final var text = "[l](LICENSE) [n](my%20notes.md#x) [s](README.md) [w](https://a.org) [d](docs/a.md)"
                 + " [m](missing.md)\n";
         final var problems = this.validator.validate(text, context);
@@ -129,12 +108,41 @@ final class MarkdownValidatorTest {
         assertEquals(List.of(), this.validator.validate(
                 "Mail <foo@example.org>, see www.example.com or <https://example.org>.\n", context),
                 "addresses in the text are no files");
+        assertEquals(1, this.validator.validate("[x](www.example.com)\n", context).size(),
+                "without a scheme a link leads to a file");
+    }
+
+    @Test
+    void aLinkToAFolderNeedsTheFolder() {
+        final var context = new Readme();
         assertEquals(List.of(), this.validator.validate("[up](..) [here](.) [top](../)\n", context),
                 "folders that are always there");
         assertEquals(List.of(), this.validator.validate("[docs](docs) [docs](./docs#a) [docs](docs/)\n", context));
         assertEquals(1, this.validator.validate("[x](other)\n", context).size(), "there is no such folder");
-        assertEquals(1, this.validator.validate("[x](www.example.com)\n", context).size(),
-                "without a scheme a link leads to a file");
+    }
+
+    /// The file `README.md` in a folder with two other files and a folder.
+    private static final class Readme implements ValidationContext {
+
+        @Override
+        public Optional<String> fileName() {
+            return Optional.of("README.md");
+        }
+
+        @Override
+        public List<String> siblings() {
+            return List.of("LICENSE", "my notes.md");
+        }
+
+        @Override
+        public List<String> folders() {
+            return List.of("docs");
+        }
+
+        @Override
+        public Optional<String> read(final String name) {
+            return Optional.empty();
+        }
     }
 
     @Test

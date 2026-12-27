@@ -47,20 +47,7 @@ final class Numbering {
             final var line = entry.line();
             var text = entry.text();
             if (line.kind() == Kind.ITEM) {
-                final var start = line.markerStart();
-                final var next = leave(numbers, entry.next().contentBefore(line.level()));
-                final var ordered = ORDERED.matcher(text.substring(start, line.markerEnd()));
-                if (ordered.matches()) {
-                    final var own = Long.parseLong(ordered.group(1));
-                    final var number = next != null && next.delimiter().equals(ordered.group(2)) && next.number() <= MAX
-                            ? next.number() : own;
-                    if (number != own && moves(entry, Long.toString(number).length() - ordered.group(1).length())) {
-                        text = text.substring(0, start) + number + text.substring(start + ordered.group(1).length());
-                    }
-                    numbers.push(new Next(number + 1, ordered.group(2), line.level()));
-                } else {
-                    numbers.push(new Next(0, "", line.level()));
-                }
+                text = number(entry, numbers);
             } else if (!text.isBlank() && !Document.continuesParagraph(this.lines, entry.index())) {
                 leave(numbers, entry.next().contentBefore(Integer.MAX_VALUE));
             }
@@ -68,6 +55,29 @@ final class Numbering {
             out.add(shift < 0 ? text.substring(-shift) : " ".repeat(shift) + text);
         }
         return String.join("\n", out);
+    }
+
+    /// Gives an item the next number of its list, if it has a number, and returns its line.
+    private String number(final Entry entry, final Deque<Next> numbers) {
+        final var text = entry.text();
+        final var line = entry.line();
+        final var start = line.markerStart();
+        final var next = leave(numbers, entry.next().contentBefore(line.level()));
+        final var ordered = ORDERED.matcher(text.substring(start, line.markerEnd()));
+        if (!ordered.matches()) {
+            numbers.push(new Next(0, "", line.level()));
+            return text;
+        }
+        final var digits = ordered.group(1).length();
+        final var delimiter = ordered.group(2);
+        final var own = Long.parseLong(ordered.group(1));
+        final var goesOn = next != null && next.delimiter().equals(delimiter) && next.number() <= MAX;
+        final var number = goesOn ? next.number() : own;
+        numbers.push(new Next(number + 1, delimiter, line.level()));
+        if (number == own || !moves(entry, Long.toString(number).length() - digits)) {
+            return text;
+        }
+        return text.substring(0, start) + number + text.substring(start + digits);
     }
 
     /// Leaves the lists whose content starts further right than a column, that of the item which goes on; returns the
@@ -93,35 +103,45 @@ final class Numbering {
         }
         final var moved = new ArrayList<Integer>();
         for (final var entry : this.lines.subList(item.index() + 1, this.lines.size())) {
-            final var text = entry.text();
-            final var kind = entry.line().kind();
-            final var indentation = LineScanner.indentation(text);
-            if (text.substring(0, indentation).indexOf('\t') >= 0) {
+            final var indentation = LineScanner.indentation(entry.text());
+            if (entry.text().substring(0, indentation).indexOf('\t') >= 0) {
                 return false;
             }
             if (indentation >= content && entry.next().list().contains(content)) {
                 moved.add(entry.index());
-            } else if (kind == Kind.FENCE_CODE || kind == Kind.FENCE_CLOSE || kind == Kind.HTML
-                    || kind == Kind.COMMENT) {
-                // inside a block that the item may hold
-                if (!text.isBlank()) {
-                    return false;
-                }
-            } else if (Document.continuesParagraph(this.lines, entry.index())) {
-                // text that would get into the item and underline its paragraph
-                if (indentation >= content + columns && text.strip().chars().allMatch(c -> c == '=')) {
-                    return false;
-                }
-            } else if (kind != Kind.BLANK) {
+            } else if (getsInto(entry, indentation >= content + columns)) {
+                return false;
+            } else if (startsBlock(entry)) {
                 // the first line after the item
-                if (indentation >= content + columns) {
-                    return false;
-                }
                 break;
             }
         }
         moved.forEach(index -> this.shifts[index] += columns);
         return true;
+    }
+
+    /// Tells whether a line that does not belong to an item would get into it, or into a block that the item may
+    /// hold, when the content of the item moves.
+    ///
+    /// @param entry the line
+    /// @param inside whether the line would stand in the moved content
+    /// @return `true` if it would
+    private boolean getsInto(final Entry entry, final boolean inside) {
+        return switch (entry.line().kind()) {
+            case FENCE_CODE, FENCE_CLOSE, HTML, COMMENT -> !entry.text().isBlank();
+            case BLANK -> false;
+            // text of a paragraph only matters if it would underline the paragraph of the item
+            default -> inside && (!Document.continuesParagraph(this.lines, entry.index())
+                    || entry.text().strip().chars().allMatch(c -> c == '='));
+        };
+    }
+
+    /// Tells whether a line is neither blank nor goes on with the block before it.
+    private boolean startsBlock(final Entry entry) {
+        return switch (entry.line().kind()) {
+            case FENCE_CODE, FENCE_CLOSE, HTML, COMMENT, BLANK -> false;
+            default -> !Document.continuesParagraph(this.lines, entry.index());
+        };
     }
 
     /// The number the next item of a list gets.

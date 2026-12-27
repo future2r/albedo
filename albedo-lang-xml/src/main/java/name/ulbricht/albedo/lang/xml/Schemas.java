@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -109,27 +110,7 @@ final class Schemas {
         final var resolver = new Resolver(context, files, read);
         final var first = files.keySet().iterator().next();
         try {
-            final var factory = SchemaFactory.newDefaultInstance();
-            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-            factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-            factory.setErrorHandler(new ErrorHandler() {
-                @Override
-                public void warning(final SAXParseException exception) {
-                    // such as a schema that is imported but not found; what it lacks shows as an error
-                }
-
-                @Override
-                public void error(final SAXParseException exception) throws SAXException {
-                    throw exception;
-                }
-
-                @Override
-                public void fatalError(final SAXParseException exception) throws SAXException {
-                    throw exception;
-                }
-            });
-            factory.setResourceResolver(resolver);
+            final var factory = factory(resolver);
             final var sources = files.entrySet().stream()
                     .map(entry -> (Source) new StreamSource(new StringReader(entry.getValue()), id(entry.getKey())))
                     .toArray(Source[]::new);
@@ -137,23 +118,55 @@ final class Schemas {
             // an import that is missing is only a warning of the factory, but the schema lacks it
             return new Compiled(Map.copyOf(read), resolver.missing(), Optional.of(schema),
                     resolver.missing().stream().findFirst().map(name -> missing(name, first)));
-        } catch (final SAXParseException problem) {
+        } catch (final SAXException exception) {
+            return new Compiled(Map.copyOf(read), resolver.missing(), Optional.empty(),
+                    problem(exception, resolver, first));
+        }
+    }
+
+    // a factory that loads nothing itself and stops at the first error
+    private static SchemaFactory factory(final LSResourceResolver resolver) throws SAXException {
+        final var factory = SchemaFactory.newDefaultInstance();
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        factory.setErrorHandler(new ErrorHandler() {
+            @Override
+            public void warning(final SAXParseException exception) {
+                // such as a schema that is imported but not found; what it lacks shows as an error
+            }
+
+            @Override
+            public void error(final SAXParseException exception) throws SAXException {
+                throw exception;
+            }
+
+            @Override
+            public void fatalError(final SAXParseException exception) throws SAXException {
+                throw exception;
+            }
+        });
+        factory.setResourceResolver(resolver);
+        return factory;
+    }
+
+    // why the schemas could not be compiled; empty for a name that may be declared in a schema that was left out
+    private static Optional<Problem> problem(final SAXException exception, final Resolver resolver,
+            final String first) {
+        var file = first;
+        if (exception instanceof final SAXParseException located) {
             final var missing = resolver.missing().stream().findFirst();
             if (missing.isPresent()) {
-                return new Compiled(Map.copyOf(read), resolver.missing(), Optional.empty(),
-                        Optional.of(missing(missing.get(), first)));
+                return Optional.of(missing(missing.get(), first));
             }
-            if (resolver.unresolved > 0 && problem.getMessage().startsWith(UNKNOWN_NAME)) {
-                return new Compiled(Map.copyOf(read), resolver.missing(), Optional.empty(), Optional.empty());
+            if (resolver.unresolved > 0 && located.getMessage().startsWith(UNKNOWN_NAME)) {
+                return Optional.empty();
             }
-            final var name = Optional.ofNullable(problem.getSystemId()).filter(id -> id.startsWith(BASE))
+            file = Optional.ofNullable(located.getSystemId()).filter(id -> id.startsWith(BASE))
                     .flatMap(id -> SchemaHints.fileName(id.substring(BASE.length()))).orElse(first);
-            return new Compiled(Map.copyOf(read), resolver.missing(), Optional.empty(), Optional.of(
-                    new Problem(name, Texts.format("schema.invalid", name, Wellformedness.message(problem)))));
-        } catch (final SAXException problem) {
-            return new Compiled(Map.copyOf(read), resolver.missing(), Optional.empty(), Optional.of(
-                    new Problem(first, Texts.format("schema.invalid", first, Wellformedness.message(problem)))));
         }
+        return Optional.of(
+                new Problem(file, Texts.format("schema.invalid", file, Wellformedness.message(exception))));
     }
 
     // the system identifier of a file; as a URI it has no blanks and nothing but ASCII
@@ -201,18 +214,16 @@ final class Schemas {
                 // for no text and loads the file itself
                 return new Input(publicId, systemId, " ");
             }
-            final var location = systemId == null ? ""
-                    : systemId.startsWith(BASE) ? systemId.substring(BASE.length()) : systemId;
-            final var name = SchemaHints.fileName(location).or(() -> named(namespaceURI));
+            final var location = Objects.requireNonNullElse(systemId, "");
+            final var name = SchemaHints.fileName(
+                    location.startsWith(BASE) ? location.substring(BASE.length()) : location)
+                    .or(() -> named(namespaceURI));
             if (name.isEmpty()) {
                 // a schema elsewhere, such as on the web, is left out: an empty one of its namespace stands for it
                 this.unresolved++;
-                return new Input(publicId, "albedo:/unresolved/" + this.unresolved, namespaceURI == null ? EMPTY
-                        : EMPTY.replace("/>", " targetNamespace=\"" + namespaceURI.replace("&", "&amp;")
-                                .replace("\"", "&quot;").replace("<", "&lt;") + "\"/>"));
+                return new Input(publicId, "albedo:/unresolved/" + this.unresolved, empty(namespaceURI));
             }
-            final var text = this.read.containsKey(name.get()) ? Optional.of(this.read.get(name.get()))
-                    : this.missing.contains(name.get()) ? Optional.<String>empty() : this.context.read(name.get());
+            final var text = text(name.get());
             if (text.isEmpty()) {
                 // an empty text makes the factory fail for an include, and the name tells why
                 this.missing.add(name.get());
@@ -220,6 +231,23 @@ final class Schemas {
             }
             this.read.put(name.get(), text.get());
             return new Input(publicId, id(name.get()), text.get());
+        }
+
+        // a schema without anything in it, of a namespace or, if that is null, of none
+        private static String empty(final String namespace) {
+            if (namespace == null) {
+                return EMPTY;
+            }
+            final var escaped = namespace.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;");
+            return EMPTY.replace("/>", " targetNamespace=\"" + escaped + "\"/>");
+        }
+
+        // the text of a file, which is read only once
+        private Optional<String> text(final String name) {
+            if (this.missing.contains(name)) {
+                return Optional.empty();
+            }
+            return Optional.ofNullable(this.read.get(name)).or(() -> this.context.read(name));
         }
 
         // the first schema the text names that declares a namespace, or none if the namespace is null

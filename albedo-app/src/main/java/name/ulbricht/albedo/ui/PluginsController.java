@@ -85,7 +85,15 @@ final class PluginsController {
             }
         });
         this.filter.valueProperty().bindBidirectional(this.model.filterProperty());
+        fillTable();
+        followSelection();
+        show(this.restartNote, false);
+        this.model.restartNeededProperty().subscribe(needed -> show(this.restartNote, needed));
+        this.openFolderButton.setDisable(this.openFolder.isEmpty());
+        this.copy.disableProperty().bind(this.model.selectedProperty().isNull());
+    }
 
+    private void fillTable() {
         this.enabledColumn.setCellValueFactory(cell -> cell.getValue().enabled());
         this.enabledColumn.setCellFactory(_ -> new SwitchCell());
         this.nameColumn.setCellValueFactory(cell -> new ReadOnlyStringWrapper(cell.getValue().name()));
@@ -105,6 +113,9 @@ final class PluginsController {
         final var sorted = new SortedList<>(this.model.shown());
         sorted.comparatorProperty().bind(this.table.comparatorProperty());
         this.table.setItems(sorted);
+    }
+
+    private void followSelection() {
         this.table.getSelectionModel().select(this.model.selectedProperty().get());
         this.table.getSelectionModel().selectedItemProperty().subscribe(row -> {
             if (row != null) {
@@ -117,11 +128,6 @@ final class PluginsController {
             }
             showDetails(row);
         });
-
-        show(this.restartNote, false);
-        this.model.restartNeededProperty().subscribe(needed -> show(this.restartNote, needed));
-        this.openFolderButton.setDisable(this.openFolder.isEmpty());
-        this.copy.disableProperty().bind(this.model.selectedProperty().isNull());
     }
 
     @FXML

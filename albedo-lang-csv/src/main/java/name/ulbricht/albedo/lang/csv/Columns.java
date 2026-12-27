@@ -24,6 +24,13 @@ final class Columns {
     private static final Pattern GROUPED = Pattern.compile("[-+]?\\d{1,3}(\\.\\d{3})+");
     private static final Pattern GROUPED_TWICE = Pattern.compile("[-+]?\\d{1,3}(\\.\\d{3}){2,}");
 
+    // the first and the last character of the ranges that take two columns: East Asian scripts, full-width forms and
+    // emoji
+    private static final int[][] WIDE = {
+        {0x1100, 0x115F}, {0x2E80, 0xA4CF}, {0xAC00, 0xD7A3}, {0xF900, 0xFAFF}, {0xFE30, 0xFE4F},
+        {0xFF00, 0xFF60}, {0xFFE0, 0xFFE6}, {0x1F300, 0x1FAFF}, {0x20000, 0x3FFFD},
+    };
+
     // empty for CSV, whose delimiter comes from the text
     private final Optional<Dialect> dialect;
 
@@ -264,11 +271,13 @@ final class Columns {
         return column;
     }
 
-    // whether a character takes two columns: East Asian scripts, full-width forms and emoji
     private static boolean wide(final int c) {
-        return c >= 0x1100 && c <= 0x115F || c >= 0x2E80 && c <= 0xA4CF || c >= 0xAC00 && c <= 0xD7A3
-                || c >= 0xF900 && c <= 0xFAFF || c >= 0xFE30 && c <= 0xFE4F || c >= 0xFF00 && c <= 0xFF60
-                || c >= 0xFFE0 && c <= 0xFFE6 || c >= 0x1F300 && c <= 0x1FAFF || c >= 0x20000 && c <= 0x3FFFD;
+        for (final var range : WIDE) {
+            if (c >= range[0] && c <= range[1]) {
+                return true;
+            }
+        }
+        return false;
     }
 
     // the index of the column of the caret

@@ -2,9 +2,11 @@ package name.ulbricht.albedo.lang.xml;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Set;
 
 import name.ulbricht.albedo.spi.Diagnostic;
 import name.ulbricht.albedo.spi.Severity;
@@ -21,6 +23,8 @@ import name.ulbricht.albedo.spi.Validator;
 /// location. If one of the schemas is left out or missing, the others are only checked themselves and
 /// the text is not checked against them, since what the absent one declares would look like an error.
 final class XmlValidator implements Validator {
+
+    private static final Set<Markup.Kind> TAGS = EnumSet.of(Markup.Kind.START, Markup.Kind.EMPTY, Markup.Kind.END);
 
     @Override
     public List<Diagnostic> validate(final String text) {
@@ -89,19 +93,15 @@ final class XmlValidator implements Validator {
     private static Diagnostic invalid(final String text, final List<Markup.Item> items,
             final Wellformedness.Error error) {
         final var offset = error.offset();
-        for (final var item : items) {
-            if (item.start() <= offset && offset < item.end()) {
-                if (item.kind() == Markup.Kind.START || item.kind() == Markup.Kind.EMPTY
-                        || item.kind() == Markup.Kind.END) {
-                    final var start = item.start() + (item.kind() == Markup.Kind.END ? 2 : 1);
-                    var end = start;
-                    while (end < item.end() && " \t\r\n/>".indexOf(text.charAt(end)) < 0) {
-                        end++;
-                    }
-                    return new Diagnostic(start, end - start, Severity.ERROR, error.message());
-                }
-                break;
+        final var tag = items.stream().filter(item -> item.start() <= offset && offset < item.end()).findFirst()
+                .filter(item -> TAGS.contains(item.kind()));
+        if (tag.isPresent()) {
+            final var start = tag.get().start() + (tag.get().kind() == Markup.Kind.END ? 2 : 1);
+            var end = start;
+            while (end < tag.get().end() && " \t\r\n/>".indexOf(text.charAt(end)) < 0) {
+                end++;
             }
+            return new Diagnostic(start, end - start, Severity.ERROR, error.message());
         }
         return new Diagnostic(offset, offset < text.length() ? 1 : 0, Severity.ERROR, error.message());
     }

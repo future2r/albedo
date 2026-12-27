@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
@@ -32,7 +33,6 @@ import javafx.util.Subscription;
 
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.Views;
-import name.ulbricht.albedo.core.edit.AutoClose;
 import name.ulbricht.albedo.core.edit.Brackets;
 import name.ulbricht.albedo.core.edit.Comments;
 import name.ulbricht.albedo.core.edit.Indentation;
@@ -107,9 +107,7 @@ public final class EditorView {
     // whether long lines wrap, and whether wrapping waits while the editor is compared
     private boolean wrapWanted;
     private boolean wrapSuspended;
-    // whether brackets and quotes are closed as they are typed, and the partners inserted that follow the caret
-    private boolean autoClose = true;
-    private AutoClose.Closers closers = AutoClose.Closers.NONE;
+    private final Typing typing;
     // the messages of the marks under the mouse
     private final ProblemTip problemTip = new ProblemTip(this.area, this::marksOf);
     // the selections before each step of expandSelection, the last on top, and the selection and text version the
@@ -127,33 +125,9 @@ public final class EditorView {
         this.area.setHighlightCurrentParagraph(true);
         // without a caret position an empty editor shows no caret and ignores typing
         this.area.select(TextPos.ZERO);
-        this.area.getModel().addListener(this.edits);
-        this.area.modelProperty().subscribe((previous, model) -> {
-            if (previous != null) {
-                previous.removeListener(this.edits);
-            }
-            if (model != null) {
-                model.addListener(this.edits);
-            }
-        });
-        // undo and redo from the keyboard, the menu and the API all come here
-        this.area.getInputMap().registerFunction(RichTextArea.Tag.UNDO,
-                () -> this.history.step(true, () -> this.area.executeDefault(RichTextArea.Tag.UNDO)));
-        this.area.getInputMap().registerFunction(RichTextArea.Tag.REDO,
-                () -> this.history.step(false, () -> this.area.executeDefault(RichTextArea.Tag.REDO)));
-        // the area deletes a line with Ctrl+D, and on macOS Option+Up and Option+Down move the caret to the start
-        // and the end of a line; the Edit menu uses these keys to duplicate and move lines, so on macOS the caret
-        // moves of those keys are given up for it
-        final var keys = this.area.getInputMap();
-        keys.disableKeyBinding(KeyBinding.shortcut(KeyCode.D));
-        keys.disableKeyBinding(KeyBinding.alt(KeyCode.UP));
-        keys.disableKeyBinding(KeyBinding.alt(KeyCode.DOWN));
-        // the Edit menu grows and shrinks the selection with Shift+Alt+Right and Shift+Alt+Left; on macOS these are
-        // Shift+Option+Right and Shift+Option+Left, which select to the end of a word, and are given up for it
-        keys.disableKeyBinding(KeyBinding.builder(KeyCode.RIGHT).shift().alt().build());
-        keys.disableKeyBinding(KeyBinding.builder(KeyCode.LEFT).shift().alt().build());
-        this.area.addEventFilter(KeyEvent.KEY_PRESSED, this::keyPressed);
-        this.area.addEventFilter(KeyEvent.KEY_TYPED, this::keyTyped);
+        followModel();
+        takeKeys();
+        this.typing = new Typing(this);
         // marks that change or go away take their messages along
         this.marks.subscribe(_ -> this.problemTip.hide());
         this.whitespaceShown.subscribe((_, _) -> {
@@ -163,6 +137,42 @@ public final class EditorView {
         this.area.caretPositionProperty().subscribe(_ -> matchBrackets());
         // an edit may change the brackets without moving the caret; the caret is placed after the edit
         addEditListener(() -> Platform.runLater(this::matchBrackets));
+        addMenus();
+    }
+
+    // listens to the edits of the model shown now and of every later one
+    private void followModel() {
+        this.area.getModel().addListener(this.edits);
+        this.area.modelProperty().subscribe((previous, model) -> {
+            if (previous != null) {
+                previous.removeListener(this.edits);
+            }
+            if (model != null) {
+                model.addListener(this.edits);
+            }
+        });
+    }
+
+    private void takeKeys() {
+        final var keys = this.area.getInputMap();
+        // undo and redo from the keyboard, the menu and the API all come here
+        keys.registerFunction(RichTextArea.Tag.UNDO,
+                () -> this.history.step(true, () -> this.area.executeDefault(RichTextArea.Tag.UNDO)));
+        keys.registerFunction(RichTextArea.Tag.REDO,
+                () -> this.history.step(false, () -> this.area.executeDefault(RichTextArea.Tag.REDO)));
+        // the area deletes a line with Ctrl+D, and on macOS Option+Up and Option+Down move the caret to the start
+        // and the end of a line; the Edit menu uses these keys to duplicate and move lines, so on macOS the caret
+        // moves of those keys are given up for it
+        keys.disableKeyBinding(KeyBinding.shortcut(KeyCode.D));
+        keys.disableKeyBinding(KeyBinding.alt(KeyCode.UP));
+        keys.disableKeyBinding(KeyBinding.alt(KeyCode.DOWN));
+        // the Edit menu grows and shrinks the selection with Shift+Alt+Right and Shift+Alt+Left; on macOS these are
+        // Shift+Option+Right and Shift+Option+Left, which select to the end of a word, and are given up for it
+        keys.disableKeyBinding(KeyBinding.builder(KeyCode.RIGHT).shift().alt().build());
+        keys.disableKeyBinding(KeyBinding.builder(KeyCode.LEFT).shift().alt().build());
+    }
+
+    private void addMenus() {
         // a menu of its own takes the place of the menu of the area; it starts with the corrections where the mouse is
         this.area.setContextMenu(this.contextMenu);
         this.area.addEventFilter(ContextMenuEvent.CONTEXT_MENU_REQUESTED, this::contextMenuRequested);
@@ -473,10 +483,10 @@ public final class EditorView {
 
     private void contextMenuRequested(final ContextMenuEvent event) {
         this.fixMenu.hide();
-        final var caret = this.area.getCaretPosition();
+        final var caret = Objects.requireNonNullElse(this.area.getCaretPosition(), TextPos.ZERO);
         final var position = event.isKeyboardTrigger() ? caret
                 : this.area.getTextPosition(event.getScreenX(), event.getScreenY());
-        fillContextMenu(position == null ? (caret == null ? TextPos.ZERO : caret) : position);
+        fillContextMenu(Objects.requireNonNullElse(position, caret));
     }
 
     private List<MenuItem> fixItems(final List<Fix> fixes) {
@@ -699,8 +709,7 @@ public final class EditorView {
     ///
     /// @param closing `true` to close them
     public void autoClose(final boolean closing) {
-        this.autoClose = closing;
-        this.closers = AutoClose.Closers.NONE;
+        this.typing.autoClose(closing);
     }
 
     /// Lets long lines continue in the next row instead of running beyond the right edge, or stops it. While the
@@ -883,166 +892,11 @@ public final class EditorView {
 
     /// Breaks the line at the caret; the new line gets the indentation the language wants.
     public void newLine() {
-        final var selection = this.area.getSelection();
-        if (selection == null) {
-            return;
-        }
-        final var min = selection.getMin();
-        final var max = selection.getMax();
-        final var before = this.area.getPlainText(min.index()).substring(0, min.offset());
-        final var after = this.area.getPlainText(max.index()).substring(max.offset());
-        final var line = min.index();
-        final var literal = decorator().filter(found -> found.literal(line, this.area.getPlainText(line))).isPresent();
-        final var insertion = Indentation.newLine(before, after, () -> textBefore(line, before), this.rules,
-                literal);
-        final var start = min.offset() - insertion.removed();
-        this.area.replaceText(TextPos.ofLeading(min.index(), start), max, insertion.text());
-        final var head = insertion.text().substring(0, insertion.caret());
-        final var breaks = (int) head.chars().filter(character -> character == '\n').count();
-        final var column = breaks == 0 ? start + head.length() : head.length() - head.lastIndexOf('\n') - 1;
-        this.area.select(TextPos.ofLeading(min.index() + breaks, column));
-    }
-
-    // the text from the start to a place in a line, lines separated by \n
-    private String textBefore(final int line, final String before) {
-        final var text = new StringBuilder();
-        for (var index = 0; index < line; index++) {
-            text.append(this.area.getPlainText(index)).append('\n');
-        }
-        return text.append(before).toString();
-    }
-
-    private void keyPressed(final KeyEvent event) {
-        if (!this.area.isEditable() || event.isControlDown() || event.isAltDown() || event.isMetaDown()
-                || event.isShortcutDown()) {
-            return;
-        }
-        if (event.getCode() == KeyCode.ENTER) {
-            newLine();
-            event.consume();
-        } else if (event.getCode() == KeyCode.BACK_SPACE) {
-            if (this.autoClose && deletePair()) {
-                event.consume();
-            }
-        } else if (event.getCode() == KeyCode.TAB) {
-            final var selection = this.area.getSelection();
-            if (event.isShiftDown() || selection != null && selection.getMin().index() != selection.getMax().index()) {
-                indent(event.isShiftDown());
-            } else if (selection != null) {
-                final var min = selection.getMin();
-                final var unit = this.rules.indent().unit();
-                this.area.replaceText(min, selection.getMax(), unit);
-                this.area.select(TextPos.ofLeading(min.index(), min.offset() + unit.length()));
-            }
-            event.consume();
-        }
-    }
-
-    /// Typing completes what the language completes, closes brackets and quotes, types over the partners it
-    /// inserted and encloses a selection; a closing bracket typed at the start of a line moves the line one level
-    /// back.
-    private void keyTyped(final KeyEvent event) {
-        final var typed = event.getCharacter();
-        final var selection = this.area.getSelection();
-        if (!this.area.isEditable() || typed.length() != 1 || selection == null) {
-            return;
-        }
-        final var character = typed.charAt(0);
-        if (this.area.hasNonEmptySelection()) {
-            final var partner = this.autoClose ? AutoClose.partner(character, this.rules) : Optional.<Character>empty();
-            partner.ifPresent(close -> {
-                enclose(selection.getMin(), selection.getMax(), typed, String.valueOf(close));
-                event.consume();
-            });
-            return;
-        }
-        final var caret = selection.getCaret();
-        final var line = this.area.getPlainText(caret.index());
-        final var before = line.substring(0, caret.offset());
-        final var after = line.substring(caret.offset());
-        if (this.autoClose && autoClose(caret, before, after, character)) {
-            event.consume();
-            return;
-        }
-        Indentation.closing(before, character, this.rules, tabSize()).ifPresent(start -> {
-            this.area.replaceText(TextPos.ofLeading(caret.index(), 0), caret, start + typed);
-            this.area.select(TextPos.ofLeading(caret.index(), start.length() + 1));
-            event.consume();
-        });
-    }
-
-    /// Completes what the language completes after a typed character, or closes, or types over a bracket or a
-    /// quote.
-    ///
-    /// @return `true` if the character was handled
-    private boolean autoClose(final TextPos caret, final String before, final String after, final char typed) {
-        final var line = caret.index();
-        final var completion = AutoClose.complete(this.area::getPlainText, line, before, after, typed, this.rules);
-        if (completion.isPresent()) {
-            final var text = completion.get().lineStart() + completion.get().text();
-            this.area.replaceText(TextPos.ofLeading(line, 0), caret, text);
-            this.area.select(TextPos.ofLeading(line, text.length()));
-            this.closers = AutoClose.Closers.NONE;
-            return true;
-        }
-        final var found = AutoClose.typed(before, after, typed, this.rules, inCode(caret),
-                this.closers.at(line, after));
-        if (found.isEmpty()) {
-            return false;
-        }
-        final var edit = found.get();
-        if (edit.remove() != edit.text().length()) {
-            this.area.replaceText(caret, TextPos.ofLeading(line, caret.offset() + edit.remove()), edit.text());
-        }
-        // a partner that is typed over stays as it is, so undo has nothing to take back
-        this.area.select(TextPos.ofLeading(line, caret.offset() + edit.caret()));
-        this.closers = edit.closersAfter(line, after);
-        return true;
-    }
-
-    /// Backspace between an opening bracket or a quote and the partner the editor inserted for it deletes both.
-    ///
-    /// @return `true` if it did
-    private boolean deletePair() {
-        final var selection = this.area.getSelection();
-        if (selection == null || this.area.hasNonEmptySelection()) {
-            return false;
-        }
-        final var caret = selection.getCaret();
-        final var line = this.area.getPlainText(caret.index());
-        final var after = line.substring(caret.offset());
-        final var inserted = this.closers.at(caret.index(), after);
-        if (!AutoClose.deletesPair(line.substring(0, caret.offset()), after, this.rules, inserted)) {
-            return false;
-        }
-        this.area.replaceText(TextPos.ofLeading(caret.index(), caret.offset() - 1),
-                TextPos.ofLeading(caret.index(), caret.offset() + 1), "");
-        this.closers = new AutoClose.Closers(caret.index(), inserted.substring(1), this.closers.rest());
-        return true;
-    }
-
-    /// Encloses the text between two positions and keeps it selected.
-    private void enclose(final TextPos start, final TextPos end, final String open, final String close) {
-        final var lines = lines(new LineRange(start.index(), end.index()));
-        final var last = lines.size() - 1;
-        lines.set(last, lines.get(last).substring(0, end.offset()));
-        lines.set(0, lines.get(0).substring(start.offset()));
-        this.area.replaceText(start, end, open + String.join("\n", lines) + close);
-        final var shift = start.index() == end.index() ? open.length() : 0;
-        this.area.select(TextPos.ofLeading(start.index(), start.offset() + open.length()),
-                TextPos.ofLeading(end.index(), end.offset() + shift));
-        this.closers = AutoClose.Closers.NONE;
-    }
-
-    /// Tells whether the caret stands in code: not inside a string or a comment.
-    private boolean inCode(final TextPos caret) {
-        final var line = caret.index();
-        return decorator().map(found -> found.inCode(line, caret.offset(), this.area.getPlainText(line).length()))
-                .orElse(true);
+        this.typing.newLine();
     }
 
     /// Returns what colours the text, empty without a text.
-    private Optional<HighlightDecorator> decorator() {
+    Optional<HighlightDecorator> decorator() {
         return this.area.getModel() instanceof final CodeTextModel code
                 && code.getDecorator() instanceof final HighlightDecorator found
                         ? Optional.of(found) : Optional.empty();
@@ -1062,7 +916,8 @@ public final class EditorView {
         return this.area.isEditable() ? selectedLines() : Optional.empty();
     }
 
-    private List<String> lines(final LineRange range) {
+    /// Returns the text of some lines, in a list that may be changed.
+    List<String> lines(final LineRange range) {
         final var result = new ArrayList<String>(range.last() - range.first() + 1);
         for (var index = range.first(); index <= range.last(); index++) {
             result.add(this.area.getPlainText(index));
@@ -1127,15 +982,19 @@ public final class EditorView {
         if (this.whitespaceShown.get()) {
             // drawn last, so a dot stays visible on the background of a match; with a limit of their own, so that many
             // matches do not take their place
-            final var text = this.area.getPlainText(line);
-            final var limit = result.size() + MAX_WHITESPACE;
-            for (var column = 0; column < text.length() && result.size() < limit; column++) {
-                final var character = text.charAt(column);
-                if (character == ' ') {
-                    result.add(new Span(column, column + 1, "whitespace-space"));
-                } else if (character == '\t') {
-                    result.add(new Span(column, column + 1, "whitespace-tab"));
-                }
+            result.addAll(whitespace(this.area.getPlainText(line)));
+        }
+        return result;
+    }
+
+    private static List<Span> whitespace(final String text) {
+        final var result = new ArrayList<Span>();
+        for (var column = 0; column < text.length() && result.size() < MAX_WHITESPACE; column++) {
+            final var character = text.charAt(column);
+            if (character == ' ') {
+                result.add(new Span(column, column + 1, "whitespace-space"));
+            } else if (character == '\t') {
+                result.add(new Span(column, column + 1, "whitespace-tab"));
             }
         }
         return result;
@@ -1204,6 +1063,6 @@ public final class EditorView {
     ///
     /// @param first the index of the first line
     /// @param last the index of the last line
-    private record LineRange(int first, int last) {
+    record LineRange(int first, int last) {
     }
 }

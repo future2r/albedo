@@ -2,6 +2,7 @@ package name.ulbricht.albedo.log;
 
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -64,10 +65,7 @@ final class LogViewModelTest {
         assertFalse(onFx(() -> model.unseenProperty().get()), "neither an information nor what was there before");
         this.log.error("test", "error");
         eventually("unseen", () -> model.unseenProperty().get());
-        onFx(() -> {
-            model.shownProperty().set(true);
-            return null;
-        });
+        runOnFx(() -> model.shownProperty().set(true));
         assertFalse(onFx(() -> model.unseenProperty().get()));
         this.log.error("test", "while shown");
         awaitMessages(model, "while shown", "error", "info", "before");
@@ -103,11 +101,8 @@ final class LogViewModelTest {
         final var model = onFx(() -> new LogViewModel(this.log));
         final var copied = new ArrayList<String>();
         final var view = onFx(() -> LogView.load(model, copied::add));
-        onFx(() -> {
-            view.focus();
-            return null;
-        });
-        onFx(() -> {
+        runOnFx(() -> view.focus());
+        runOnFx(() -> {
             final var split = split(view);
             final var table = (TableView<?>) split.getItems().getFirst();
             final var details = (TextArea) split.getItems().getLast();
@@ -117,16 +112,12 @@ final class LogViewModelTest {
             assertEquals("start\nready", details.getText());
             view.node().lookupAll(".button").stream().map(Button.class::cast).filter(button -> !button.isDisabled())
                     .findFirst().orElseThrow().fireEvent(new ActionEvent());
-            return null;
         });
         final var lines = copied.getFirst().lines().toList();
         assertTrue(lines.getFirst().endsWith(" INFO start - ready"), lines.getFirst());
         assertTrue(lines.get(1).endsWith(" ERROR plugin - Failed: java.lang.IllegalStateException: broken"));
         assertTrue(lines.get(3).startsWith("\tat "), "with the stack trace");
-        onFx(() -> {
-            model.clear();
-            return null;
-        });
+        runOnFx(() -> model.clear());
         awaitMessages(model);
     }
 }

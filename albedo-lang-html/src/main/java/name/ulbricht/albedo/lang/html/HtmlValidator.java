@@ -146,62 +146,78 @@ final class HtmlValidator implements Validator {
     }
 
     private static Diagnostic diagnostic(final String text, final Tree.Problem problem) {
+        return switch (problem.mistake()) {
+            case STRAY_END -> strayEnd(problem);
+            case VOID_END -> onTag(problem.item(), Severity.ERROR,
+                    Texts.format("diagnostic.voidEnd", Elements.key(problem.item().name())))
+                    .withFixes(removal(problem.item()));
+            case UNCLOSED_BEFORE -> unclosedBefore(problem);
+            case UNCLOSED -> unclosed(text, problem);
+            case SELF_CLOSING -> selfClosing(text, problem.item());
+        };
+    }
+
+    private static Diagnostic strayEnd(final Tree.Problem problem) {
         final var item = problem.item();
         final var name = item.name();
-        return switch (problem.mistake()) {
-            case STRAY_END -> {
-                final var fixes = new ArrayList<Fix>();
-                if (!problem.elements().isEmpty()) {
-                    final var open = problem.elements().getFirst().startTag().name();
-                    fixes.add(Fix.replace(Texts.format("fix.renameEndTag", open), item.nameStart(), name.length(),
-                            open));
-                }
-                fixes.add(Fix.delete(Texts.format("fix.removeEndTag", name), item.start(), item.end() - item.start()));
-                yield new Diagnostic(item.start(), item.end() - item.start(), Severity.ERROR,
-                        Texts.format("diagnostic.strayEnd", name)).withFixes(fixes.toArray(Fix[]::new));
-            }
-            case VOID_END -> new Diagnostic(item.start(), item.end() - item.start(), Severity.ERROR,
-                    Texts.format("diagnostic.voidEnd", Elements.key(name))).withFixes(
-                            Fix.delete(Texts.format("fix.removeEndTag", name), item.start(),
-                                    item.end() - item.start()));
-            case UNCLOSED_BEFORE -> {
-                final var element = problem.elements().getFirst().startTag();
-                final var tags = endTags(problem.elements());
-                final var message = problem.elements().size() == 1
-                        ? Texts.format("diagnostic.unclosedBefore", element.name(), name)
-                        : Texts.format("diagnostic.unclosedManyBefore", tags, name);
-                yield new Diagnostic(item.start(), item.end() - item.start(), Severity.WARNING, message)
-                        .withFixes(Fix.insert(Texts.format("fix.insertEndTags", tags), item.start(), tags));
-            }
-            case UNCLOSED -> {
-                final var diagnostic = new Diagnostic(item.nameStart(), name.length(), Severity.WARNING,
-                        Texts.format("diagnostic.unclosed", name));
-                // this element and those in it, so each warning brings its own correction
-                final var most = Math.min(problem.elements().size(), MAX_CLOSED);
-                var count = 1;
-                while (count <= most && problem.elements().get(count - 1).startTag() != item) {
-                    count++;
-                }
-                if (count > most) {
-                    yield diagnostic;
-                }
-                final var tags = endTags(problem.elements().subList(0, count));
-                final var insert = text.endsWith("\n") ? tags + "\n" : tags;
-                yield diagnostic.withFixes(
-                        Fix.insert(Texts.format("fix.closeElements", tags), text.length(), insert));
-            }
-            case SELF_CLOSING -> {
-                // `<div />` becomes `<div></div>`
-                var slash = item.end() - 2;
-                while (slash > item.nameEnd() && Markup.isSpace(text.charAt(slash - 1))) {
-                    slash--;
-                }
-                yield new Diagnostic(item.end() - 2, 2, Severity.WARNING,
-                        Texts.format("diagnostic.selfClosing", name)).withFixes(
-                                Fix.replace(Texts.format("fix.selfClosing", name), slash, item.end() - slash,
-                                        "></" + name + ">"));
-            }
-        };
+        final var fixes = new ArrayList<Fix>();
+        if (!problem.elements().isEmpty()) {
+            final var open = problem.elements().getFirst().startTag().name();
+            fixes.add(Fix.replace(Texts.format("fix.renameEndTag", open), item.nameStart(), name.length(), open));
+        }
+        fixes.add(removal(item));
+        return onTag(item, Severity.ERROR, Texts.format("diagnostic.strayEnd", name))
+                .withFixes(fixes.toArray(Fix[]::new));
+    }
+
+    private static Diagnostic unclosedBefore(final Tree.Problem problem) {
+        final var item = problem.item();
+        final var tags = endTags(problem.elements());
+        final var message = problem.elements().size() == 1
+                ? Texts.format("diagnostic.unclosedBefore", problem.elements().getFirst().startTag().name(),
+                        item.name())
+                : Texts.format("diagnostic.unclosedManyBefore", tags, item.name());
+        return onTag(item, Severity.WARNING, message)
+                .withFixes(Fix.insert(Texts.format("fix.insertEndTags", tags), item.start(), tags));
+    }
+
+    private static Diagnostic unclosed(final String text, final Tree.Problem problem) {
+        final var item = problem.item();
+        final var diagnostic = new Diagnostic(item.nameStart(), item.name().length(), Severity.WARNING,
+                Texts.format("diagnostic.unclosed", item.name()));
+        // this element and those in it, so each warning brings its own correction
+        final var most = Math.min(problem.elements().size(), MAX_CLOSED);
+        var count = 1;
+        while (count <= most && problem.elements().get(count - 1).startTag() != item) {
+            count++;
+        }
+        if (count > most) {
+            return diagnostic;
+        }
+        final var tags = endTags(problem.elements().subList(0, count));
+        final var insert = text.endsWith("\n") ? tags + "\n" : tags;
+        return diagnostic.withFixes(Fix.insert(Texts.format("fix.closeElements", tags), text.length(), insert));
+    }
+
+    // `<div />` becomes `<div></div>`
+    private static Diagnostic selfClosing(final String text, final Markup.Item item) {
+        final var name = item.name();
+        var slash = item.end() - 2;
+        while (slash > item.nameEnd() && Markup.isSpace(text.charAt(slash - 1))) {
+            slash--;
+        }
+        return new Diagnostic(item.end() - 2, 2, Severity.WARNING, Texts.format("diagnostic.selfClosing", name))
+                .withFixes(Fix.replace(Texts.format("fix.selfClosing", name), slash, item.end() - slash,
+                        "></" + name + ">"));
+    }
+
+    private static Diagnostic onTag(final Markup.Item tag, final Severity severity, final String message) {
+        return new Diagnostic(tag.start(), tag.end() - tag.start(), severity, message);
+    }
+
+    private static Fix removal(final Markup.Item endTag) {
+        return Fix.delete(Texts.format("fix.removeEndTag", endTag.name()), endTag.start(),
+                endTag.end() - endTag.start());
     }
 
     // a document with an html element should declare the document type before it

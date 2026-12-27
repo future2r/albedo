@@ -2,6 +2,7 @@ package name.ulbricht.albedo.lang.xml;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 /// Splits an XML text into its items: tags, text, comments, CDATA sections, processing instructions and the
 /// document type. It expects a well-formed text; for any other it still ends, with items that may be wrong.
@@ -64,38 +65,40 @@ final class Markup {
         final var items = new ArrayList<Item>();
         var index = 0;
         while (index < text.length()) {
-            final var start = index;
-            // -1 if the item is cut off by the end of the text
-            final int end;
-            final Kind kind;
-            if (text.charAt(start) != '<') {
-                final var next = text.indexOf('<', start);
-                end = next < 0 ? text.length() : next;
-                kind = Kind.TEXT;
-            } else if (text.startsWith("<!--", start)) {
-                end = after(text, "-->", start + 4);
-                kind = Kind.COMMENT;
-            } else if (text.startsWith("<![CDATA[", start)) {
-                end = after(text, "]]>", start + 9);
-                kind = Kind.CDATA;
-            } else if (text.startsWith("<?", start)) {
-                end = after(text, "?>", start + 2);
-                kind = Kind.INSTRUCTION;
-            } else if (text.startsWith("<!", start)) {
-                end = declarationEnd(text, start + 2);
-                kind = Kind.DOCTYPE;
-            } else {
-                end = tagEnd(text, start + 1);
-                if (text.startsWith("</", start)) {
-                    kind = Kind.END;
-                } else {
-                    kind = end >= 0 && text.startsWith("/>", end - 2) ? Kind.EMPTY : Kind.START;
-                }
-            }
-            index = end < 0 ? text.length() : end;
-            items.add(new Item(kind, start, index, end >= 0));
+            final var item = item(text, index);
+            items.add(item);
+            index = item.end();
         }
         return items;
+    }
+
+    private static Item item(final String text, final int start) {
+        if (text.charAt(start) != '<') {
+            final var next = text.indexOf('<', start);
+            return new Item(Kind.TEXT, start, next < 0 ? text.length() : next, true);
+        }
+        if (text.startsWith("<!--", start)) {
+            return item(Kind.COMMENT, text, start, after(text, "-->", start + 4));
+        }
+        if (text.startsWith("<![CDATA[", start)) {
+            return item(Kind.CDATA, text, start, after(text, "]]>", start + 9));
+        }
+        if (text.startsWith("<?", start)) {
+            return item(Kind.INSTRUCTION, text, start, after(text, "?>", start + 2));
+        }
+        if (text.startsWith("<!", start)) {
+            return item(Kind.DOCTYPE, text, start, declarationEnd(text, start + 2));
+        }
+        final var end = tagEnd(text, start + 1);
+        if (text.startsWith("</", start)) {
+            return item(Kind.END, text, start, end);
+        }
+        return item(end >= 0 && text.startsWith("/>", end - 2) ? Kind.EMPTY : Kind.START, text, start, end);
+    }
+
+    // an item with an end, which is -1 if the end of the text cuts it off
+    private static Item item(final Kind kind, final String text, final int start, final int end) {
+        return new Item(kind, start, end < 0 ? text.length() : end, end >= 0);
     }
 
     /// Tells whether a text holds only white space as XML knows it: spaces, tabs, carriage returns and line feeds,
@@ -122,44 +125,50 @@ final class Markup {
     /// @return the attributes, in the order they are written; those that are not complete are left out
     static List<Attribute> attributes(final String text, final Item tag) {
         final var attributes = new ArrayList<Attribute>();
-        var i = tag.start() + 1;
         // the name of the element
-        while (i < tag.end() && !isSpace(text.charAt(i)) && text.charAt(i) != '/' && text.charAt(i) != '>') {
-            i++;
+        var nameEnd = tag.start() + 1;
+        while (nameEnd < tag.end() && !isSpace(text.charAt(nameEnd)) && text.charAt(nameEnd) != '/'
+                && text.charAt(nameEnd) != '>') {
+            nameEnd++;
         }
-        while (i < tag.end()) {
-            while (i < tag.end() && isSpace(text.charAt(i))) {
-                i++;
-            }
-            final var nameStart = i;
-            while (i < tag.end() && !isSpace(text.charAt(i)) && "=/>".indexOf(text.charAt(i)) < 0) {
-                i++;
-            }
-            if (i == nameStart) {
-                break;
-            }
-            final var name = text.substring(nameStart, i);
-            while (i < tag.end() && isSpace(text.charAt(i))) {
-                i++;
-            }
-            if (i >= tag.end() || text.charAt(i) != '=') {
-                break;
-            }
-            i++;
-            while (i < tag.end() && isSpace(text.charAt(i))) {
-                i++;
-            }
-            if (i >= tag.end() || text.charAt(i) != '"' && text.charAt(i) != '\'') {
-                break;
-            }
-            final var end = text.indexOf(text.charAt(i), i + 1);
-            if (end < 0 || end >= tag.end()) {
-                break;
-            }
-            attributes.add(new Attribute(name, text.substring(i + 1, end), i + 1));
-            i = end + 1;
+        var attribute = attribute(text, nameEnd, tag.end());
+        while (attribute.isPresent()) {
+            attributes.add(attribute.get());
+            final var quote = attribute.get().valueStart() + attribute.get().value().length();
+            attribute = attribute(text, quote + 1, tag.end());
         }
         return attributes;
+    }
+
+    // the next complete attribute between two indexes, empty if there is none
+    private static Optional<Attribute> attribute(final String text, final int from, final int to) {
+        final var start = skipSpaces(text, from, to);
+        var nameEnd = start;
+        while (nameEnd < to && !isSpace(text.charAt(nameEnd)) && "=/>".indexOf(text.charAt(nameEnd)) < 0) {
+            nameEnd++;
+        }
+        final var equals = skipSpaces(text, nameEnd, to);
+        if (nameEnd == start || equals >= to || text.charAt(equals) != '=') {
+            return Optional.empty();
+        }
+        final var quote = skipSpaces(text, equals + 1, to);
+        if (quote >= to || text.charAt(quote) != '"' && text.charAt(quote) != '\'') {
+            return Optional.empty();
+        }
+        final var valueStart = quote + 1;
+        final var end = text.indexOf(text.charAt(quote), valueStart);
+        if (end < 0 || end >= to) {
+            return Optional.empty();
+        }
+        return Optional.of(new Attribute(text.substring(start, nameEnd), text.substring(valueStart, end), valueStart));
+    }
+
+    private static int skipSpaces(final String text, final int from, final int to) {
+        var index = from;
+        while (index < to && isSpace(text.charAt(index))) {
+            index++;
+        }
+        return index;
     }
 
     /// Writes a tag with as little white space as it needs: one space between its name and each attribute, none around

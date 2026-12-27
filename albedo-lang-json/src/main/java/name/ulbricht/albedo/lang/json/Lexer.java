@@ -187,14 +187,16 @@ final class Lexer implements Iterator<Lexeme> {
             }
             if (c == '\\') {
                 final var length = Strings.escapeLength(this.text, this.index);
-                // a malformed escape takes the character after the backslash along, unless it ends the line
-                final var step = length >= 0 ? length
-                        : this.index + 1 < this.text.length() && !lineBreak(this.text.charAt(this.index + 1)) ? 2 : 1;
-                if (length < 0) {
-                    problem(Problem.error(this.index, step, "error.escape"));
+                if (length >= 0) {
+                    dangling = false;
+                    this.index += length;
+                } else {
+                    // a malformed escape takes the character after the backslash along, unless it ends the line
+                    dangling = this.index + 1 == this.text.length() || lineBreak(this.text.charAt(this.index + 1));
+                    final var malformed = dangling ? 1 : 2;
+                    problem(Problem.error(this.index, malformed, "error.escape"));
+                    this.index += malformed;
                 }
-                dangling = length < 0 && step == 1;
-                this.index += step;
             } else {
                 if (c < ' ') {
                     problem(Problem.error(this.index, 1, "error.control")

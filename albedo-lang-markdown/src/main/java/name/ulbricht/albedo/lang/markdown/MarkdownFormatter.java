@@ -4,7 +4,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
-
 import java.util.regex.Pattern;
 
 import name.ulbricht.albedo.lang.markdown.Document.Entry;
@@ -284,14 +283,16 @@ final class MarkdownFormatter implements Formatter {
                 return text;
             }
             final var stripped = stripped(text);
-            final var spaces = text.length() - stripped.length() >= 2 && text.endsWith("  ");
             final var next = index + 1 < lines.size() ? lines.get(index + 1).line().kind() : Kind.BLANK;
             final var state = lines.get(index).next();
             if (!(next == Kind.TEXT && state.open() || next == Kind.QUOTE && state.lazy())) {
                 return stripped;
             }
+            if (text.length() - stripped.length() >= 2 && text.endsWith("  ")) {
+                return stripped + "  ";
+            }
             final var backslash = text.length() > stripped.length() && Tables.escaped(text, stripped.length());
-            return spaces ? stripped + "  " : backslash ? stripped + " " : stripped;
+            return backslash ? stripped + " " : stripped;
         }
 
         private static String stripped(final String text) {

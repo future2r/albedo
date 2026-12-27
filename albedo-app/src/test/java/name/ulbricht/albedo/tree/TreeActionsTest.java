@@ -3,6 +3,7 @@ package name.ulbricht.albedo.tree;
 import static name.ulbricht.albedo.FxTesting.await;
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -87,12 +88,11 @@ final class TreeActionsTest {
                 throw new UnsupportedOperationException();
             }
         };
-        onFx(() -> {
+        runOnFx(() -> {
             final var themes = new ThemeManager(Theme.LIGHT);
             this.tabs = new EditorTabs(this.tasks, reader, resolver, dialogs, themes, this.watcher);
             this.tree = new WorkspaceTree(this.tasks, this.watcher, file -> this.tabs.open(List.of(file)));
             this.actions = TreeActions.install(this.tree, this.tabs, this.tasks, themes, files);
-            return null;
         });
         Files.createDirectories(this.directory.resolve("src").resolve("main"));
         Files.writeString(this.directory.resolve("src").resolve("main").resolve("App.alpha"), "app");
@@ -122,18 +122,12 @@ final class TreeActionsTest {
 
     @Test
     void theMenuOffersOnlyWhatTheSelectionAllows() throws Exception {
-        onFx(() -> {
-            this.tree.view().getSelectionModel().clearSelection();
-            return null;
-        });
+        runOnFx(() -> this.tree.view().getSelectionModel().clearSelection());
         assertEquals(List.of(false, false, true, true, false), onFx(this::disabledItems),
                 "without a selection the opened folder is meant, which keeps its name");
         await(onFx(() -> this.tree.reveal(this.directory.resolve("notes.alpha"))));
         assertEquals(List.of(false, false, false, false, false), onFx(this::disabledItems));
-        onFx(() -> {
-            this.tree.close();
-            return null;
-        });
+        runOnFx(() -> this.tree.close());
         assertEquals(List.of(true, true, true, true, true), onFx(this::disabledItems), "no folder is open");
     }
 
@@ -188,7 +182,7 @@ final class TreeActionsTest {
     @Test
     void renamedAndDeletedPathsAreFollowed() throws Exception {
         final var changes = new ArrayList<String>();
-        onFx(() -> {
+        runOnFx(() -> {
             this.actions.follow(new PathChanges() {
 
                 @Override
@@ -201,7 +195,6 @@ final class TreeActionsTest {
                     changes.add("- " + path.getFileName());
                 }
             });
-            return null;
         });
         await(onFx(() -> this.actions.rename(this.directory.resolve("notes.alpha"), "notes.beta"))).orElseThrow();
         assertTrue(await(onFx(() -> this.actions.delete(this.directory.resolve("src"), true))));

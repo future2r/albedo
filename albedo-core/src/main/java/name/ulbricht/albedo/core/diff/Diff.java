@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
+import java.util.OptionalInt;
+import java.util.function.IntPredicate;
 
 import name.ulbricht.albedo.core.task.TaskService;
 
@@ -161,73 +163,103 @@ public final class Diff {
         final var n = aHigh - aLow;
         final var m = bHigh - bLow;
         final var maxD = (n + m + 1) / 2;
-        final var offset = maxD;
-        final var length = 2 * maxD + 2;
-        // forward[k] is the furthest x on diagonal k = x - y from the start, backward[k] the same from the end
-        final var forward = new int[length];
-        final var backward = new int[length];
-        Arrays.fill(forward, -1);
-        Arrays.fill(backward, -1);
-        forward[offset + 1] = 0;
-        backward[offset + 1] = 0;
-        final var delta = n - m;
+        final var forward = new Paths(aLow, bLow, 1, n, m);
+        final var backward = new Paths(aHigh - 1, bHigh - 1, -1, n, m);
         // with an odd delta the forward path finds the overlap, with an even one the backward path
+        final var delta = n - m;
         final var odd = (delta & 1) != 0;
-        var forwardStart = 0;
-        var forwardEnd = 0;
-        var backwardStart = 0;
-        var backwardEnd = 0;
         final var rounds = Math.min(maxD, this.limit);
         for (var d = 0; d < rounds; d++) {
             TaskService.checkCancelled();
-            for (var k = -d + forwardStart; k <= d - forwardEnd; k += 2) {
-                final var index = offset + k;
-                var x = k == -d || k != d && forward[index - 1] < forward[index + 1] ? forward[index + 1]
-                        : forward[index - 1] + 1;
-                var y = x - k;
-                while (x < n && y < m && this.a[aLow + x] == this.b[bLow + y]) {
-                    x++;
-                    y++;
-                }
-                forward[index] = x;
-                if (x > n) {
-                    forwardEnd += 2;
-                } else if (y > m) {
-                    forwardStart += 2;
-                } else if (odd) {
-                    final var other = offset + delta - k;
-                    if (other >= 0 && other < length && backward[other] != -1 && x >= n - backward[other]) {
-                        return new int[] {aLow + x, bLow + y};
-                    }
-                }
+            final var ahead = forward.extend(d, k -> odd && forward.meets(backward, k));
+            if (ahead.isPresent()) {
+                return forward.end(ahead.getAsInt());
             }
-            for (var k = -d + backwardStart; k <= d - backwardEnd; k += 2) {
-                final var index = offset + k;
-                var x = k == -d || k != d && backward[index - 1] < backward[index + 1] ? backward[index + 1]
-                        : backward[index - 1] + 1;
-                var y = x - k;
-                while (x < n && y < m && this.a[aHigh - x - 1] == this.b[bHigh - y - 1]) {
-                    x++;
-                    y++;
-                }
-                backward[index] = x;
-                if (x > n) {
-                    backwardEnd += 2;
-                } else if (y > m) {
-                    backwardStart += 2;
-                } else if (!odd) {
-                    final var other = offset + delta - k;
-                    if (other >= 0 && other < length && forward[other] != -1) {
-                        final var forwardX = forward[other];
-                        final var forwardY = offset + forwardX - other;
-                        if (forwardX >= n - x) {
-                            return new int[] {aLow + forwardX, bLow + forwardY};
-                        }
-                    }
-                }
+            final var back = backward.extend(d, k -> !odd && backward.meets(forward, k));
+            if (back.isPresent()) {
+                return forward.end(delta - back.getAsInt());
             }
         }
         return null;
+    }
+
+    /// The furthest paths from one corner of a part, with a number of differences that grows by one in each round.
+    /// Seen from the corner, a path is at x elements of a and y elements of b, on the diagonal k = x - y.
+    private final class Paths {
+
+        private final int aCorner;
+        private final int bCorner;
+        // 1 from the start of the part, -1 from its end
+        private final int direction;
+        private final int n;
+        private final int m;
+        // the furthest x on diagonal k is at the index offset + k; -1 for a diagonal without a path
+        private final int[] furthest;
+        private final int offset;
+        // how many diagonals at both ends have left the part
+        private int leftLow;
+        private int leftHigh;
+
+        Paths(final int aCorner, final int bCorner, final int direction, final int n, final int m) {
+            this.aCorner = aCorner;
+            this.bCorner = bCorner;
+            this.direction = direction;
+            this.n = n;
+            this.m = m;
+            this.offset = (n + m + 1) / 2;
+            this.furthest = new int[2 * this.offset + 2];
+            Arrays.fill(this.furthest, -1);
+            this.furthest[this.offset + 1] = 0;
+        }
+
+        // extends the paths to those with d differences, up to the first diagonal that passes the test
+        OptionalInt extend(final int d, final IntPredicate found) {
+            for (var k = -d + this.leftLow; k <= d - this.leftHigh; k += 2) {
+                final var x = follow(k, step(d, k));
+                this.furthest[this.offset + k] = x;
+                if (x > this.n) {
+                    this.leftHigh += 2;
+                } else if (x - k > this.m) {
+                    this.leftLow += 2;
+                } else if (found.test(k)) {
+                    return OptionalInt.of(k);
+                }
+            }
+            return OptionalInt.empty();
+        }
+
+        // makes difference d: an element of b from the diagonal above, or one of a from the diagonal below
+        private int step(final int d, final int k) {
+            final var below = this.offset + k - 1;
+            final var above = this.offset + k + 1;
+            if (k == -d || k != d && this.furthest[below] < this.furthest[above]) {
+                return this.furthest[above];
+            }
+            return this.furthest[below] + 1;
+        }
+
+        // goes on along a diagonal as long as the elements are equal
+        private int follow(final int k, final int from) {
+            var x = from;
+            while (x < this.n && x - k < this.m && Diff.this.a[this.aCorner + this.direction * x]
+                    == Diff.this.b[this.bCorner + this.direction * (x - k)]) {
+                x++;
+            }
+            return x;
+        }
+
+        // whether the path on a diagonal overlaps the one from the opposite corner on the same diagonal
+        boolean meets(final Paths opposite, final int k) {
+            final var other = this.offset + this.n - this.m - k;
+            return other >= 0 && other < opposite.furthest.length && opposite.furthest[other] != -1
+                    && this.furthest[this.offset + k] + opposite.furthest[other] >= this.n;
+        }
+
+        // the point {x, y} in both sequences where the path on a diagonal ends, for paths from the start
+        int[] end(final int k) {
+            final var x = this.furthest[this.offset + k];
+            return new int[] {this.aCorner + x, this.bCorner + x - k};
+        }
     }
 
     // joins the marked elements into blocks

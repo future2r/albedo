@@ -3,6 +3,7 @@ package name.ulbricht.albedo.problems;
 import static name.ulbricht.albedo.FxTesting.await;
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -116,10 +117,9 @@ final class ProblemsViewModelTest {
         awaitListed("one.alpha[ 1:Word bad]");
         onFx(() -> first.editor().area().insertText(TextPos.ZERO, "new\n", StyleAttributeMap.EMPTY));
         awaitListed("one.alpha[ 2:Word bad]");
-        onFx(() -> {
+        runOnFx(() -> {
             final var file = this.model.filesProperty().get().getFirst();
             this.model.go(file, file.marks().getFirst());
-            return null;
         });
         assertSame(first, onFx(() -> this.tabs.selectedProperty().get()));
         assertEquals(TextPos.ofLeading(1, 2), onFx(() -> first.editor().area().getCaretPosition()));
@@ -131,27 +131,20 @@ final class ProblemsViewModelTest {
         open("two.alpha", "bad\n");
         awaitListed("one.alpha[ 1:Word bad,  2:Word odd]", "two.alpha[ 1:Word bad]");
         final var tree = onFx(() -> (TreeView<?>) ProblemsView.load(this.model).node().lookup(".tree-view"));
-        onFx(() -> {
+        runOnFx(() -> {
             tree.getRoot().getChildren().get(1).setExpanded(false);
             // the second problem of the first document
             tree.getSelectionModel().select(2);
             first.editor().area().appendText("bad\n");
-            return null;
         });
         awaitListed("one.alpha[ 1:Word bad,  2:Word odd,  3:Word bad]", "two.alpha[ 1:Word bad]");
         assertEquals("Word odd", onFx(() -> message(tree.getSelectionModel().getSelectedItem())));
         assertFalse(onFx(() -> tree.getRoot().getChildren().get(1).isExpanded()));
         // the document has no problems for a while and is folded still when they come back
         final var second = onFx(() -> this.tabs.tabs().get(1));
-        onFx(() -> {
-            second.editor().area().replaceText(TextPos.ZERO, TextPos.ofLeading(0, 3), "good");
-            return null;
-        });
+        runOnFx(() -> second.editor().area().replaceText(TextPos.ZERO, TextPos.ofLeading(0, 3), "good"));
         awaitListed("one.alpha[ 1:Word bad,  2:Word odd,  3:Word bad]");
-        onFx(() -> {
-            second.editor().area().replaceText(TextPos.ZERO, TextPos.ofLeading(0, 4), "bad");
-            return null;
-        });
+        runOnFx(() -> second.editor().area().replaceText(TextPos.ZERO, TextPos.ofLeading(0, 4), "bad"));
         awaitListed("one.alpha[ 1:Word bad,  2:Word odd,  3:Word bad]", "two.alpha[ 1:Word bad]");
         assertFalse(onFx(() -> tree.getRoot().getChildren().get(1).isExpanded()));
     }
@@ -163,10 +156,7 @@ final class ProblemsViewModelTest {
         awaitListed("one.alpha[ 1:Word bad]", "two.alpha[ 1:Word bad,  2:Word odd]");
         final var tree = onFx(() -> (TreeView<?>) ProblemsView.load(this.model).node().lookup(".tree-view"));
         for (final var row : List.of(1, 0)) {
-            onFx(() -> {
-                tree.getSelectionModel().select((int) row);
-                return null;
-            });
+            runOnFx(() -> tree.getSelectionModel().select((int) row));
             await(onFx(() -> this.tabs.close(this.tabs.tabs().getFirst())));
             eventually("closed", () -> this.model.filesProperty().get().size() == row);
             assertTrue(onFx(() -> tree.getSelectionModel().isEmpty()), "no other row is selected instead");

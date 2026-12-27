@@ -73,14 +73,8 @@ final class IniLines {
     /// @return the line
     static Line parse(final String text, final int number, final int start, final int end, final Dialect dialect,
             final int indent) {
-        var content = start;
-        while (content < end && Character.isWhitespace(text.charAt(content))) {
-            content++;
-        }
-        var contentEnd = end;
-        while (contentEnd > content && Character.isWhitespace(text.charAt(contentEnd - 1))) {
-            contentEnd--;
-        }
+        final var content = skipSpace(text, start, end);
+        final var contentEnd = skipSpaceBack(text, content, end);
         if (content == contentEnd) {
             return new Blank(number, start, end);
         }
@@ -104,16 +98,28 @@ final class IniLines {
         if (separator == contentEnd || separator == content) {
             return new Invalid(number, start, end, content, contentEnd);
         }
-        var keyEnd = separator;
-        while (Character.isWhitespace(text.charAt(keyEnd - 1))) {
-            keyEnd--;
-        }
-        var valueStart = separator + 1;
-        while (valueStart < contentEnd && Character.isWhitespace(text.charAt(valueStart))) {
-            valueStart++;
-        }
+        final var keyEnd = skipSpaceBack(text, content, separator);
+        final var valueStart = skipSpace(text, separator + 1, contentEnd);
         return new Entry(number, start, end, content, keyEnd, separator, valueStart, contentEnd,
                 text.substring(content, keyEnd), text.substring(valueStart, contentEnd));
+    }
+
+    // the index of the first character between two indexes that is not white space
+    private static int skipSpace(final String text, final int from, final int to) {
+        var index = from;
+        while (index < to && Character.isWhitespace(text.charAt(index))) {
+            index++;
+        }
+        return index;
+    }
+
+    // the index after the last character between two indexes that is not white space
+    private static int skipSpaceBack(final String text, final int from, final int to) {
+        var index = to;
+        while (index > from && Character.isWhitespace(text.charAt(index - 1))) {
+            index--;
+        }
+        return index;
     }
 
     /// Splits lines into the preamble and the sections.

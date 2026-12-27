@@ -166,7 +166,7 @@ final class CompareController {
         final var line = lineHeight();
         for (var index = 0; index < hunks.size(); index++) {
             final var band = band(comparison, hunks.get(index), line, height);
-            final var colour = colours.getOrDefault(kind(hunks.get(index)), Color.GRAY);
+            final var colour = colours.getOrDefault(Kind.of(hunks.get(index)), Color.GRAY);
             graphics.setFill(colour);
             graphics.fillRect(0, band[0], BAR, band[1] - band[0]);
             graphics.fillRect(width - BAR, band[2], BAR, band[3] - band[2]);
@@ -179,10 +179,6 @@ final class CompareController {
                         new double[] {band[0], band[2], band[3], band[1]}, 4);
             }
         }
-    }
-
-    private static Kind kind(final Hunk hunk) {
-        return hunk.isInsertion() ? Kind.ADDED : hunk.isDeletion() ? Kind.REMOVED : Kind.CHANGED;
     }
 
     /// Returns where a block is in the overview: top and bottom on the left, top and bottom on the right.

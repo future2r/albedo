@@ -63,57 +63,71 @@ record JsonFormatter(boolean comments) implements Formatter {
 
         void write(final Iterator<Lexeme> lexemes) {
             Lexeme previous = null;
-            var lexeme = lexemes.hasNext() ? lexemes.next() : null;
+            var lexeme = nextOf(lexemes);
             while (lexeme != null) {
-                var next = lexemes.hasNext() ? lexemes.next() : null;
-                final var kind = lexeme.kind();
-                final var newLine = previous != null && newLines(previous.end(), lexeme.start()) > 0;
-                if (kind.comment() && previous != null && !newLine) {
-                    // a comment at the end of the line of the piece before stays there
-                    if (adjoins()) {
-                        this.out.append(' ');
-                    }
-                    this.out.append(lexeme.text(this.text));
+                var next = nextOf(lexemes);
+                piece(previous, lexeme);
+                if (closes(lexeme, next)) {
+                    // the brackets of an empty container stay together
+                    this.out.append(next.text(this.text));
+                    lexeme = next;
+                    next = nextOf(lexemes);
                 } else {
-                    final var close = kind == Lexeme.Kind.CLOSE_OBJECT || kind == Lexeme.Kind.CLOSE_ARRAY;
-                    if (close) {
-                        this.depth--;
-                        this.lineBreak = true;
-                    } else if (kind.comment() && previous != null) {
-                        this.lineBreak = true;
-                    }
-                    separate(previous == null ? 0 : previous.end(), lexeme, close);
-                    this.out.append(lexeme.text(this.text));
-                    this.afterOpen = false;
-                }
-                this.space = false;
-                switch (kind) {
-                    case OPEN_OBJECT, OPEN_ARRAY -> {
-                        if (closes(lexeme, next)) {
-                            this.out.append(next.text(this.text));
-                            lexeme = next;
-                            next = lexemes.hasNext() ? lexemes.next() : null;
-                        } else {
-                            this.depth++;
-                            this.lineBreak = true;
-                            this.afterOpen = true;
-                        }
-                    }
-                    case COMMA -> this.lineBreak = true;
-                    case COLON -> this.space = !this.compact;
-                    case LINE_COMMENT -> this.forcedBreak = true;
-                    case BLOCK_COMMENT -> {
-                        this.space = true;
-                        if (next != null && newLines(lexeme.end(), next.start()) > 0) {
-                            this.lineBreak = true;
-                        }
-                    }
-                    default -> {
-                        // nothing follows from a value
-                    }
+                    follow(lexeme, next);
                 }
                 previous = lexeme;
                 lexeme = next;
+            }
+        }
+
+        private static Lexeme nextOf(final Iterator<Lexeme> lexemes) {
+            return lexemes.hasNext() ? lexemes.next() : null;
+        }
+
+        // writes a piece with what separates it from the one before
+        private void piece(final Lexeme previous, final Lexeme lexeme) {
+            final var kind = lexeme.kind();
+            final var follows = previous != null && newLines(previous.end(), lexeme.start()) == 0;
+            if (kind.comment() && follows) {
+                // a comment at the end of the line of the piece before stays there
+                if (adjoins()) {
+                    this.out.append(' ');
+                }
+            } else {
+                final var close = kind == Lexeme.Kind.CLOSE_OBJECT || kind == Lexeme.Kind.CLOSE_ARRAY;
+                if (close) {
+                    this.depth--;
+                }
+                if (close || kind.comment() && previous != null) {
+                    this.lineBreak = true;
+                }
+                separate(previous == null ? 0 : previous.end(), lexeme, close);
+                this.afterOpen = false;
+            }
+            this.out.append(lexeme.text(this.text));
+            this.space = false;
+        }
+
+        // notes what a piece asks for before the next one
+        private void follow(final Lexeme lexeme, final Lexeme next) {
+            switch (lexeme.kind()) {
+                case OPEN_OBJECT, OPEN_ARRAY -> {
+                    this.depth++;
+                    this.lineBreak = true;
+                    this.afterOpen = true;
+                }
+                case COMMA -> this.lineBreak = true;
+                case COLON -> this.space = !this.compact;
+                case LINE_COMMENT -> this.forcedBreak = true;
+                case BLOCK_COMMENT -> {
+                    this.space = true;
+                    if (next != null && newLines(lexeme.end(), next.start()) > 0) {
+                        this.lineBreak = true;
+                    }
+                }
+                default -> {
+                    // nothing follows from a value
+                }
             }
         }
 

@@ -26,6 +26,7 @@ import javafx.scene.layout.Region;
 import name.ulbricht.albedo.Messages;
 import name.ulbricht.albedo.core.search.FileMatches;
 import name.ulbricht.albedo.core.search.LineMatches;
+import name.ulbricht.albedo.search.SearchViewModel.Hit;
 
 /// The controller of `SearchView.fxml`: binds the fields to the [SearchViewModel], fills the tree with the matches
 /// as they are found and goes to a match on a double click or Enter.
@@ -92,24 +93,24 @@ final class SearchController {
                 change.getAddedSubList().forEach(this::add);
             }
         });
-        this.model.currentProperty().subscribe(hit -> {
-            if (hit == null) {
-                return;
-            }
-            final var file = this.items.get(hit.file());
-            if (file == null) {
-                return;
-            }
-            file.setExpanded(true);
-            file.getChildren().stream().filter(item -> item.getValue() instanceof LineRow(_, final var line)
-                    && line.equals(hit.line())).findFirst().ifPresent(item -> {
-                        this.results.getSelectionModel().select(item);
-                        final var index = this.results.getRow(item);
-                        if (index >= 0) {
-                            this.results.scrollTo(Math.max(0, index - 2));
-                        }
-                    });
-        });
+        this.model.currentProperty().subscribe(this::showCurrent);
+    }
+
+    /// Selects the line of a match in the tree and shows it.
+    private void showCurrent(final Hit hit) {
+        final var file = hit == null ? null : this.items.get(hit.file());
+        if (file == null) {
+            return;
+        }
+        file.setExpanded(true);
+        file.getChildren().stream().filter(item -> item.getValue() instanceof LineRow(_, final var line)
+                && line.equals(hit.line())).findFirst().ifPresent(item -> {
+                    this.results.getSelectionModel().select(item);
+                    final var index = this.results.getRow(item);
+                    if (index >= 0) {
+                        this.results.scrollTo(Math.max(0, index - 2));
+                    }
+                });
     }
 
     /// Returns the root of the view.

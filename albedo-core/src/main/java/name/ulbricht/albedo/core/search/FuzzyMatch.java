@@ -55,57 +55,91 @@ public final class FuzzyMatch {
         if (!contains(query, path, from)) {
             return Optional.empty();
         }
-        final var m = query.length();
-        final var n = path.length() - from;
-        if (n > LONGEST) {
-            return Optional.of(firstFit(query, path, from, nameStart));
-        }
+        return Optional.of(path.length() - from > LONGEST ? firstFit(query, path, from, nameStart)
+                : new Ratings(query, path, from, nameStart).best());
+    }
+
+    /// The ratings of every place of every character of the query, filled character by character.
+    private static final class Ratings {
+
+        private final String query;
+        private final String path;
+        private final int from;
+        private final int nameStart;
         // score[i][j]: the best rating of the first i + 1 characters of the query with the last one at from + j
-        final var score = new int[m][n];
-        final var previous = new int[m][n];
-        for (var i = 0; i < m; i++) {
-            final var wanted = query.charAt(i);
-            // the best score[i - 1][k] + GAP * k over the k up to j - 2, for a fit after a gap
+        private final int[][] score;
+        // previous[i][j]: where the character before is in that fit
+        private final int[][] previous;
+
+        Ratings(final String query, final String path, final int from, final int nameStart) {
+            this.query = query;
+            this.path = path;
+            this.from = from;
+            this.nameStart = nameStart;
+            this.score = new int[query.length()][path.length() - from];
+            this.previous = new int[query.length()][path.length() - from];
+        }
+
+        /// Returns the best fit of the whole query, which must be in the path.
+        Match best() {
+            rateFirst();
+            for (var i = 1; i < this.query.length(); i++) {
+                rateNext(i);
+            }
+            final var last = this.query.length() - 1;
+            var end = 0;
+            for (var j = 1; j < this.score[last].length; j++) {
+                if (this.score[last][j] > this.score[last][end]) {
+                    end = j;
+                }
+            }
+            final var positions = new int[this.query.length()];
+            for (int i = last, j = end; i >= 0; i--) {
+                positions[i] = this.from + j;
+                j = this.previous[i][j];
+            }
+            return new Match(this.score[last][end], list(positions));
+        }
+
+        private void rateFirst() {
+            for (var j = 0; j < this.score[0].length; j++) {
+                this.score[0][j] = fits(0, j) ? own(0, j) - GAP * Math.min(j, CHARACTER) : NONE;
+            }
+        }
+
+        private void rateNext(final int i) {
+            final var before = this.score[i - 1];
+            // the best before[k] + GAP * k over the k up to j - 2, for a fit after a gap
             var best = NONE;
             var bestAt = -1;
-            for (var j = 0; j < n; j++) {
-                if (i > 0 && j >= 2 && score[i - 1][j - 2] != NONE && score[i - 1][j - 2] + GAP * (j - 2) > best) {
-                    best = score[i - 1][j - 2] + GAP * (j - 2);
+            for (var j = 0; j < before.length; j++) {
+                if (j >= 2 && before[j - 2] != NONE && before[j - 2] + GAP * (j - 2) > best) {
+                    best = before[j - 2] + GAP * (j - 2);
                     bestAt = j - 2;
                 }
-                score[i][j] = NONE;
-                previous[i][j] = -1;
-                final var at = from + j;
-                if (!same(wanted, path.charAt(at))) {
+                this.score[i][j] = NONE;
+                if (!fits(i, j)) {
                     continue;
                 }
-                final var own = own(wanted, path, at, nameStart);
-                if (i == 0) {
-                    score[i][j] = own - GAP * Math.min(j, CHARACTER);
-                    continue;
+                final var own = own(i, j);
+                if (j > 0 && before[j - 1] != NONE) {
+                    this.score[i][j] = before[j - 1] + own + NEXT;
+                    this.previous[i][j] = j - 1;
                 }
-                if (j > 0 && score[i - 1][j - 1] != NONE) {
-                    score[i][j] = score[i - 1][j - 1] + own + NEXT;
-                    previous[i][j] = j - 1;
-                }
-                if (best != NONE && best - GAP * (j - 1) + own > score[i][j]) {
-                    score[i][j] = best - GAP * (j - 1) + own;
-                    previous[i][j] = bestAt;
+                if (best != NONE && best - GAP * (j - 1) + own > this.score[i][j]) {
+                    this.score[i][j] = best - GAP * (j - 1) + own;
+                    this.previous[i][j] = bestAt;
                 }
             }
         }
-        var end = -1;
-        for (var j = 0; j < n; j++) {
-            if (score[m - 1][j] != NONE && (end < 0 || score[m - 1][j] > score[m - 1][end])) {
-                end = j;
-            }
+
+        private boolean fits(final int i, final int j) {
+            return same(this.query.charAt(i), this.path.charAt(this.from + j));
         }
-        final var positions = new int[m];
-        for (int i = m - 1, j = end; i >= 0; i--) {
-            positions[i] = from + j;
-            j = previous[i][j];
+
+        private int own(final int i, final int j) {
+            return FuzzyMatch.own(this.query.charAt(i), this.path, this.from + j, this.nameStart);
         }
-        return Optional.of(new Match(score[m - 1][end], list(positions)));
     }
 
     /// Takes each character of the query where it comes first, for a path too long to rate.

@@ -49,10 +49,7 @@ final class Inlines {
     /// @return the tokens and the links of the piece
     static Result scan(final String line, final int from, final int to, final TokenType base) {
         final var scan = new Scan(line, from, to);
-        scan.atoms();
-        scan.links();
-        scan.bare();
-        scan.emphasis();
+        scan.run();
         return new Result(scan.tokens(base), List.copyOf(scan.links));
     }
 
@@ -63,10 +60,7 @@ final class Inlines {
     /// @return the shown text, without white space at its start and end
     static String plain(final String text) {
         final var scan = new Scan(text, 0, text.length());
-        scan.atoms();
-        scan.links();
-        scan.bare();
-        scan.emphasis();
+        scan.run();
         return scan.plain().strip();
     }
 
@@ -168,36 +162,59 @@ final class Inlines {
             this.bases = new TokenType[line.length()];
         }
 
+        /// Finds all parts; the order matters, since a part leaves alone what was marked before.
+        void run() {
+            atoms();
+            links();
+            bare();
+            emphasis();
+        }
+
         /// Marks escapes, entities, code spans, autolinks and HTML, which nothing else may split.
-        void atoms() {
+        private void atoms() {
             // a comment that starts after the last end of one is none
             final var commentEnd = this.line.lastIndexOf("-->", this.to - 3);
             var at = this.from;
             while (at < this.to) {
-                final var character = this.line.charAt(at);
-                if (character == '\\' && at + 1 < this.to && punctuation(this.line.charAt(at + 1))) {
-                    mark(at, at + 2, TokenType.ESCAPE);
-                    at += 2;
-                } else if (character == '`') {
-                    at = codeSpan(at);
-                } else if (character == '&' && matchAt(ENTITY, at)) {
-                    at = markMatch(ENTITY, at, TokenType.ESCAPE);
-                } else if (character == '<' && matchAt(AUTOLINK, at)) {
-                    final var end = markMatch(AUTOLINK, at, TokenType.LINK);
-                    this.links.add(new Link(at + 1, at + 1, at + 1, end - 1, Link.Kind.ADDRESS));
-                    hide(at, at + 1);
-                    hide(end - 1, end);
-                    at = end;
-                } else if (character == '<' && (at + 4 <= commentEnd || !this.line.startsWith("<!--", at))
-                        && matchAt(HTML, at)) {
-                    final var comment = this.line.startsWith("<!--", at);
-                    final var end = markMatch(HTML, at, comment ? TokenType.COMMENT : TokenType.KEYWORD);
-                    hide(at, end);
-                    at = end;
-                } else {
-                    at++;
-                }
+                at = atom(at, commentEnd);
             }
+        }
+
+        /// Marks the atom that starts at an index, if there is one; returns the index to go on at.
+        private int atom(final int at, final int commentEnd) {
+            return switch (this.line.charAt(at)) {
+                case '\\' -> escape(at);
+                case '`' -> codeSpan(at);
+                case '&' -> matchAt(ENTITY, at) ? markMatch(ENTITY, at, TokenType.ESCAPE) : at + 1;
+                case '<' -> angle(at, commentEnd);
+                default -> at + 1;
+            };
+        }
+
+        private int escape(final int at) {
+            if (at + 1 < this.to && punctuation(this.line.charAt(at + 1))) {
+                mark(at, at + 2, TokenType.ESCAPE);
+                return at + 2;
+            }
+            return at + 1;
+        }
+
+        /// Marks an autolink, an HTML tag or a comment that starts at a `<`.
+        private int angle(final int at, final int commentEnd) {
+            if (matchAt(AUTOLINK, at)) {
+                final var end = markMatch(AUTOLINK, at, TokenType.LINK);
+                this.links.add(new Link(at + 1, at + 1, at + 1, end - 1, Link.Kind.ADDRESS));
+                hide(at, at + 1);
+                hide(end - 1, end);
+                return end;
+            }
+            final var comment = this.line.startsWith("<!--", at);
+            if ((!comment || at + 4 <= commentEnd) && matchAt(HTML, at)) {
+                final var end = markMatch(HTML, at, comment ? TokenType.COMMENT : TokenType.KEYWORD);
+                hide(at, end);
+                return end;
+            }
+            return at + 1;
         }
 
         /// Marks a code span that starts at a run of backticks; returns the index after it or after the run.
@@ -232,91 +249,92 @@ final class Inlines {
 
         /// Marks links and images: `[text](destination "title")`, `[text][label]` and `[label][]`. The text of a link
         /// or an image may hold images, but no links.
-        void links() {
+        private void links() {
             // the end of the text of the link or image around the current character
             var textEnd = this.from;
             for (var at = this.from; at < this.to; at++) {
-                if (this.line.charAt(at) != '[' || this.atomic[at]) {
-                    continue;
-                }
-                final var image = at > this.from && this.line.charAt(at - 1) == '!' && !this.atomic[at - 1];
-                final var nested = at < textEnd;
-                if (nested && !image) {
-                    continue;
-                }
-                final var limit = nested ? textEnd : this.to;
-                final var close = closing(at, limit, '[', ']');
-                if (close < 0) {
-                    continue;
-                }
-                final var after = close + 1;
-                if (after < limit && this.line.charAt(after) == '(') {
-                    final var end = closing(after, limit, '(', ')');
-                    if (end >= 0) {
-                        inline(image ? at - 1 : at, at, close, after, end);
-                        textEnd = Math.max(textEnd, close);
-                    }
-                } else if (after < limit && this.line.charAt(after) == '[') {
-                    final var end = closing(after, limit, '[', ']');
-                    if (end >= 0 && this.line.substring(after + 1, end).indexOf('[') < 0) {
-                        final var collapsed = end == after + 1;
-                        hide(image ? at - 1 : at, at + 1);
-                        hide(close, end + 1);
-                        mark(image ? at - 1 : at, at + 1, TokenType.PUNCTUATION);
-                        mark(close, close + 1, TokenType.PUNCTUATION);
-                        mark(after, after + 1, TokenType.PUNCTUATION);
-                        mark(after + 1, end, TokenType.LINK);
-                        mark(end, end + 1, TokenType.PUNCTUATION);
-                        base(at + 1, close, TokenType.NAME);
-                        this.links.add(collapsed ? new Link(at + 1, close, at + 1, close, Link.Kind.REFERENCE)
-                                : new Link(at + 1, close, after + 1, end, Link.Kind.REFERENCE));
-                        textEnd = Math.max(textEnd, close);
-                    }
+                if (this.line.charAt(at) == '[' && !this.atomic[at]) {
+                    textEnd = Math.max(textEnd, link(at, textEnd));
                 }
             }
         }
 
-        /// Marks an inline link from its opening bracket (or `!`) to its closing parenthesis.
-        private void inline(final int start, final int open, final int close, final int paren, final int end) {
+        /// Marks the link or image whose text starts at a bracket.
+        ///
+        /// @param open the index of the bracket
+        /// @param outerEnd the end of the text of the link or image around it, if it stands before that
+        /// @return the index of the bracket that closes its text, or -1 if there is no link
+        private int link(final int open, final int outerEnd) {
+            final var image = open > this.from && this.line.charAt(open - 1) == '!' && !this.atomic[open - 1];
+            final var nested = open < outerEnd;
+            if (nested && !image) {
+                return -1;
+            }
+            final var limit = nested ? outerEnd : this.to;
+            final var close = closing(open, limit, '[', ']');
+            final var target = close + 1;
+            if (close < 0 || target >= limit) {
+                return -1;
+            }
+            final var inline = this.line.charAt(target) == '(';
+            final var end = switch (this.line.charAt(target)) {
+                case '(' -> closing(target, limit, '(', ')');
+                case '[' -> closing(target, limit, '[', ']');
+                default -> -1;
+            };
+            if (end < 0 || !inline && this.line.substring(target + 1, end).indexOf('[') >= 0) {
+                return -1;
+            }
+            final var start = image ? open - 1 : open;
             hide(start, open + 1);
             hide(close, end + 1);
             mark(start, open + 1, TokenType.PUNCTUATION);
-            mark(close, close + 1, TokenType.PUNCTUATION);
-            mark(paren, paren + 1, TokenType.PUNCTUATION);
+            mark(close, target + 1, TokenType.PUNCTUATION);
             mark(end, end + 1, TokenType.PUNCTUATION);
             base(open + 1, close, TokenType.NAME);
-            var destination = paren + 1;
-            while (destination < end && this.line.charAt(destination) == ' ') {
-                destination++;
-            }
-            var stop = destination;
-            if (stop < end && this.line.charAt(stop) == '<') {
-                final var angle = this.line.indexOf('>', stop);
-                stop = angle >= 0 && angle < end ? angle + 1 : end;
-            } else {
-                while (stop < end && this.line.charAt(stop) != ' ') {
-                    stop++;
-                }
-            }
-            if (stop > destination) {
-                mark(destination, stop, TokenType.LINK);
-            }
-            var title = stop;
-            while (title < end && this.line.charAt(title) == ' ') {
-                title++;
-            }
+            this.links.add(inline ? destination(open, close, end) : reference(open, close, end));
+            return close;
+        }
+
+        /// Marks the label a link refers to; a link with an empty one refers to its own text.
+        private Link reference(final int open, final int close, final int end) {
+            final var label = close + 2;
+            mark(label, end, TokenType.LINK);
+            return label == end ? new Link(open + 1, close, open + 1, close, Link.Kind.REFERENCE)
+                    : new Link(open + 1, close, label, end, Link.Kind.REFERENCE);
+        }
+
+        /// Marks the destination and the title of an inline link, up to its closing parenthesis.
+        private Link destination(final int open, final int close, final int end) {
+            final var start = skipSpaces(close + 2, end);
+            final var angle = start < end && this.line.charAt(start) == '<';
+            final var stop = destinationEnd(start, end, angle);
+            mark(start, stop, TokenType.LINK);
+            final var title = skipSpaces(stop, end);
             var titleEnd = end;
             while (titleEnd > title && this.line.charAt(titleEnd - 1) == ' ') {
                 titleEnd--;
             }
-            if (titleEnd > title) {
-                mark(title, titleEnd, TokenType.STRING);
+            mark(title, titleEnd, TokenType.STRING);
+            return angle ? new Link(open + 1, close, start + 1, Math.max(start + 1, stop - 1), Link.Kind.DESTINATION)
+                    : new Link(open + 1, close, start, stop, Link.Kind.DESTINATION);
+        }
+
+        private int destinationEnd(final int start, final int end, final boolean angle) {
+            if (angle) {
+                final var closing = this.line.indexOf('>', start, end);
+                return closing >= 0 ? closing + 1 : end;
             }
-            final var bare = destination < stop && this.line.charAt(destination) == '<'
-                    ? new Link(open + 1, close, destination + 1, Math.max(destination + 1, stop - 1),
-                            Link.Kind.DESTINATION)
-                    : new Link(open + 1, close, destination, stop, Link.Kind.DESTINATION);
-            this.links.add(bare);
+            final var space = this.line.indexOf(' ', start, end);
+            return space >= 0 ? space : end;
+        }
+
+        private int skipSpaces(final int start, final int end) {
+            var at = start;
+            while (at < end && this.line.charAt(at) == ' ') {
+                at++;
+            }
+            return at;
         }
 
         /// Returns the index of the bracket before a limit that closes the one at an index, or -1.
@@ -337,7 +355,7 @@ final class Inlines {
         }
 
         /// Marks bare links of GitHub, such as `https://example.org`.
-        void bare() {
+        private void bare() {
             final var matcher = BARE.matcher(this.line).region(this.from, this.to);
             while (matcher.find()) {
                 final var start = matcher.start();
@@ -350,7 +368,21 @@ final class Inlines {
         }
 
         /// Finds emphasis, strong emphasis and strikethrough with the delimiter runs of CommonMark.
-        void emphasis() {
+        private void emphasis() {
+            final var runs = runs();
+            for (var index = 0; index < runs.size(); index++) {
+                final var closer = runs.get(index);
+                while (closer.close && closer.remaining > 0) {
+                    final var opener = opener(runs, index, closer);
+                    if (opener < 0) {
+                        break;
+                    }
+                    pair(runs, opener, closer);
+                }
+            }
+        }
+
+        private List<Run> runs() {
             final var runs = new ArrayList<Run>();
             var at = this.from;
             while (at < this.to) {
@@ -367,16 +399,7 @@ final class Inlines {
                     at++;
                 }
             }
-            for (var index = 0; index < runs.size(); index++) {
-                final var closer = runs.get(index);
-                while (closer.close && closer.remaining > 0) {
-                    final var opener = opener(runs, index, closer);
-                    if (opener < 0) {
-                        break;
-                    }
-                    pair(runs, opener, closer);
-                }
-            }
+            return runs;
         }
 
         private Run run(final char character, final int start, final int end) {
@@ -391,39 +414,41 @@ final class Inlines {
             return new Run(character, start, end - start, open, close);
         }
 
+        /// Returns the index of the nearest run before a closing one that opens what it closes, or -1.
         private static int opener(final List<Run> runs, final int index, final Run closer) {
             for (var back = index - 1; back >= 0; back--) {
-                final var opener = runs.get(back);
-                if (opener.character != closer.character || !opener.open || opener.remaining == 0) {
-                    continue;
+                if (opens(runs.get(back), closer)) {
+                    return back;
                 }
-                if (closer.character == '~') {
-                    if (opener.remaining == closer.remaining && closer.remaining <= 2) {
-                        return back;
-                    }
-                    continue;
-                }
-                final var both = opener.close || closer.open;
-                if (both && (opener.length + closer.length) % 3 == 0
-                        && (opener.length % 3 != 0 || closer.length % 3 != 0)) {
-                    continue;
-                }
-                return back;
             }
             return -1;
         }
 
+        private static boolean opens(final Run opener, final Run closer) {
+            if (opener.character != closer.character || !opener.open || opener.remaining == 0) {
+                return false;
+            }
+            if (closer.character == '~') {
+                return opener.remaining == closer.remaining && closer.remaining <= 2;
+            }
+            // the "rule of three" of CommonMark, for runs that may both open and close emphasis
+            final var both = opener.close || closer.open;
+            return !both || (opener.length + closer.length) % 3 != 0
+                    || opener.length % 3 == 0 && closer.length % 3 == 0;
+        }
+
         private void pair(final List<Run> runs, final int index, final Run closer) {
             final var opener = runs.get(index);
-            final var used = closer.character == '~' ? closer.remaining
-                    : opener.remaining >= 2 && closer.remaining >= 2 ? 2 : 1;
+            final var strikethrough = closer.character == '~';
+            final var used = strikethrough ? closer.remaining
+                    : Math.min(2, Math.min(opener.remaining, closer.remaining));
             final var contentStart = opener.start + opener.remaining;
             final var closerStart = closer.start + closer.length - closer.remaining;
             hide(contentStart - used, contentStart);
             hide(closerStart, closerStart + used);
             mark(contentStart - used, contentStart, TokenType.PUNCTUATION);
             mark(closerStart, closerStart + used, TokenType.PUNCTUATION);
-            if (closer.character != '~') {
+            if (!strikethrough) {
                 final var flags = used == 2 ? this.strong : this.emphasis;
                 for (var at = contentStart; at < closerStart; at++) {
                     flags[at] = true;

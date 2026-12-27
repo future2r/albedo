@@ -170,7 +170,10 @@ final class YamlValidatorTest {
                 this.validator.validate("a: 1\n\"a\": 2\n").getFirst().message(), "not quoted twice");
         assertEquals("a: 1\nb:\n  x: 1\n", apply(text, problem.fixes().get(0)));
         assertEquals("b:\n  x: 1\na: 2\n", apply(text, problem.fixes().get(1)));
+    }
 
+    @Test
+    void aDuplicateKeyInBracesIsRemovedWithItsCommaButWithoutItsComment() {
         final var flow = "{a: 1, b: 2, a: 3}";
         final var flowProblem = only(this.validator.validate(flow));
         assertEquals("{a: 1, b: 2}", apply(flow, flowProblem.fixes().get(0)));
@@ -182,7 +185,10 @@ final class YamlValidatorTest {
         assertEquals("{ # note\n a: 2}", apply(remarks, remarked.fixes().get(1)), "and is still a comment");
         final var before = "{a: 1 # one\n , a: 2}";
         assertEquals("{ # one\n a: 2}", apply(before, only(this.validator.validate(before)).fixes().get(1)));
+    }
 
+    @Test
+    void keysAreComparedByTheirValue() {
         assertEquals(List.of(), this.validator.validate("1: a\n'1': b\n"), "a number and a string");
         assertEquals(1, this.validator.validate("'x': a\n\"x\": b\n").size());
         for (final var same : List.of("true: a\nTrue: b", "~: a\nnull: b", "0x10: a\n16: b",

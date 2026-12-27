@@ -173,10 +173,7 @@ public final class YamlLanguage implements Language {
         }
         final var next = line.next();
         if (next.mode() == Lexer.Mode.BLOCK) {
-            // after the header one level below the key, then as the content goes
-            final var content = next.indent() >= 0 ? next.indent() : Math.max(next.parent(), 0) + width;
-            final var header = line.lexemes().stream().anyMatch(lexeme -> lexeme.kind() == Lexeme.Kind.HEADER);
-            return " ".repeat(header ? content : Math.max(indent, content));
+            return " ".repeat(blockIndent(line, indent, width));
         }
         final var pieces = line.lexemes().stream().filter(lexeme -> lexeme.kind() != Lexeme.Kind.COMMENT).toList();
         final var lineStart = start;
@@ -196,5 +193,14 @@ public final class YamlLanguage implements Language {
             case OPEN -> indent + width;
             default -> !next.inFlow() && pieces.getFirst().kind() == Lexeme.Kind.ENTRY ? key.orElse(indent) : indent;
         });
+    }
+
+    // the indentation of the next line of a block scalar: after the header one level below the key, then as the
+    // content goes
+    private static int blockIndent(final Lexer.Line line, final int indent, final int width) {
+        final var next = line.next();
+        final var content = next.indent() >= 0 ? next.indent() : Math.max(next.parent(), 0) + width;
+        final var header = line.lexemes().stream().anyMatch(lexeme -> lexeme.kind() == Lexeme.Kind.HEADER);
+        return header ? content : Math.max(indent, content);
     }
 }

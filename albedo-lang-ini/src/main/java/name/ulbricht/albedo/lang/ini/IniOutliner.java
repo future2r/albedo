@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.lang.ini;
 
 import java.util.ArrayList;
+import java.util.List;
 
 import name.ulbricht.albedo.spi.Outline;
 import name.ulbricht.albedo.spi.Outliner;
@@ -45,23 +46,7 @@ final class IniOutliner implements Outliner {
                     complete = false;
                     break;
                 }
-                // the value with the lines it goes on in, joined by spaces, as far as the preview shows it
-                var end = entry.valueEnd();
-                final var value = new StringBuilder(entry.value());
-                for (var next = index + 1; next < body.size(); next++) {
-                    final var line = body.get(next);
-                    if (line instanceof final IniLines.Continuation continuation) {
-                        end = continuation.contentEnd();
-                        if (value.length() <= PREVIEW) {
-                            value.append(value.isEmpty() ? "" : " ")
-                                    .append(text, continuation.content(), continuation.contentEnd());
-                        }
-                    } else if (!(line instanceof IniLines.Comment) && !(line instanceof IniLines.Blank)) {
-                        break;
-                    }
-                }
-                keys.add(Symbol.leaf(entry.key(), Preview.of(value.toString(), PREVIEW), SymbolKind.ENTRY,
-                        entry.keyStart(), end, entry.keyStart()));
+                keys.add(key(text, entry, body.subList(index + 1, body.size())));
             }
             if (group.header().isPresent()) {
                 final var section = group.header().get();
@@ -78,5 +63,24 @@ final class IniOutliner implements Outliner {
             }
         }
         return new Outline(roots, true);
+    }
+
+    // an entry with the lines its value goes on in, joined by spaces, as far as the preview shows it
+    private static Symbol key(final String text, final IniLines.Entry entry, final List<IniLines.Line> following) {
+        var end = entry.valueEnd();
+        final var value = new StringBuilder(entry.value());
+        for (final var line : following) {
+            if (line instanceof final IniLines.Continuation continuation) {
+                end = continuation.contentEnd();
+                if (value.length() <= PREVIEW) {
+                    value.append(value.isEmpty() ? "" : " ")
+                            .append(text, continuation.content(), continuation.contentEnd());
+                }
+            } else if (!(line instanceof IniLines.Comment) && !(line instanceof IniLines.Blank)) {
+                break;
+            }
+        }
+        return Symbol.leaf(entry.key(), Preview.of(value.toString(), PREVIEW), SymbolKind.ENTRY, entry.keyStart(), end,
+                entry.keyStart());
     }
 }

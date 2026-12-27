@@ -181,10 +181,13 @@ public final class QuickOpenViewModel {
         if (selectable.isEmpty()) {
             return;
         }
+        final var last = selectable.size() - 1;
         final var at = selectable.indexOf(this.selected.get());
-        final var target = at < 0 ? (rows > 0 ? 0 : selectable.size() - 1)
-                : Math.clamp(at + (long) rows, 0, selectable.size() - 1);
-        this.selected.set(selectable.get(target));
+        if (at < 0) {
+            this.selected.set(selectable.get(rows > 0 ? 0 : last));
+        } else {
+            this.selected.set(selectable.get(Math.clamp(at + (long) rows, 0, last)));
+        }
     }
 
     /// Selects the row a page above or below the selected one.

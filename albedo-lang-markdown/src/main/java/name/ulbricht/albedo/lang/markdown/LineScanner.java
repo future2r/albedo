@@ -15,10 +15,12 @@ import name.ulbricht.albedo.spi.Highlighter;
 final class LineScanner {
 
     /// The state at the start of the text.
-    static final State START = new State(true, '\0', 0, false, 0, false, 0, 0, List.of());
+    static final State START = new State(List.of(), new TextStart());
 
     /// The state at the start of a text without front matter, or of the text in a quote.
-    static final State BODY = new State(false, '\0', 0, false, 0, false, 0, 0, List.of());
+    static final State BODY = State.within(List.of());
+
+    private static final State FRONT_MATTER = new State(List.of(), new FrontMatter());
 
     private static final Pattern FENCE = Pattern.compile("(?s)(`{3,}|~{3,})(.*)");
 
@@ -68,99 +70,128 @@ final class LineScanner {
     /// Finds the block of a line or of the content of a line of a quote. There an item does not look for a quote in
     /// its content, so that a line of many markers is not read in as many steps into each other.
     private static Result scan(final String text, final State state, final boolean quoted) {
-        if (state.frontMatter()) {
-            final var end = text.equals("---") || text.equals("...");
-            return result(Kind.FRONT_MATTER, 0, 0, 0, text.length(), 0, state.with(false, !end, List.of()));
-        }
-        if (state.start() && text.equals("---")) {
-            return result(Kind.FRONT_MATTER, 0, 3, 3, 3, 0, state.with(false, true, List.of()));
-        }
-        if ((state.fence() != '\0' || state.html() != 0) && !text.isBlank()
-                && around(state, columns(text, indentation(text))).size() < state.list().size()) {
+        if ((state.block() instanceof Fence || state.block() instanceof Html) && leavesItem(text, state)) {
             // code and HTML end with the item that holds them
-            return scan(text, block(state, 0, state.list()), quoted);
+            return scan(text, State.within(state.list()), quoted);
         }
-        if (state.fence() != '\0') {
-            return inFence(text, state);
-        }
-        if (state.html() == 1) {
-            final var next = text.contains("-->") ? 0 : 1;
-            return result(Kind.COMMENT, 0, 0, 0, text.length(), 0, block(state, next, state.list()));
-        }
-        if (state.html() == 3) {
-            return result(Kind.HTML, 0, 0, 0, text.length(), 0, block(state, raw(text), state.list()));
-        }
-        if (text.isBlank()) {
-            // an item without text ends at a blank line, the items around it do not
-            final var list = state.empty() ? state.list().subList(0, state.list().size() - 1) : state.list();
-            return result(Kind.BLANK, 0, 0, 0, 0, 0, block(state, 0, list));
-        }
-        if (state.html() == 2) {
-            return result(Kind.HTML, 0, 0, 0, text.length(), 0, block(state, 2, state.list()));
-        }
-        final var at = indentation(text);
-        final var indent = columns(text, at);
-        // the items whose content the line stands in
-        final var list = around(state, indent);
-        final var own = list.isEmpty() ? indent : indent - list.getLast();
-        if (state.table() > 0 && own < 4 && !startsBlock(text.substring(at))) {
-            return result(Kind.TABLE_ROW, at, at, at, end(text), state.table(), new State(false, '\0', 0, false, 0,
-                    false, 0, state.table(), list));
-        }
-        if (own >= 4 && !state.open()) {
-            return result(Kind.INDENTED_CODE, 0, 0, at, text.length(), 0, block(state, 0, list));
-        }
-        return block(text, at, own, list, state, quoted);
+        return switch (state.block()) {
+            case FrontMatter _ -> whole(Kind.FRONT_MATTER, text,
+                    text.equals("---") || text.equals("...") ? BODY : FRONT_MATTER);
+            case TextStart _ when text.equals("---") -> marker(Kind.FRONT_MATTER, new Start(text, 0, List.of()), 0,
+                    FRONT_MATTER);
+            case Fence fence -> inFence(text, state, fence);
+            case Html html when html.end() != HtmlEnd.BLANK_LINE || !text.isBlank() -> inHtml(text, state, html.end());
+            default -> text.isBlank() ? blank(state) : outside(text, state, quoted);
+        };
     }
 
-    /// Finds a block that starts with at most three spaces.
-    private static Result block(final String text, final int at, final int own, final List<Integer> list,
-            final State state, final boolean quoted) {
-        final var rest = text.substring(at);
-        if (own < 4) {
-            final var fence = fence(text, at, list);
-            if (fence != null) {
-                return fence;
-            }
-            final var html = html(text, at, list, state);
-            if (html != null) {
-                return html;
-            }
-            final var heading = ATX.matcher(rest);
-            if (heading.matches()) {
-                return heading(text, at, heading.group(1).length(), list, state);
-            }
-            // a line below the paragraph but outside of its item or quote is no underline
-            final var inside = !state.lazy() && list.size() == state.list().size();
-            final var dashes = text.substring(at, end(text));
-            if ((state.paragraph() || state.item()) && inside && (dashes.chars().allMatch(c -> c == '=')
-                    || dashes.chars().allMatch(c -> c == '-'))) {
-                final var level = rest.charAt(0) == '=' ? 1 : 2;
-                return result(Kind.UNDERLINE, at, end(text), end(text), end(text), level, block(state, 0, list));
-            }
-            if (isBreak(rest)) {
-                return result(Kind.BREAK, at, end(text), end(text), end(text), 0, block(state, 0, list));
-            }
-            if (state.paragraph() && state.cells() > 0 && Tables.delimiter(rest)
-                    && Tables.cells(rest).size() == state.cells()) {
-                return result(Kind.TABLE_DELIMITER, at, end(text), end(text), end(text), state.cells(),
-                        new State(false, '\0', 0, false, 0, false, 0, state.cells(), list));
-            }
-            final var item = item(text, at, list, state, quoted);
-            if (item != null) {
-                return item;
-            }
-            if (rest.startsWith(">")) {
-                return quote(text, at, state, list);
-            }
-            if (!state.open() && DEFINITION.matcher(rest).matches()) {
-                return result(Kind.DEFINITION, at, at, at, end(text), 0, block(state, 0, list));
-            }
+    /// Tells whether a line stands further left than the content of the innermost list item around the line before.
+    private static boolean leavesItem(final String text, final State state) {
+        return !text.isBlank() && Start.of(text, state).list().size() < state.list().size();
+    }
+
+    private static Result inFence(final String text, final State state, final Fence fence) {
+        final var start = Start.of(text, state);
+        var run = start.at();
+        while (run < text.length() && text.charAt(run) == fence.character()) {
+            run++;
         }
+        if (start.indent() < 4 && run - start.at() >= fence.length() && text.substring(run).isBlank()) {
+            return result(Kind.FENCE_CLOSE, start.at(), run, run, run, 0, State.within(state.list()));
+        }
+        return whole(Kind.FENCE_CODE, text, state);
+    }
+
+    private static Result inHtml(final String text, final State state, final HtmlEnd end) {
+        final var ended = switch (end) {
+            case COMMENT_END -> text.contains("-->");
+            case END_TAG -> RAW_END.matcher(text).find();
+            case BLANK_LINE -> false;
+        };
+        return whole(end == HtmlEnd.COMMENT_END ? Kind.COMMENT : Kind.HTML, text,
+                ended ? State.within(state.list()) : state);
+    }
+
+    private static Result blank(final State state) {
+        // an item without text ends at a blank line, the items around it do not
+        final var list = state.block() instanceof EmptyItem ? state.list().subList(0, state.list().size() - 1)
+                : state.list();
+        return result(Kind.BLANK, 0, 0, 0, 0, 0, State.within(list));
+    }
+
+    /// Finds the block of a line that is not blank and stands outside of front matter, fenced code and HTML.
+    private static Result outside(final String text, final State state, final boolean quoted) {
+        final var start = Start.of(text, state);
+        final var indented = start.indent() >= 4;
+        if (state.block() instanceof Table(final var columns) && !indented && !startsBlock(start.rest())) {
+            return content(Kind.TABLE_ROW, start, columns, new State(start.list(), state.block()));
+        }
+        if (indented && !state.open()) {
+            return result(Kind.INDENTED_CODE, 0, 0, start.at(), text.length(), 0, State.within(start.list()));
+        }
+        final var block = indented ? null : block(start, state, quoted);
+        return block != null ? block : paragraph(start, state);
+    }
+
+    /// Finds a block other than a paragraph that starts with at most three spaces; returns `null` if there is none.
+    /// What comes first here wins, such as an underline before a thematic break.
+    private static Result block(final Start start, final State state, final boolean quoted) {
+        final var after = State.within(start.list());
+        final var rest = start.rest();
+        final var fence = fence(start);
+        if (fence != null) {
+            return fence;
+        }
+        final var html = html(start, state.open());
+        if (html != null) {
+            return html;
+        }
+        final var heading = ATX.matcher(rest);
+        if (heading.matches()) {
+            return heading(start, heading.group(1).length());
+        }
+        if (followsParagraph(start, state) && isUnderline(rest)) {
+            return marker(Kind.UNDERLINE, start, rest.charAt(0) == '=' ? 1 : 2, after);
+        }
+        if (isBreak(rest)) {
+            return marker(Kind.BREAK, start, 0, after);
+        }
+        final var columns = state.cells();
+        if (columns > 0 && Tables.delimiter(rest) && Tables.cells(rest).size() == columns) {
+            return marker(Kind.TABLE_DELIMITER, start, columns, new State(start.list(), new Table(columns)));
+        }
+        final var item = item(start, state, quoted);
+        if (item != null) {
+            return item;
+        }
+        if (rest.startsWith(">")) {
+            return quote(start, state);
+        }
+        if (!state.open() && DEFINITION.matcher(rest).matches()) {
+            return content(Kind.DEFINITION, start, 0, after);
+        }
+        return null;
+    }
+
+    private static Result paragraph(final Start start, final State state) {
+        final var rest = start.rest();
         final var cells = Tables.hasPipe(rest) ? Tables.cells(rest).size() : 0;
+        final var block = state.block() instanceof Quote(final var inside, _) && inside.open()
+                ? new Quote(inside, cells) : new Paragraph(cells);
         // text that goes on with a paragraph belongs to its item or quote, however it is indented
-        return result(Kind.TEXT, at, at, at, end(text), 0, new State(false, '\0', 0, false, 0, true, cells, 0,
-                state.open() ? state.list() : list, false, false, state.lazy() ? state.quote() : null));
+        return content(Kind.TEXT, start, 0, new State(state.open() ? state.list() : start.list(), block));
+    }
+
+    /// Tells whether a line stands right below a paragraph and in the same list item; a line outside of the quote
+    /// that holds the paragraph does not.
+    private static boolean followsParagraph(final Start start, final State state) {
+        return state.block() instanceof Paragraph && start.list().size() == state.list().size();
+    }
+
+    /// Tells whether a line consists of `=` or of `-` only.
+    private static boolean isUnderline(final String rest) {
+        final var dashes = rest.substring(0, end(rest));
+        return dashes.chars().allMatch(c -> c == '=') || dashes.chars().allMatch(c -> c == '-');
     }
 
     /// Tells whether a line is a thematic break.
@@ -171,30 +202,40 @@ final class LineScanner {
         return BREAK.matcher(rest).matches();
     }
 
-    /// Finds the line that opens a fenced code block at an index; returns `null` if none does.
-    private static Result fence(final String text, final int at, final List<Integer> list) {
-        final var fence = FENCE.matcher(text).region(at, text.length());
+    /// Finds the line that opens a fenced code block; returns `null` if it does not.
+    private static Result fence(final Start start) {
+        final var text = start.text();
+        final var fence = FENCE.matcher(text).region(start.at(), text.length());
         if (!fence.matches() || fence.group(1).charAt(0) == '`' && fence.group(2).indexOf('`') >= 0) {
             return null;
         }
         final var length = fence.group(1).length();
-        final var info = at + length + indentation(fence.group(2));
-        return result(Kind.FENCE_OPEN, at, at + length, info, end(text), 0, new State(false,
-                fence.group(1).charAt(0), length, false, 0, false, 0, 0, list));
+        final var markerEnd = start.at() + length;
+        final var info = markerEnd + indentation(fence.group(2));
+        return result(Kind.FENCE_OPEN, start.at(), markerEnd, info, end(text), 0,
+                new State(start.list(), new Fence(fence.group(1).charAt(0), length)));
     }
 
-    /// Finds the first line of a block of HTML or of a comment at an index; returns `null` if none starts there.
-    private static Result html(final String text, final int at, final List<Integer> list, final State state) {
-        final var rest = text.substring(at);
+    /// Finds the first line of a block of HTML or of a comment; returns `null` if none starts there.
+    ///
+    /// @param start where the line starts
+    /// @param paragraph whether the line could go on with a paragraph, which not every tag interrupts
+    /// @return the line and the state after it, or `null`
+    private static Result html(final Start start, final boolean paragraph) {
+        final var rest = start.rest();
         if (rest.startsWith("<!--")) {
-            final var next = rest.indexOf("-->", 4) >= 0 ? 0 : 1;
-            return result(Kind.COMMENT, at, at, at, text.length(), 0, block(state, next, list));
+            return html(Kind.COMMENT, start, HtmlEnd.COMMENT_END, rest.indexOf("-->", 4) >= 0);
         }
         if (RAW_START.matcher(rest).lookingAt()) {
-            return result(Kind.HTML, at, at, at, text.length(), 0, block(state, raw(rest), list));
+            return html(Kind.HTML, start, HtmlEnd.END_TAG, RAW_END.matcher(rest).find());
         }
-        return startsHtml(rest, state.open())
-                ? result(Kind.HTML, at, at, at, text.length(), 0, block(state, 2, list)) : null;
+        return startsHtml(rest, paragraph) ? html(Kind.HTML, start, HtmlEnd.BLANK_LINE, false) : null;
+    }
+
+    private static Result html(final Kind kind, final Start start, final HtmlEnd end, final boolean ended) {
+        final var at = start.at();
+        final var next = ended ? State.within(start.list()) : new State(start.list(), new Html(end));
+        return result(kind, at, at, at, start.text().length(), 0, next);
     }
 
     /// Tells whether the content of a list item starts with a paragraph, not with a heading, a thematic break, a
@@ -204,116 +245,113 @@ final class LineScanner {
                 && !DEFINITION.matcher(content).matches();
     }
 
-    private static Result inFence(final String text, final State state) {
-        final var at = indentation(text);
-        final var indent = columns(text, at);
-        final var list = around(state, indent);
-
-        final var own = list.isEmpty() ? indent : indent - list.getLast();
-        var run = at;
-        while (run < text.length() && text.charAt(run) == state.fence()) {
-            run++;
-        }
-        if (own < 4 && run - at >= state.fenceLength() && text.substring(run).isBlank()) {
-            return result(Kind.FENCE_CLOSE, at, run, run, run, 0, block(state, 0, state.list()));
-        }
-        return result(Kind.FENCE_CODE, 0, 0, 0, text.length(), 0, state);
-    }
-
-    private static Result heading(final String text, final int at, final int level, final List<Integer> list,
-            final State state) {
-        final var marker = at + level;
-        var start = marker;
-        while (start < text.length() && (text.charAt(start) == ' ' || text.charAt(start) == '\t')) {
-            start++;
-        }
-        var title = text.substring(start);
+    private static Result heading(final Start start, final int level) {
+        final var text = start.text();
+        final var markerEnd = start.at() + level;
+        final var titleStart = indentation(text, markerEnd);
+        var title = text.substring(titleStart);
         final var closing = CLOSING.matcher(title);
         if (closing.find()) {
             title = title.substring(0, closing.start());
         }
-        final var end = start + title.stripTrailing().length();
-        return result(Kind.HEADING, at, marker, start, end, level, block(state, 0, list));
+        final var titleEnd = titleStart + title.stripTrailing().length();
+        return result(Kind.HEADING, start.at(), markerEnd, titleStart, titleEnd, level, State.within(start.list()));
     }
 
     /// Finds a list item, with the items its content starts with, and the fenced code block, the HTML or the quote
     /// after their markers; returns `null` if there is none.
-    private static Result item(final String text, final int at, final List<Integer> list, final State state,
-            final boolean quoted) {
-        final var end = end(text);
-        final var matcher = ITEM.matcher(text);
-        final var items = new ArrayList<Line>();
-        final var inner = new ArrayList<>(list);
-        // a paragraph goes on with a number other than 1 or an empty item, but not one in a quote or in an item
-        // before, whose content stands further right
-        final var paragraph = (state.paragraph() || state.item()) && !state.lazy()
-                && list.size() == state.list().size();
-        var content = at;
-        var column = columns(text, at);
-        var empty = false;
-        while (!empty && matcher.region(content, text.length()).lookingAt()
-                && (text.charAt(content) != text.charAt(end - 1) || !isBreak(text.substring(content)))) {
-            final var number = matcher.group(2);
-            final var marker = matcher.end(1);
-            empty = marker == end;
-            if (items.isEmpty() && paragraph && (empty || number != null && !number.equals("1"))) {
-                return null;
-            }
-            // the content of an empty item and of one that starts with indented code stands one space after the marker
-            final var spaces = empty || matcher.group(3).length() > 4 ? 1 : matcher.group(3).length();
-            column += marker - content + spaces;
-            inner.add(column);
-            final var start = Math.min(marker + spaces, text.length());
-            items.add(new Line(Kind.ITEM, content, marker, start, Math.max(start, end), column, null));
-            content = start;
-        }
-        if (items.isEmpty()) {
+    private static Result item(final Start start, final State state, final boolean quoted) {
+        final var text = start.text();
+        final var items = items(start);
+        if (items.isEmpty() || followsParagraph(start, state) && !interruptsParagraph(text, items.getFirst())) {
             return null;
         }
-        var first = empty ? null : fence(text, content, inner);
-        if (first == null && !empty) {
-            first = html(text, content, inner, BODY);
-        }
-        var next = first != null ? first.next() : new State(false, '\0', 0, false, 0, false, 0, 0, inner,
-                !empty && startsParagraph(text.substring(content)), empty, null);
-        if (first == null && !quoted && text.startsWith(">", content)) {
-            first = quote(text, content, BODY, inner);
-            next = new State(false, '\0', 0, false, 0, false, 0, 0, inner, first.next().lazy(), false,
-                    first.next().quote());
-        }
-        var line = first == null ? null : first.line();
+        final var list = new ArrayList<>(start.list());
+        items.forEach(item -> list.add(item.level()));
+        final var last = items.getLast();
+        final var content = last.markerEnd() == end(text) ? new Result(null, new State(list, new EmptyItem()))
+                : itemContent(new Start(text, last.contentStart(), list), quoted);
+        var line = content.line();
         for (final var item : items.reversed()) {
             line = item.with(line);
         }
-        return new Result(line, next);
+        return new Result(line, content.next());
     }
 
-    /// Returns the columns of the list items in whose content a column is.
-    private static List<Integer> around(final State state, final int column) {
-        return state.list().stream().takeWhile(content -> content <= column).toList();
+    /// Finds the list items that start right after each other on a line, the outermost first.
+    private static List<Line> items(final Start start) {
+        final var text = start.text();
+        final var end = end(text);
+        final var matcher = ITEM.matcher(text);
+        final var items = new ArrayList<Line>();
+        var at = start.at();
+        var column = columns(text, at);
+        var empty = false;
+        while (!empty && matcher.region(at, text.length()).lookingAt() && !isBreakAt(text, at, end)) {
+            final var markerEnd = matcher.end(1);
+            empty = markerEnd == end;
+            // the content of an empty item and of one that starts with indented code stands one space after the marker
+            final var spaces = empty || matcher.group(3).length() > 4 ? 1 : matcher.group(3).length();
+            column += markerEnd - at + spaces;
+            final var content = Math.min(markerEnd + spaces, text.length());
+            items.add(new Line(Kind.ITEM, at, markerEnd, content, Math.max(content, end), column, null));
+            at = content;
+        }
+        return items;
+    }
+
+    /// Tells whether a thematic break goes from an index to the end of a line. It starts and ends with the same
+    /// character, which is looked at first, so that a line of many markers is not read again for each of them.
+    private static boolean isBreakAt(final String text, final int at, final int end) {
+        return text.charAt(at) == text.charAt(end - 1) && isBreak(text.substring(at));
+    }
+
+    /// Tells whether an item ends the paragraph before it: not an empty one, nor one with a number other than 1.
+    private static boolean interruptsParagraph(final String text, final Line item) {
+        final var marker = text.substring(item.markerStart(), item.markerEnd());
+        return item.markerEnd() != end(text)
+                && (!Character.isDigit(marker.charAt(0)) || marker.equals("1.") || marker.equals("1)"));
+    }
+
+    /// Finds the fenced code block, the HTML or the quote that the content of a list item starts with; the line of
+    /// the result is `null` if it starts with something else.
+    private static Result itemContent(final Start content, final boolean quoted) {
+        final var fence = fence(content);
+        if (fence != null) {
+            return fence;
+        }
+        final var html = html(content, false);
+        if (html != null) {
+            return html;
+        }
+        final var rest = content.rest();
+        if (!quoted && rest.startsWith(">")) {
+            return quote(content, BODY);
+        }
+        return new Result(null, startsParagraph(rest) ? new State(content.list(), new Paragraph(0))
+                : State.within(content.list()));
     }
 
     /// Finds the content of a quote, after all its markers; a link reference definition in it counts as one.
-    private static Result quote(final String text, final int at, final State state, final List<Integer> list) {
-        var content = at;
-        var next = at;
+    private static Result quote(final Start start, final State state) {
+        final var text = start.text();
+        var content = start.at();
+        var next = start.at();
         while (next < text.length() && text.charAt(next) == '>') {
             content = next + 1;
             if (content < text.length() && text.charAt(content) == ' ') {
                 content++;
             }
-            next = content;
-            while (next < text.length() && (text.charAt(next) == ' ' || text.charAt(next) == '\t')) {
-                next++;
-            }
+            next = indentation(text, content);
         }
-        final var goesOn = state.quote() != null && list.equals(state.list());
+        final var before = state.block() instanceof Quote(final var inside, _) && start.list().equals(state.list())
+                ? inside : BODY;
         // a tab reaches to a column of the whole line
         final var indentation = " ".repeat(columns(text, next) - columns(text, content));
-        final var inner = scan(indentation + text.substring(next), goesOn ? state.quote() : BODY, true);
+        final var inner = scan(indentation + text.substring(next), before, true);
         final var kind = inner.line().kind() == Kind.DEFINITION ? Kind.DEFINITION : Kind.QUOTE;
-        return result(kind, at, content, content, end(text), 0, new State(false, '\0', 0, false, 0, false, 0, 0, list,
-                false, false, inner.next()));
+        return result(kind, start.at(), content, content, end(text), 0,
+                new State(start.list(), new Quote(inner.next(), 0)));
     }
 
     /// Tells whether a line starts a block of its own, which ends a table.
@@ -322,12 +360,6 @@ final class LineScanner {
                 || isBreak(rest) || ITEM.matcher(rest).lookingAt() || rest.startsWith("<!--")
                 || startsHtml(rest, false);
     }
-
-    /// Returns the state of HTML after a line of a block that runs to an end tag.
-    private static int raw(final String text) {
-        return RAW_END.matcher(text).find() ? 0 : 3;
-    }
-
 
     private static boolean startsHtml(final String rest, final boolean paragraph) {
         final var tag = TAG.matcher(rest);
@@ -340,9 +372,20 @@ final class LineScanner {
         return !paragraph && COMPLETE_TAG.matcher(rest).matches();
     }
 
-    /// Returns the state after a line that leaves no paragraph open.
-    private static State block(final State state, final int html, final List<Integer> list) {
-        return new State(false, '\0', 0, false, html, false, 0, 0, list);
+    /// Returns a line that is content from its first to its last character.
+    private static Result whole(final Kind kind, final String text, final State next) {
+        return result(kind, 0, 0, 0, text.length(), 0, next);
+    }
+
+    /// Returns a line that is nothing but a marker.
+    private static Result marker(final Kind kind, final Start start, final int level, final State next) {
+        final var end = end(start.text());
+        return result(kind, start.at(), end, end, end, level, next);
+    }
+
+    /// Returns a line without a marker.
+    private static Result content(final Kind kind, final Start start, final int level, final State next) {
+        return result(kind, start.at(), start.at(), start.at(), end(start.text()), level, next);
     }
 
     private static Result result(final Kind kind, final int markerStart, final int markerEnd, final int contentStart,
@@ -357,7 +400,11 @@ final class LineScanner {
     /// @param text the line
     /// @return the index; the length of the line if it is blank
     static int indentation(final String text) {
-        var at = 0;
+        return indentation(text, 0);
+    }
+
+    private static int indentation(final String text, final int from) {
+        var at = from;
         while (at < text.length() && (text.charAt(at) == ' ' || text.charAt(at) == '\t')) {
             at++;
         }
@@ -445,35 +492,45 @@ final class LineScanner {
         TEXT
     }
 
-    /// Where a line starts: in front matter, a fenced code block, an HTML block or comment, after a paragraph, in a
-    /// table or in a list item.
+    /// Where the text of a line, or of the content of a list item, starts.
     ///
-    /// @param start whether the line is the first one of the text
-    /// @param fence the character of the open fence, `\0` outside of a fenced code block
-    /// @param fenceLength the number of characters of the open fence
-    /// @param frontMatter whether the line is inside front matter
-    /// @param html 1 inside an HTML comment, 2 inside a block of HTML that ends at a blank line, 3 inside one that
-    ///     ends with an end tag, such as `</pre>`, 0 otherwise
-    /// @param paragraph whether the line before is a line of a paragraph
-    /// @param cells the number of cells of the line before, if it is a line of a paragraph with pipes
-    /// @param table the number of columns of the table the line may continue, 0 outside of a table
+    /// @param text the line
+    /// @param at the index of the first character that is neither a space nor a tab
+    /// @param list the columns of the contents of the list items in whose content it stands, the innermost last
+    private record Start(String text, int at, List<Integer> list) {
+
+        /// Finds the start of a line.
+        static Start of(final String text, final State state) {
+            final var at = indentation(text);
+            final var column = columns(text, at);
+            return new Start(text, at, state.list().stream().takeWhile(content -> content <= column).toList());
+        }
+
+        /// Returns the line from its start on.
+        String rest() {
+            return this.text.substring(this.at);
+        }
+
+        /// Returns how many columns the line is indented in its list item.
+        int indent() {
+            return columns(this.text, this.at) - (this.list.isEmpty() ? 0 : this.list.getLast());
+        }
+    }
+
+    /// Where a line starts: in which list items and in which block.
+    ///
     /// @param list the columns of the contents of the list items around the line, the innermost last
-    /// @param item whether the line before is the first one of a list item and starts a paragraph
-    /// @param empty whether the line before is the first one of a list item and has nothing but markers
-    /// @param quote the state inside the quote that the line before belongs to, `null` outside of a quote
-    record State(boolean start, char fence, int fenceLength, boolean frontMatter, int html, boolean paragraph,
-            int cells, int table, List<Integer> list, boolean item, boolean empty, State quote)
-            implements Highlighter.State {
+    /// @param block the block that the line before leaves open
+    record State(List<Integer> list, Block block) implements Highlighter.State {
 
         /// Copies the columns.
         State {
             list = List.copyOf(list);
         }
 
-        /// Creates the state after any line but the first one of a list item and those of a quote.
-        State(final boolean start, final char fence, final int fenceLength, final boolean frontMatter, final int html,
-                final boolean paragraph, final int cells, final int table, final List<Integer> list) {
-            this(start, fence, fenceLength, frontMatter, html, paragraph, cells, table, list, false, false, null);
+        /// Creates the state after a line that leaves nothing open but the list items around it.
+        private static State within(final List<Integer> list) {
+            return new State(list, new None());
         }
 
         /// Returns the column of the content of the innermost list item around the line before that starts further left
@@ -489,20 +546,90 @@ final class LineScanner {
         ///
         /// @return `true` if it would
         boolean lazy() {
-            return this.quote != null && this.quote.open();
+            return this.block instanceof Quote(final var inside, _) && inside.open();
         }
 
         /// Tells whether text on the line would go on with a paragraph.
         ///
         /// @return `true` if it would
         boolean open() {
-            return this.paragraph || this.item || lazy();
+            return this.block instanceof Paragraph || lazy();
         }
 
-        private State with(final boolean newStart, final boolean newFrontMatter, final List<Integer> newList) {
-            return new State(newStart, this.fence, this.fenceLength, newFrontMatter, this.html, this.paragraph,
-                    this.cells, this.table, newList);
+        /// Returns the number of cells of the line before, if it may be the header of a table.
+        private int cells() {
+            return switch (this.block) {
+                case Paragraph(final var cells) -> cells;
+                case Quote(_, final var cells) -> cells;
+                default -> 0;
+            };
         }
+    }
+
+    /// The block that a line leaves open for the next one.
+    sealed interface Block {
+    }
+
+    /// No open block.
+    private record None() implements Block {
+    }
+
+    /// The start of a text, where front matter may start.
+    private record TextStart() implements Block {
+    }
+
+    /// Front matter.
+    private record FrontMatter() implements Block {
+    }
+
+    /// A fenced code block.
+    ///
+    /// @param character the character of the open fence
+    /// @param length the number of characters of the open fence
+    private record Fence(char character, int length) implements Block {
+    }
+
+    /// A block of HTML or an HTML comment.
+    ///
+    /// @param end what ends it
+    private record Html(HtmlEnd end) implements Block {
+    }
+
+    /// A paragraph.
+    ///
+    /// @param cells the number of cells of its last line, 0 if that has no pipes
+    private record Paragraph(int cells) implements Block {
+    }
+
+    /// A table.
+    ///
+    /// @param columns the number of its columns
+    private record Table(int columns) implements Block {
+    }
+
+    /// A list item that has nothing but its marker yet.
+    private record EmptyItem() implements Block {
+    }
+
+    /// A quote.
+    ///
+    /// @param inside the state inside the quote
+    /// @param cells the number of cells of the line before, if it goes on with a paragraph of the quote without `>`
+    ///     and has pipes
+    private record Quote(State inside, int cells) implements Block {
+    }
+
+    /// What ends a block of HTML.
+    private enum HtmlEnd {
+
+        /// The end of a comment.
+        COMMENT_END,
+
+        /// The next blank line.
+        BLANK_LINE,
+
+        /// An end tag, such as `</pre>`.
+        END_TAG
     }
 
     /// What a line is, with the parts the other classes need.

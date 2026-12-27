@@ -87,6 +87,10 @@ final class JsonPath {
                 default -> started(frame);
             }
         }
+        return written(frames);
+    }
+
+    private static String written(final Deque<Frame> frames) {
         final var path = new StringBuilder("$");
         for (final var frame : frames) {
             if (frame.object && frame.name != null) {

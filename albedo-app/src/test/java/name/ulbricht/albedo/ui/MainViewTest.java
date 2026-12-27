@@ -3,6 +3,7 @@ package name.ulbricht.albedo.ui;
 import static name.ulbricht.albedo.FxTesting.await;
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -54,7 +55,6 @@ import javafx.scene.layout.Region;
 import javafx.scene.shape.SVGPath;
 
 import name.ulbricht.albedo.Messages;
-
 import name.ulbricht.albedo.core.language.LanguageRegistry;
 import name.ulbricht.albedo.core.language.Plugin;
 import name.ulbricht.albedo.core.language.PluginProblem;
@@ -97,6 +97,40 @@ final class MainViewTest {
     // longer than the pause of the zoom between two steps
     private static final long PAUSE = 150;
 
+    // a language that fails at everything it may bring
+    private static final Language BROKEN = new Language() {
+
+        @Override
+        public String id() {
+            return "broken";
+        }
+
+        @Override
+        public String displayName() {
+            return "Broken";
+        }
+
+        @Override
+        public Set<String> extensions() {
+            return Set.of("broken");
+        }
+
+        @Override
+        public Optional<Validator> validator() {
+            throw new IllegalStateException("broken (expected by the test)");
+        }
+
+        @Override
+        public Optional<Formatter> formatter() {
+            throw new IllegalStateException("broken (expected by the test)");
+        }
+
+        @Override
+        public List<LanguageCommand> commands() {
+            throw new IllegalStateException("broken (expected by the test)");
+        }
+    };
+
     private final TaskService tasks = new TaskService();
     private DiskWatcher watcher;
     private MainView window;
@@ -131,13 +165,12 @@ final class MainViewTest {
         assertTrue(onFx(notice::isVisible), "the notice is shown");
         assertFalse(onFx(() -> this.window.root().lookup(".status-notice").isVisible()), "no notice without problems");
 
-        onFx(() -> {
+        runOnFx(() -> {
             new Scene(window.root());
             notice.getOnMouseClicked().handle(null);
             menu(window, "menu.help").getItems().stream()
                     .filter(item -> Messages.get("menu.help.plugins").equals(item.getText()))
                     .findFirst().orElseThrow().fire();
-            return null;
         });
         assertEquals(List.of(PluginsViewModel.Filter.NOT_LOADED, PluginsViewModel.Filter.ALL),
                 requests.stream().map(PluginsDialog.Request::filter).toList(),
@@ -165,20 +198,16 @@ final class MainViewTest {
         settings.session(new Session(Optional.empty(), List.of(file), Optional.of(file), Map.of(file, "gone")));
         final var model = onFx(() -> new MainViewModel(settings,
                 new LanguageRegistry(List.of(TestLanguage.of("alpha"))), this.tasks, this.watcher));
-        onFx(() -> {
-            model.restore();
-            return null;
-        });
+        runOnFx(() -> model.restore());
         eventually("the file is open", () -> model.tabs().tabs().size() == 1);
         final var session = onFx(() -> model.session(model.tabs().tabs(), null));
         assertEquals(Map.of(file, "gone"), session.languages());
 
         // also under another name
         final var renamed = file.resolveSibling("other.gone");
-        onFx(() -> {
+        runOnFx(() -> {
             model.tabs().moved(file, renamed);
             model.moved(file, renamed);
-            return null;
         });
         assertEquals(Map.of(renamed, "gone"), onFx(() -> model.session(model.tabs().tabs(), null)).languages());
     }
@@ -194,29 +223,25 @@ final class MainViewTest {
         onFx(() -> this.window.tabs().newFile());
         eventually("a new file is not in the tree", () -> selected() == null);
 
-        onFx(() -> {
-            this.window.tabs().pane().getSelectionModel().select(0);
-            return null;
-        });
+        runOnFx(() -> this.window.tabs().pane().getSelectionModel().select(0));
         eventually("the file of the first tab again", () -> inside.toAbsolutePath().equals(selected()));
 
         // saved under the same name in another folder: the name stays, the file changes; the tab shows it with its
         // next change
         final var other = Files.createDirectory(this.directory.resolve("other")).resolve("notes.txt");
-        onFx(() -> {
+        runOnFx(() -> {
             final var tabs = this.window.tabs();
             final var tab = tabs.selectedProperty().get();
             tab.document().savedAs(other);
             final var current = tab.document().lineSeparator();
             tabs.changeLineSeparator(tab, Arrays.stream(LineSeparator.values())
                     .filter(separator -> separator != current).findFirst().orElseThrow());
-            return null;
         });
         eventually("a file outside of the folder is not in the tree", () -> selected() == null);
     }
 
     @Test
-    void quickOpenOpensAFileOfTheFolderAtALineAndGoToLineUsesIt() throws Exception {
+    void quickOpenOpensAFileOfTheFolderAtALine() throws Exception {
         final var folder = Files.createDirectory(this.directory.resolve("folder"));
         final var file = Files.writeString(Files.createDirectory(folder.resolve("src")).resolve("main.alpha"),
                 "a\nb\nc\nd");
@@ -231,33 +256,40 @@ final class MainViewTest {
         assertTrue(onFx(layer::isVisible), "Go to File shows Quick Open");
         final var field = (TextField) onFx(() -> layer.lookup(".quick-open-field"));
         final var list = onFx(() -> (ListView<?>) layer.lookup(".quick-open-list"));
-        onFx(() -> {
-            field.setText("main:3");
-            return null;
-        });
+        runOnFx(() -> field.setText("main:3"));
         eventually("the folder is indexed", () -> !list.getItems().isEmpty()
                 && list.getItems().getFirst() instanceof QuickOpenViewModel.FileRow);
-        onFx(() -> {
-            key(field, KeyCode.ENTER);
-            return null;
-        });
+        runOnFx(() -> key(field, KeyCode.ENTER));
         assertFalse(onFx(layer::isVisible), "Enter hides Quick Open");
         eventually("the file is open", () -> this.window.tabs().tabs().size() == 1);
         final var tab = onFx(() -> this.window.tabs().selectedProperty().get());
         assertEquals(file.toAbsolutePath(), tab.document().path().orElseThrow().toAbsolutePath());
         // the paragraphs count from 0
         assertEquals(2, onFx(() -> tab.editor().area().getCaretPosition().index()), "the caret is on line 3");
+    }
 
-        final var text = onFx(() -> {
-            item("menu.edit", "menu.edit.goToLine").fire();
-            return field.getText();
+    @Test
+    void goToLineShowsQuickOpenWithTheLineOfTheCaret() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("main.alpha"), "a\nb\nc\nd");
+        await(onFx(() -> this.window.tabs().open(List.of(file))));
+        final var layer = onFx(() -> {
+            new Scene(this.window.root());
+            // without a skin the split pane has no children to look up
+            this.window.root().applyCss();
+            this.window.tabs().selectedProperty().get().editor().moveTo(2, 0);
+            item("menu.file", "menu.file.quickOpen").fire();
+            return this.window.root().lookup(".quick-open-layer");
         });
-        assertEquals(":3", text, "Go to Line shows Quick Open with a colon and the line of the caret");
-        assertTrue(onFx(layer::isVisible));
-        onFx(() -> {
+        final var field = (TextField) onFx(() -> layer.lookup(".quick-open-field"));
+        runOnFx(() -> {
+            // what was looked for before does not stay
+            field.setText("main:1");
             key(field, KeyCode.ESCAPE);
-            return null;
+            item("menu.edit", "menu.edit.goToLine").fire();
         });
+        assertEquals(":3", onFx(field::getText), "a colon and the line of the caret");
+        assertTrue(onFx(layer::isVisible));
+        runOnFx(() -> key(field, KeyCode.ESCAPE));
         assertFalse(onFx(layer::isVisible), "Escape hides Quick Open");
     }
 
@@ -280,17 +312,59 @@ final class MainViewTest {
         final var file = Files.writeString(this.directory.resolve("text.alpha"), "text");
         await(onFx(() -> this.window.tabs().open(List.of(file))));
         assertTrue(onFx(compare::isDisable), "no unsaved changes");
-        onFx(() -> {
-            this.window.tabs().selectedProperty().get().editor().area().appendText(" more");
-            return null;
-        });
+        runOnFx(() -> this.window.tabs().selectedProperty().get().editor().area().appendText(" more"));
         assertFalse(onFx(compare::isDisable), "unsaved changes");
         onFx(() -> this.window.tabs().newFile().editor().area().appendText("new"));
         assertTrue(onFx(compare::isDisable), "no file");
     }
 
     @Test
-    void theFilesAndFoldersUsedLastAreOfferedInTheFileMenuAndOnTheWelcomePage() throws Exception {
+    void theFoldersUsedLastAreOfferedInTheFileMenuAndOnTheWelcomePage() throws Exception {
+        final var recent = recentFolders();
+        assertEquals(List.of(recent.project().toString(), recent.gone().toString(), "",
+                Messages.get("menu.file.recent.clear")), onFx(() -> texts(recent.folders())));
+        // the welcome page checks which entries still exist as soon as it is shown
+        assertEquals(List.of("project", "gone"),
+                onFx(() -> links(recent.window()).stream().map(Hyperlink::getText).toList()));
+        eventually("the folder that is gone is marked", () -> links(recent.window()).stream()
+                .filter(link -> link.getStyleClass().contains("recent-missing")).count() == 1);
+        assertTrue(onFx(() -> recent.folders().getItems().get(1).getStyleClass().contains("recent-missing")));
+
+        // a click on an entry that is gone removes it
+        runOnFx(() -> recent.folders().getItems().get(1).fire());
+        assertEquals(List.of(recent.project()), recent.store().recentFolders().paths());
+    }
+
+    @Test
+    void theFilesUsedLastAreOfferedInTheFileMenuUntilTheListIsCleared() throws Exception {
+        final var recent = recentFolders();
+        final var files = onFx(() -> submenu(recent.window(), "menu.file.recentFiles"));
+        assertTrue(onFx(files::isDisable), "no file was used yet");
+        final var file = Files.writeString(this.directory.resolve("notes.alpha"), "notes");
+        await(onFx(() -> recent.window().tabs().open(List.of(file))));
+        assertFalse(onFx(files::isDisable), "a file was opened");
+        assertEquals(Messages.format("recent.file", "notes.alpha", this.directory),
+                onFx(() -> files.getItems().getFirst().getText()));
+        assertEquals(List.of(file), recent.store().recentFiles().paths(), "kept in the settings");
+        runOnFx(() -> files.getItems().getLast().fire());
+        assertTrue(onFx(files::isDisable), "the list was cleared");
+        assertEquals(List.of(), recent.store().recentFiles().paths());
+    }
+
+    @Test
+    void theFileMenuMarksAFolderDeletedMeanwhile() throws Exception {
+        final var recent = recentFolders();
+        eventually("the folder that was gone at the start is marked",
+                () -> recent.folders().getItems().get(1).getStyleClass().contains("recent-missing"));
+        Files.delete(recent.project());
+        // the File menu checks before a submenu opens, because an open submenu keeps showing its old items
+        runOnFx(() -> menu(recent.window(), "menu.file").getOnShowing().handle(new Event(Menu.ON_SHOWING)));
+        eventually("the folder deleted meanwhile is marked",
+                () -> recent.folders().getItems().getFirst().getStyleClass().contains("recent-missing"));
+    }
+
+    /// Opens a window whose settings know two folders used last, of which one is gone.
+    private RecentFolders recentFolders() throws Exception {
         final var store = new SettingsStore(InMemoryPreferences.root());
         final var project = Files.createDirectory(this.directory.resolve("project"));
         final var gone = this.directory.resolve("gone");
@@ -298,47 +372,11 @@ final class MainViewTest {
         store.recentFolders().add(project);
         final var window = onFx(() -> MainView.load(store, new LanguageRegistry(List.of(TestLanguage.of("alpha"))),
                 this.tasks, this.watcher));
-        final var files = onFx(() -> submenu(window, "menu.file.recentFiles"));
-        final var folders = onFx(() -> submenu(window, "menu.file.recentFolders"));
-        assertTrue(onFx(files::isDisable), "no file was used yet");
-        assertEquals(List.of(project.toString(), gone.toString(), "", Messages.get("menu.file.recent.clear")),
-                onFx(() -> texts(folders)));
+        return new RecentFolders(store, project, gone, window,
+                onFx(() -> submenu(window, "menu.file.recentFolders")));
+    }
 
-        // the welcome page checks which entries still exist as soon as it is shown
-        assertEquals(List.of("project", "gone"),
-                onFx(() -> links(window).stream().map(Hyperlink::getText).toList()));
-        eventually("the folder that is gone is marked", () -> links(window).stream()
-                .filter(link -> link.getStyleClass().contains("recent-missing")).count() == 1);
-        assertTrue(onFx(() -> folders.getItems().get(1).getStyleClass().contains("recent-missing")));
-
-        final var file = Files.writeString(this.directory.resolve("notes.alpha"), "notes");
-        await(onFx(() -> window.tabs().open(List.of(file))));
-        assertFalse(onFx(files::isDisable), "a file was opened");
-        assertEquals(Messages.format("recent.file", "notes.alpha", this.directory),
-                onFx(() -> files.getItems().getFirst().getText()));
-        assertEquals(List.of(file), store.recentFiles().paths(), "kept in the settings");
-
-        // a click on an entry that is gone removes it
-        onFx(() -> {
-            folders.getItems().get(1).fire();
-            return null;
-        });
-        assertEquals(List.of(project), store.recentFolders().paths());
-        onFx(() -> {
-            files.getItems().getLast().fire();
-            return null;
-        });
-        assertTrue(onFx(files::isDisable), "the list was cleared");
-        assertEquals(List.of(), store.recentFiles().paths());
-
-        // the File menu checks before a submenu opens, because an open submenu keeps showing its old items
-        Files.delete(project);
-        onFx(() -> {
-            menu(window, "menu.file").getOnShowing().handle(new Event(Menu.ON_SHOWING));
-            return null;
-        });
-        eventually("the folder deleted meanwhile is marked",
-                () -> folders.getItems().getFirst().getStyleClass().contains("recent-missing"));
+    private record RecentFolders(SettingsStore store, Path project, Path gone, MainView window, Menu folders) {
     }
 
     @Test
@@ -373,26 +411,31 @@ final class MainViewTest {
     }
 
     @Test
-    void appliedSettingsAreUsedAndKept() throws Exception {
+    void theStoredSettingsAreUsedAtOnce() throws Exception {
         final var store = new SettingsStore(InMemoryPreferences.root());
         final var stored = new EditorSettings(Optional.of(LineSeparator.CR), OptionalInt.of(6), IndentChoice.TABS,
                 Optional.empty(), OptionalDouble.of(18));
         store.editorSettings(stored);
         final var model = onFx(() -> new MainViewModel(store, new LanguageRegistry(List.of(TestLanguage.of("alpha"))),
                 this.tasks, this.watcher));
-        assertEquals(stored, onFx(() -> model.tabs().editorSettings()), "the stored settings are used at once");
-
+        assertEquals(stored, onFx(() -> model.tabs().editorSettings()));
+        assertEquals(stored, onFx(model::settingsValues).editor());
         final var pages = onFx(model::formatLanguages);
         assertEquals(List.of("alpha"), pages.stream().map(SettingsDialog.LanguagePage::id).toList());
         assertEquals(List.of(TestLanguage.UPPER, TestLanguage.WIDTH), pages.getFirst().options());
-        final var current = onFx(model::settingsValues);
-        assertEquals(stored, current.editor());
+    }
 
+    @Test
+    void appliedSettingsAreUsedAndKept() throws Exception {
+        final var store = new SettingsStore(InMemoryPreferences.root());
+        store.editorSettings(new EditorSettings(Optional.of(LineSeparator.CR), OptionalInt.of(6), IndentChoice.TABS,
+                Optional.empty(), OptionalDouble.of(18)));
+        final var model = onFx(() -> new MainViewModel(store, new LanguageRegistry(List.of(TestLanguage.of("alpha"))),
+                this.tasks, this.watcher));
         final var upper = FormatSettings.defaults().with(TestLanguage.UPPER, true);
-        onFx(() -> {
+        runOnFx(() -> {
             model.applySettings(new SettingsDialog.Values(EditorSettings.DEFAULTS, Theme.DARK, true, false,
                     Map.of("alpha", upper)));
-            return null;
         });
         assertEquals(EditorSettings.DEFAULTS, store.editorSettings());
         assertEquals(EditorSettings.DEFAULTS, onFx(() -> model.tabs().editorSettings()));
@@ -454,7 +497,7 @@ final class MainViewTest {
     @Test
     // the headless platform of JavaFX cannot map a character to a key, which a shortcut such as Ctrl++ needs
     @DisabledIfSystemProperty(named = "glass.platform", matches = "Headless", disabledReason = "no key for a character")
-    void theViewMenuFollowsItsKeysAndTheMouseWheel() throws Exception {
+    void theViewMenuFollowsItsKeys() throws Exception {
         final var size = EditorView.defaultFont().getSize();
         final var seen = onFx(() -> {
             new Scene(this.window.root());
@@ -474,8 +517,16 @@ final class MainViewTest {
             return result;
         });
         assertEquals(List.of(true, true, tenths(size * 1.1), tenths(size)), seen);
+    }
 
-        final var area = onFx(() -> this.window.tabs().selectedProperty().get().editor().area());
+    @Test
+    void theMouseWheelAndATouchpadZoomStepByStep() throws Exception {
+        final var size = EditorView.defaultFont().getSize();
+        final var area = onFx(() -> {
+            new Scene(this.window.root());
+            this.window.root().applyCss();
+            return this.window.tabs().newFile().editor().area();
+        });
         final var zoomed = new ArrayList<Long>();
         // a touchpad: parts of lines are added up to a step, a step is not followed at once by the next, and
         // scrolling on after the gesture does nothing
@@ -514,12 +565,11 @@ final class MainViewTest {
     }
 
     @Test
-    void theBarOnTheLeftShowsTheFolderOrTheSearchAndHidesTheSide() throws Exception {
+    void theBarOnTheLeftHidesAndShowsTheSide() throws Exception {
         final var store = new SettingsStore(InMemoryPreferences.root());
         final var registry = new LanguageRegistry(List.of(TestLanguage.of("alpha")));
         final var window = onFx(() -> MainView.load(store, registry, this.tasks, this.watcher));
         final var folderButton = onFx(() -> activity(window, 0));
-        final var searchButton = onFx(() -> activity(window, 1));
         assertEquals(List.of(true, false, true, 2), onFx(() -> side(window)),
                 "the folder is shown, the search needs one");
 
@@ -530,7 +580,13 @@ final class MainViewTest {
                 this.watcher))), "hidden on the next start");
         click(folderButton);
         assertEquals(List.of(true, false, true, 2), onFx(() -> side(window)), "another click shows it again");
+    }
 
+    @Test
+    void theBarOnTheLeftShowsTheSearchInPlaceOfTheFolder() throws Exception {
+        final var window = this.window;
+        final var folderButton = onFx(() -> activity(window, 0));
+        final var searchButton = onFx(() -> activity(window, 1));
         final var folder = Files.createDirectory(this.directory.resolve("folder"));
         await(onFx(() -> window.tree().open(folder)));
         click(searchButton);
@@ -559,10 +615,7 @@ final class MainViewTest {
         await(onFx(() -> window.tree().open(folder)));
         assertEquals(List.of(false, false, false, 2), onFx(() -> side(window)), "the structure stays");
         assertTrue(onFx(structureButton::isSelected));
-        onFx(() -> {
-            window.search().open();
-            return null;
-        });
+        runOnFx(() -> window.search().open());
         assertEquals(List.of(false, true, false, 2), onFx(() -> side(window)), "the search takes its place");
         assertFalse(onFx(structureButton::isSelected));
         click(structureButton);
@@ -573,10 +626,7 @@ final class MainViewTest {
     @Test
     void theProblemsTakeTheSideFromTheStructureAndGiveItToTheFolder() throws Exception {
         click(onFx(() -> activity(this.window, 2)));
-        onFx(() -> {
-            item("menu.view", "menu.view.problems").fire();
-            return null;
-        });
+        runOnFx(() -> item("menu.view", "menu.view.problems").fire());
         assertEquals(List.of(false, true), onFx(() -> List.of(activity(this.window, 2).isSelected(),
                 activity(this.window, 3).isSelected())));
         assertEquals(List.of(false, true), onFx(() -> List.of(sideNode(this.window, ".outline-view").isVisible(),
@@ -602,21 +652,14 @@ final class MainViewTest {
         });
         assertEquals(List.of(false, false, false, false, true), editItems(), "nothing to undo, nothing selected");
         onFx(() -> editor.area().insertText(TextPos.ZERO, "text", StyleAttributeMap.EMPTY));
-        onFx(() -> {
-            editor.area().selectAll();
-            return null;
-        });
+        runOnFx(() -> editor.area().selectAll());
         assertEquals(List.of(true, false, true, true, true), editItems());
-        onFx(() -> {
-            item("menu.edit", "menu.edit.undo").fire();
-            return null;
-        });
+        runOnFx(() -> item("menu.edit", "menu.edit.undo").fire());
         assertEquals(List.of(false, true), editItems().subList(0, 2), "undone");
-        onFx(() -> {
+        runOnFx(() -> {
             item("menu.edit", "menu.edit.redo").fire();
             editor.area().selectAll();
             editor.area().setEditable(false);
-            return null;
         });
         assertEquals(List.of(false, true, false), editItems().subList(2, 5), "a text that cannot be edited");
         onFx(() -> this.window.tabs().newFile());
@@ -631,40 +674,8 @@ final class MainViewTest {
 
     @Test
     void aLanguageThatFailsLeavesTheMenusWithoutItsFeatures() throws Exception {
-        final var broken = new Language() {
-
-            @Override
-            public String id() {
-                return "broken";
-            }
-
-            @Override
-            public String displayName() {
-                return "Broken";
-            }
-
-            @Override
-            public Set<String> extensions() {
-                return Set.of("broken");
-            }
-
-            @Override
-            public Optional<Validator> validator() {
-                throw new IllegalStateException("broken (expected by the test)");
-            }
-
-            @Override
-            public Optional<Formatter> formatter() {
-                throw new IllegalStateException("broken (expected by the test)");
-            }
-
-            @Override
-            public List<LanguageCommand> commands() {
-                throw new IllegalStateException("broken (expected by the test)");
-            }
-        };
         final var window = onFx(() -> MainView.load(new SettingsStore(InMemoryPreferences.root()),
-                new LanguageRegistry(List.of(broken)), this.tasks, this.watcher));
+                new LanguageRegistry(List.of(BROKEN)), this.tasks, this.watcher));
         final var file = Files.writeString(this.directory.resolve("a.broken"), "text");
         await(onFx(() -> window.tabs().open(List.of(file))));
         assertEquals(1, onFx(() -> window.tabs().tabs().size()));
@@ -681,17 +692,13 @@ final class MainViewTest {
         final var sideBar = (CheckMenuItem) onFx(() -> item("menu.view", "menu.view.side"));
         final var folder = onFx(() -> item("menu.view", "menu.view.folder"));
         assertTrue(onFx(sideBar::isSelected), "shown on the first start");
-        onFx(() -> {
+        runOnFx(() -> {
             // the menu ticks the item itself before it runs it
             sideBar.setSelected(false);
             sideBar.fire();
-            return null;
         });
         assertEquals(List.of(false, false, true, 1), onFx(() -> side(this.window)));
-        onFx(() -> {
-            folder.fire();
-            return null;
-        });
+        runOnFx(() -> folder.fire());
         assertEquals(List.of(true, false, true, 2), onFx(() -> side(this.window)), "the folder brings the side back");
         assertTrue(onFx(sideBar::isSelected));
     }
@@ -703,18 +710,16 @@ final class MainViewTest {
                 .getItems().getLast());
         assertFalse(onFx(log::isSelected), "hidden on the start");
         assertEquals(1, onFx(() -> editors.getItems().size()));
-        onFx(() -> {
+        runOnFx(() -> {
             // the menu ticks the item itself before it runs it
             log.setSelected(true);
             log.fire();
-            return null;
         });
         final var view = (Parent) onFx(() -> editors.getItems().getLast());
         assertTrue(view.getStyleClass().contains("log-pane"));
-        onFx(() -> {
+        runOnFx(() -> {
             // the button of the view closes it, which the menu follows
             ((Button) ((Parent) view.getChildrenUnmodifiable().getFirst()).getChildrenUnmodifiable().getLast()).fire();
-            return null;
         });
         assertEquals(1, onFx(() -> editors.getItems().size()));
         assertFalse(onFx(log::isSelected));
@@ -725,10 +730,9 @@ final class MainViewTest {
         final var notice = (Label) onFx(() -> this.window.root().lookup(".status-notice"));
         Log.application().error("test", "expected by the test");
         eventually("noticed", () -> Messages.get("status.log").equals(notice.getText()));
-        onFx(() -> {
+        runOnFx(() -> {
             notice.fireEvent(new MouseEvent(MouseEvent.MOUSE_CLICKED, 1, 1, 1, 1, MouseButton.PRIMARY, 1, false,
                     false, false, false, true, false, false, true, false, true, null));
-            return null;
         });
         assertTrue(onFx(() -> ((CheckMenuItem) item("menu.view", "menu.view.log")).isSelected()));
         assertEquals("", onFx(notice::getText), "seen");
@@ -749,10 +753,7 @@ final class MainViewTest {
     }
 
     private static void click(final ToggleButton button) throws Exception {
-        onFx(() -> {
-            button.fire();
-            return null;
-        });
+        runOnFx(() -> button.fire());
     }
 
     /// Returns a button of the bar on the left; called on the JavaFX thread.
@@ -802,10 +803,7 @@ final class MainViewTest {
         assertEquals(kept, onFx(() -> new MainViewModel(store, registry, this.tasks, this.watcher)
                 .tabs().viewSettings()), "used again on the next start");
 
-        onFx(() -> {
-            model.resetZoom();
-            return null;
-        });
+        runOnFx(() -> model.resetZoom());
         assertEquals(ViewSettings.DEFAULT_ZOOM, store.viewSettings().zoom());
     }
 
@@ -822,10 +820,7 @@ final class MainViewTest {
         });
         await(onFx(() -> this.window.tabs().compareWithFile(tab)));
         assertFalse(onFx(() -> tab.editor().area().isWrapText()), "next to the file");
-        onFx(() -> {
-            tab.comparison().orElseThrow().close();
-            return null;
-        });
+        runOnFx(() -> tab.comparison().orElseThrow().close());
         assertTrue(onFx(() -> tab.editor().area().isWrapText()), "after the comparison");
     }
 

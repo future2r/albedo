@@ -153,13 +153,7 @@ final class MainViewModel {
                 this.sideDocuments.set(null);
             }
         });
-        this.side = Bindings.createObjectBinding(() -> {
-            final var documents = this.sideDocuments.get();
-            if (documents != null) {
-                return documents;
-            }
-            return this.sideSearch.getValue() ? Side.SEARCH : Side.FOLDER;
-        }, this.sideDocuments, this.sideSearch);
+        this.side = Bindings.createObjectBinding(this::shownSide, this.sideDocuments, this.sideSearch);
         this.outline = new OutlineViewModel(this.tabs.selectedProperty());
         this.problems = new ProblemsViewModel(this.tabs);
         // the matches belong to the folder they were found in
@@ -168,30 +162,44 @@ final class MainViewModel {
         // the parts of a structure found after Quick Open was shown with `@`
         this.selectedOutline = this.tabs.selectedProperty().flatMap(EditorTab::outlineProperty);
         this.selectedOutline.subscribe((_, _) -> this.quickOpen.indexChanged());
-        // Quick Open goes to a line of the selected document, so the document asked for is selected first
-        this.tabs.onGoToLine(tab -> {
-            if (tab != this.tabs.selectedProperty().get()) {
-                this.tabs.show(tab, Optional.empty());
-            }
-            final var caret = tab.editor().area().getCaretPosition();
-            this.goToLine.accept(caret == null ? 1 : caret.index() + 1);
-        });
+        this.tabs.onGoToLine(this::goToLine);
         // the index of the files follows the folder, what changes in it, and what is renamed or deleted in the tree
         this.tree.workspaceProperty().subscribe(_ -> indexFolder());
-        TreeActions.install(this.tree, this.tabs, tasks, this.themes, FileManager.system()).follow(new PathChanges() {
+        TreeActions.install(this.tree, this.tabs, tasks, this.themes, FileManager.system()).follow(new Follower());
+    }
 
-            @Override
-            public void moved(final Path from, final Path to) {
-                MainViewModel.this.moved(from, to);
-            }
+    private Side shownSide() {
+        final var documents = this.sideDocuments.get();
+        if (documents != null) {
+            return documents;
+        }
+        return this.sideSearch.getValue() ? Side.SEARCH : Side.FOLDER;
+    }
 
-            @Override
-            public void deleted(final Path path) {
-                MainViewModel.this.recent.deleted(path);
-                MainViewModel.this.index.deleted(normalize(path));
-                MainViewModel.this.quickOpen.indexChanged();
-            }
-        });
+    /// Shows Quick Open with the line of the caret of a document. It goes to a line of the selected document, so the
+    /// document asked for is selected first.
+    private void goToLine(final EditorTab tab) {
+        if (tab != this.tabs.selectedProperty().get()) {
+            this.tabs.show(tab, Optional.empty());
+        }
+        final var caret = tab.editor().area().getCaretPosition();
+        this.goToLine.accept(caret == null ? 1 : caret.index() + 1);
+    }
+
+    /// Follows what is renamed, moved or deleted in the tree.
+    private final class Follower implements PathChanges {
+
+        @Override
+        public void moved(final Path from, final Path to) {
+            MainViewModel.this.moved(from, to);
+        }
+
+        @Override
+        public void deleted(final Path path) {
+            MainViewModel.this.recent.deleted(path);
+            MainViewModel.this.index.deleted(normalize(path));
+            MainViewModel.this.quickOpen.indexChanged();
+        }
     }
 
     /// Returns Quick Open, which finds a file of the folder or a line or a symbol of the selected document.

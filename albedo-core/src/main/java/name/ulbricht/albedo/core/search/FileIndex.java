@@ -288,14 +288,7 @@ public final class FileIndex {
         final var folders = new HashSet<Path>();
         final var newFiles = new ArrayList<Entry>();
         final var now = snapshot();
-        // the folders directly in the folder that hold files of the index
-        final var known = new HashSet<Path>();
-        for (final var entry : now.entries()) {
-            final var path = entry.path();
-            if (path.startsWith(folder) && path.getNameCount() > folder.getNameCount() + 1) {
-                known.add(folder.resolve(path.getName(folder.getNameCount())));
-            }
-        }
+        final var known = foldersWithFiles(folder, now.entries());
         // new folders are walked only up to the first file that does not fit into the index; the folders that a
         // truncated index left out stay left out
         final var most = now.truncated() ? 0 : this.limit - now.entries().size() + 1;
@@ -310,13 +303,8 @@ public final class FileIndex {
                         continue;
                     }
                     folders.add(child);
-                    if (!known.contains(child) && newFiles.size() < most) {
-                        try {
-                            FolderWalk.walk(root, child, filter, file -> newFiles.add(entry(root, file))
-                                    && newFiles.size() < most, _ -> { });
-                        } catch (IOException _) {
-                            // a new folder that cannot be read, or is gone again, adds no files
-                        }
+                    if (!known.contains(child)) {
+                        walkNew(root, child, filter, newFiles, most);
                     }
                 } else if (Files.isRegularFile(child, LinkOption.NOFOLLOW_LINKS) && filter.acceptsFile(relative)) {
                     files.add(entry(root, child));
@@ -327,6 +315,32 @@ public final class FileIndex {
             return new Listing(true, null, Set.of(), List.of());
         }
         return new Listing(true, files, folders, newFiles);
+    }
+
+    /// Returns the folders directly in a folder that hold files of the index.
+    private static Set<Path> foldersWithFiles(final Path folder, final List<Entry> entries) {
+        final var folders = new HashSet<Path>();
+        for (final var entry : entries) {
+            final var path = entry.path();
+            if (path.startsWith(folder) && path.getNameCount() > folder.getNameCount() + 1) {
+                folders.add(folder.resolve(path.getName(folder.getNameCount())));
+            }
+        }
+        return folders;
+    }
+
+    /// Adds the files of a new folder until there are as many as asked for.
+    private static void walkNew(final Path root, final Path folder, final FileFilter filter, final List<Entry> files,
+            final int most) {
+        if (files.size() >= most) {
+            return;
+        }
+        try {
+            FolderWalk.walk(root, folder, filter, file -> files.add(entry(root, file)) && files.size() < most,
+                    _ -> { });
+        } catch (IOException _) {
+            // a new folder that cannot be read, or is gone again, adds no files
+        }
     }
 
     private static Entry entry(final Path root, final Path file) {

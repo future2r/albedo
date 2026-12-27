@@ -1,7 +1,6 @@
 package name.ulbricht.albedo.ui;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BiConsumer;
@@ -10,12 +9,10 @@ import java.util.function.Consumer;
 import javafx.application.Platform;
 import javafx.beans.binding.Bindings;
 import javafx.beans.value.ObservableValue;
-import javafx.collections.ListChangeListener;
 import javafx.fxml.FXML;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.CheckMenuItem;
-import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
 import javafx.scene.control.Menu;
 import javafx.scene.control.MenuItem;
@@ -59,17 +56,6 @@ import jfx.incubator.scene.control.richtext.CodeArea;
 /// document is open.
 final class MainController {
 
-    // how many lines the wheel turns at least for one step of the zoom; a notch turns as many as the system says,
-    // usually three
-    private static final double STEP_LINES = 1;
-    // how many lines a notch turns where the system scrolls a page at once
-    private static final double PAGE_LINES = 3;
-    // how many pixels a line scrolls where an event does not tell
-    private static final double LINE = 10;
-    // how long the zoom waits at least between two steps, so that a touchpad does not race through them
-    private static final long STEP_PAUSE = 80_000_000L;
-    // how many files and folders the welcome page lists
-    private static final int WELCOME_ENTRIES = 5;
     // where the divider above the log stands when it is shown for the first time
     private static final double LOG_DIVIDER = 0.7;
 
@@ -86,10 +72,6 @@ final class MainController {
     private LogView logView;
     // finds a file of the folder or a line or a symbol of the selected document, over the editors
     private QuickOpenView quickOpenView;
-    // how many lines the wheel turned with the shortcut key held, not yet enough for a step of the zoom
-    private double zoomScroll;
-    // when the zoom last took a step, in nanoseconds
-    private long zoomStepped = System.nanoTime() - STEP_PAUSE;
     // where the divider of the layout stands, and how wide the side was when it was hidden, to bring it back so
     private double sideDivider;
     private double sideWidth;
@@ -229,6 +211,19 @@ final class MainController {
 
     @FXML
     private void initialize() {
+        bindItems();
+        editorKeys();
+        themeMenu();
+        viewMenu();
+        side();
+        editors();
+        recent();
+        quickOpenView();
+        statusAndLog();
+    }
+
+    /// Enables the items of the menus only while they can do something.
+    private void bindItems() {
         final var noDocument = this.model.noDocumentProperty();
         this.closeFolder.disableProperty().bind(this.model.noFolderProperty());
         this.save.disableProperty().bind(noDocument);
@@ -248,12 +243,18 @@ final class MainController {
         rebind(this.findInFiles, this.model.noFolderProperty());
         rebind(this.nextResult, search.foundProperty().not());
         rebind(this.previousResult, search.foundProperty().not());
+        this.format.disableProperty().bind(this.model.formatDisabledProperty());
+        this.formatOptions.disableProperty().bind(this.model.formatOptionsDisabledProperty());
+        this.quickFix.disableProperty().bind(this.model.quickFixDisabledProperty());
+    }
+
+    /// Lets the keys of the commands that change the lines or the selection act on the document only from its editor,
+    /// not while the user types in the find bar or moves in the tree: there they reach the window, which would run
+    /// the commands of the menu.
+    private void editorKeys() {
         // the shortcut is the character "/", which needs Shift on many keyboards
         this.toggleComment.setAccelerator(new KeyCharacterCombination("/", KeyCombination.SHORTCUT_DOWN,
                 KeyCombination.SHIFT_ANY));
-        // the keys of these commands act on the document only from its editor, not while the user
-        // types in the find bar or moves in the tree: there they reach the window, which would run the commands of
-        // the menu
         final var editorCommands = List.of(this.toggleComment, this.duplicateLines, this.moveLinesUp,
                 this.moveLinesDown, this.deleteLines, this.expandSelection, this.shrinkSelection);
         this.root.addEventHandler(KeyEvent.KEY_PRESSED, event -> {
@@ -262,14 +263,10 @@ final class MainController {
                 event.consume();
             }
         });
-        this.format.disableProperty().bind(this.model.formatDisabledProperty());
-        this.formatOptions.disableProperty().bind(this.model.formatOptionsDisabledProperty());
-        this.quickFix.disableProperty().bind(this.model.quickFixDisabledProperty());
-        themeMenu();
-        viewMenu();
+    }
 
-        side();
-
+    /// Shows the open documents, or the welcome page while there are none.
+    private void editors() {
         final var editors = this.model.tabs().pane();
         this.editorArea.getChildren().add(editors);
         final var noTabs = Bindings.isEmpty(editors.getTabs());
@@ -280,13 +277,16 @@ final class MainController {
         this.openShortcut.setText(shortcut("Shortcut+O"));
         this.quickOpenShortcut.setText(shortcut("Shortcut+P"));
         this.openFolderShortcut.setText(shortcut("Shortcut+Shift+O"));
-        recent();
+    }
 
-        // Quick Open lies over the editors and the welcome page; Go to Line shows it with ":"
+    /// Lays Quick Open over the editors and the welcome page; Go to Line shows it with ":".
+    private void quickOpenView() {
         this.quickOpenView = QuickOpenView.load(this.model.quickOpen());
         this.editorArea.getChildren().add(this.quickOpenView.node());
         this.model.onGoToLine(this.quickOpenView::openLine);
+    }
 
+    private void statusAndLog() {
         this.root.setBottom(this.status.root());
         this.status.onShowProblems(this::showProblemsSide);
         this.logView = LogView.load(this.model.log());
@@ -345,42 +345,7 @@ final class MainController {
                 event.consume();
             }
         });
-        this.editorArea.addEventFilter(ScrollEvent.SCROLL, this::scrollZoom);
-    }
-
-    /// Zooms one step for every notch of the mouse wheel while the shortcut key is held. The lines the wheel or a
-    /// touchpad turns are added up; once they are enough, the zoom takes one step, never more for one event and at
-    /// most one in [#STEP_PAUSE]. Scrolling on after the fingers are lifted from a touchpad is ignored.
-    private void scrollZoom(final ScrollEvent event) {
-        if (!event.isShortcutDown()) {
-            this.zoomScroll = 0;
-            return;
-        }
-        event.consume();
-        if (event.isInertia()) {
-            return;
-        }
-        final var lines = switch (event.getTextDeltaYUnits()) {
-            case LINES -> event.getTextDeltaY();
-            case PAGES -> Math.signum(event.getTextDeltaY()) * PAGE_LINES;
-            case NONE -> event.getDeltaY() / LINE;
-        };
-        if (Math.signum(lines) != Math.signum(this.zoomScroll)) {
-            // the other way round: what was turned before does not count
-            this.zoomScroll = 0;
-        }
-        this.zoomScroll += lines;
-        final var now = System.nanoTime();
-        if (Math.abs(this.zoomScroll) < STEP_LINES || now - this.zoomStepped < STEP_PAUSE) {
-            return;
-        }
-        if (this.zoomScroll > 0) {
-            this.model.zoomIn();
-        } else {
-            this.model.zoomOut();
-        }
-        this.zoomScroll = 0;
-        this.zoomStepped = now;
+        this.editorArea.addEventFilter(ScrollEvent.SCROLL, new WheelZoom(this.model::zoomIn, this.model::zoomOut));
     }
 
     @FXML
@@ -413,10 +378,12 @@ final class MainController {
     private void recent() {
         final var files = this.model.recent().files();
         final var folders = this.model.recent().folders();
-        recentMenu(this.recentFiles, files, false);
-        recentMenu(this.recentFolders, folders, true);
-        welcomeList(this.welcomeFiles, files, false);
-        welcomeList(this.welcomeFolders, folders, true);
+        final var fileEntries = new RecentEntries(files, RecentEntries.Kind.FILES, this::openRecent);
+        final var folderEntries = new RecentEntries(folders, RecentEntries.Kind.FOLDERS, this::openRecent);
+        fileEntries.fill(this.recentFiles);
+        folderEntries.fill(this.recentFolders);
+        fileEntries.fill(this.welcomeFiles);
+        folderEntries.fill(this.welcomeFolders);
         this.welcome.visibleProperty().subscribe(shown -> {
             if (shown) {
                 files.check();
@@ -425,76 +392,18 @@ final class MainController {
         });
     }
 
-    private void recentMenu(final Menu menu, final RecentList list, final boolean folders) {
-        final Runnable fill = () -> {
-            final var items = new ArrayList<MenuItem>();
-            for (final var entry : list.entries()) {
-                final var item = new MenuItem(folders ? entry.path().toString() : fileLabel(entry.path()));
-                item.setMnemonicParsing(false);
-                missing(item.getStyleClass(), entry);
-                item.setOnAction(_ -> openRecent(list, entry, folders));
-                items.add(item);
-            }
-            final var clear = new MenuItem(Messages.get("menu.file.recent.clear"));
-            clear.setOnAction(_ -> list.clear());
-            items.add(new SeparatorMenuItem());
-            items.add(clear);
-            menu.getItems().setAll(items);
-        };
-        list.entries().addListener((ListChangeListener<RecentList.Entry>) _ -> fill.run());
-        fill.run();
-        menu.disableProperty().bind(Bindings.isEmpty(list.entries()));
-    }
-
-    private void welcomeList(final VBox box, final RecentList list, final boolean folders) {
-        // the first child is the title of the list
-        final var title = box.getChildren().getFirst();
-        final Runnable fill = () -> {
-            final var links = list.entries().stream().limit(WELCOME_ENTRIES).map(entry -> {
-                final var name = entry.path().getFileName();
-                final var link = new Hyperlink(name == null ? entry.path().toString() : name.toString());
-                link.setMnemonicParsing(false);
-                link.setTooltip(new Tooltip(folders ? entry.path().toString() : fileLabel(entry.path())));
-                missing(link.getStyleClass(), entry);
-                link.setOnAction(_ -> openRecent(list, entry, folders));
-                return (Node) link;
-            }).toList();
-            box.getChildren().setAll(title);
-            box.getChildren().addAll(links);
-        };
-        list.entries().addListener((ListChangeListener<RecentList.Entry>) _ -> fill.run());
-        fill.run();
-        final var filled = Bindings.isNotEmpty(list.entries());
-        box.visibleProperty().bind(filled);
-        box.managedProperty().bind(filled);
-    }
-
     /// Opens an entry of a list of the files or folders used last; one that is gone by now is marked, and the user
     /// is told, as when the check itself fails.
-    private void openRecent(final RecentList list, final RecentList.Entry entry, final boolean folders) {
-        this.model.openRecent(list, entry).whenCompleteAsync((opened, error) -> {
+    private void openRecent(final RecentEntries entries, final RecentList.Entry entry) {
+        this.model.openRecent(entries.list(), entry).whenCompleteAsync((opened, error) -> {
             if (error != null) {
                 ErrorDialog.show(window(), this.model.themes(), Messages.format("error.open", entry.path()),
                         Errors.details(error));
             } else if (!opened) {
                 ErrorDialog.show(window(), this.model.themes(), Messages.format("error.open", entry.path()),
-                        Messages.get(folders ? "error.missingFolder" : "error.missing"));
+                        entries.missingMessage());
             }
         }, Platform::runLater);
-    }
-
-    /// The name of a file and, after it, its folder.
-    private static String fileLabel(final Path file) {
-        final var name = file.getFileName();
-        final var parent = file.getParent();
-        return name == null || parent == null ? file.toString() : Messages.format("recent.file", name, parent);
-    }
-
-    /// Marks an entry that was found missing: a click removes it.
-    private static void missing(final List<String> styleClass, final RecentList.Entry entry) {
-        if (entry.missing()) {
-            styleClass.add("recent-missing");
-        }
     }
 
     // checked when the File menu opens, not its submenus: an open submenu does not show items replaced meanwhile
@@ -673,14 +582,10 @@ final class MainController {
         structure.visibleProperty().bind(shown.map(which -> which == Side.STRUCTURE));
         problems.visibleProperty().bind(shown.map(which -> which == Side.PROBLEMS));
         this.showSearch.disableProperty().bind(noFolder);
-        this.folderTip.setText(Messages.format("side.tip", Messages.get("side.folder"),
-                this.folderSide.getAccelerator().getDisplayText()));
-        this.searchTip.setText(Messages.format("side.tip", Messages.get("side.search"),
-                this.findInFiles.getAccelerator().getDisplayText()));
-        this.structureTip.setText(Messages.format("side.tip", Messages.get("side.structure"),
-                this.structureSide.getAccelerator().getDisplayText()));
-        this.problemsTip.setText(Messages.format("side.tip", Messages.get("side.problems"),
-                this.problemsSide.getAccelerator().getDisplayText()));
+        tip(this.folderTip, "side.folder", this.folderSide);
+        tip(this.searchTip, "side.search", this.findInFiles);
+        tip(this.structureTip, "side.structure", this.structureSide);
+        tip(this.problemsTip, "side.problems", this.problemsSide);
         this.sideDivider = this.split.getDividerPositions()[0];
         final var hidden = this.model.sideHiddenProperty();
         hidden.subscribe(this::hideSide);
@@ -688,6 +593,11 @@ final class MainController {
         hidden.subscribe(this::selectSide);
         shown.subscribe(this::selectSide);
         selectSide();
+    }
+
+    /// Names what a button of the bar shows, and the shortcut of the menu item that shows it too.
+    private static void tip(final Tooltip tip, final String name, final MenuItem item) {
+        tip.setText(Messages.format("side.tip", Messages.get(name), item.getAccelerator().getDisplayText()));
     }
 
     /// Takes the side out of the window or puts it back as wide as it was. Before the first layout the side has no

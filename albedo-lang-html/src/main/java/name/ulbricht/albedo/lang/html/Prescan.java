@@ -75,37 +75,48 @@ final class Prescan {
     static String declare(final String text, final Charset charset) {
         final var prefixed = PREFIXED.matcher(charset.name());
         final var name = prefixed.matches() ? prefixed.group(1) : charset.name();
-        final var read = browser(charset);
         if (name.startsWith("UTF-16") || name.startsWith("UTF-32")) {
             return text;
         }
+        final var renamed = rename(text, name, browser(charset));
+        final var declared = renamed.firstEnd() >= 0;
+        if (charset.equals(StandardCharsets.UTF_8)
+                || declared && readable(renamed.text(), renamed.firstEnd(), charset)) {
+            return renamed.text();
+        }
+        final var inserted = insert(renamed.text(), "<meta charset=\"" + name + "\">");
+        // another one that is not read either would only be one more each time
+        return declared && charset(inserted.getBytes(charset)).isEmpty() ? renamed.text() : inserted;
+    }
+
+    /// A text whose `meta` elements name another charset.
+    ///
+    /// @param text the text
+    /// @param firstEnd the index after the first of them; -1 without any
+    private record Renamed(String text, int firstEnd) {
+    }
+
+    // replaces the charset that every meta element before the body names, unless a browser reads it as the same one
+    private static Renamed rename(final String text, final String name, final Charset read) {
         final var result = new StringBuilder(text);
-        // how much the text before the end of the first meta element grows
-        var shift = 0;
         var firstEnd = -1;
         for (final var item : Markup.items(text)) {
             if (item.kind() == Markup.Kind.START && Elements.key(item.name()).equals("body")) {
                 break;
             }
             final var label = isMeta(item) ? label(text, item) : Optional.<Label>empty();
-            if (label.isPresent()) {
-                if (resolve(label.get().name()).filter(read::equals).isEmpty()) {
-                    final var at = label.get().start() + result.length() - text.length();
-                    result.replace(at, at + label.get().end() - label.get().start(), name);
-                }
-                if (firstEnd < 0) {
-                    shift = result.length() - text.length();
-                    firstEnd = item.end();
-                }
+            if (label.isEmpty()) {
+                continue;
+            }
+            if (resolve(label.get().name()).filter(read::equals).isEmpty()) {
+                final var moved = result.length() - text.length();
+                result.replace(label.get().start() + moved, label.get().end() + moved, name);
+            }
+            if (firstEnd < 0) {
+                firstEnd = item.end() + result.length() - text.length();
             }
         }
-        if (firstEnd >= 0 && readable(result, firstEnd + shift, charset)
-                || charset.equals(StandardCharsets.UTF_8)) {
-            return result.toString();
-        }
-        final var inserted = insert(result.toString(), "<meta charset=\"" + name + "\">");
-        // another one that is not read either would only be one more each time
-        return firstEnd >= 0 && charset(inserted.getBytes(charset)).isEmpty() ? result.toString() : inserted;
+        return new Renamed(result.toString(), firstEnd);
     }
 
     // whether the characters up to an index take at most LIMIT bytes in a charset that has at least one per character

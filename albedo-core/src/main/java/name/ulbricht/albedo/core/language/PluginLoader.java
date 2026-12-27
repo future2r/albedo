@@ -91,17 +91,9 @@ final class PluginLoader {
         final var descriptors = new HashMap<Path, List<ModuleDescriptor>>();
         final var modules = new LinkedHashMap<Path, Set<String>>();
         for (final var entry : entries) {
-            final var off = disabled.contains(entry.getFileName().toString());
+            final var off = isOff(entry, disabled);
             try {
-                final var found = ModuleFinder.of(entry).findAll().stream()
-                        .map(ModuleReference::descriptor)
-                        .sorted(Comparator.comparing(ModuleDescriptor::name))
-                        .toList();
-                final var automatic = found.stream().filter(ModuleDescriptor::isAutomatic).findFirst();
-                if (automatic.isPresent()) {
-                    // a plain JAR, of which Java would make a module by its file name and its services
-                    throw new FindException("No module-info.class for " + automatic.get().name());
-                }
+                final var found = descriptors(entry);
                 descriptors.put(entry, found);
                 if (!off) {
                     modules.put(entry, found.stream().map(ModuleDescriptor::name).collect(Collectors.toSet()));
@@ -114,27 +106,17 @@ final class PluginLoader {
         }
         rejectDuplicateModules(modules, problems);
 
-        // the languages of each plugin, in a layer of its own
-        final var languages = new HashMap<Path, List<Language>>();
-        for (final var plugin : modules.entrySet()) {
-            languages(plugin.getKey(), plugin.getValue(), problems).ifPresent(found -> {
-                if (found.isEmpty()) {
-                    problems.add(refused(plugin.getKey(), Kind.NO_LANGUAGE, ""));
-                } else {
-                    languages.put(plugin.getKey(), found);
-                }
-            });
-        }
+        final var languages = languages(modules, problems);
         rejectDuplicateLanguages(languages, builtIn, problems);
 
         // each plugin has at most one problem: the first check it fails leaves it out of the others
         final var failed = new HashMap<Path, PluginProblem>();
         problems.forEach(problem -> failed.putIfAbsent(problem.path(), problem));
-        final var plugins = entries.stream().map(entry -> {
+        return new Result(entries.stream().map(entry -> {
             final var versions = descriptors.getOrDefault(entry, List.of()).stream()
                     .map(descriptor -> new Plugin.ModuleVersion(descriptor.name(), descriptor.rawVersion()))
                     .toList();
-            if (disabled.contains(entry.getFileName().toString())) {
+            if (isOff(entry, disabled)) {
                 return new Plugin(Optional.of(entry), versions, List.of(), new Plugin.Disabled());
             }
             if (failed.containsKey(entry)) {
@@ -142,8 +124,25 @@ final class PluginLoader {
             }
             return new Plugin(Optional.of(entry), versions, languages.getOrDefault(entry, List.of()),
                     new Plugin.Loaded());
-        }).toList();
-        return new Result(plugins);
+        }).toList());
+    }
+
+    private static boolean isOff(final Path plugin, final Set<String> disabled) {
+        return disabled.contains(plugin.getFileName().toString());
+    }
+
+    // the modules of a plugin, by their names
+    private static List<ModuleDescriptor> descriptors(final Path plugin) {
+        final var found = ModuleFinder.of(plugin).findAll().stream()
+                .map(ModuleReference::descriptor)
+                .sorted(Comparator.comparing(ModuleDescriptor::name))
+                .toList();
+        final var automatic = found.stream().filter(ModuleDescriptor::isAutomatic).findFirst();
+        if (automatic.isPresent()) {
+            // a plain JAR, of which Java would make a module by its file name and its services
+            throw new FindException("No module-info.class for " + automatic.get().name());
+        }
+        return found;
     }
 
     // the problem of a plugin that failed with an exception, which only the log keeps
@@ -183,6 +182,20 @@ final class PluginLoader {
                 iterator.remove();
             }
         }
+    }
+
+    // the languages of each plugin, in a layer of its own
+    private static Map<Path, List<Language>> languages(final Map<Path, Set<String>> modules,
+            final List<PluginProblem> problems) {
+        final var languages = new HashMap<Path, List<Language>>();
+        modules.forEach((plugin, names) -> languages(plugin, names, problems).ifPresent(found -> {
+            if (found.isEmpty()) {
+                problems.add(refused(plugin, Kind.NO_LANGUAGE, ""));
+            } else {
+                languages.put(plugin, found);
+            }
+        }));
+        return languages;
     }
 
     // the languages a plugin brings, or empty if its modules cannot be loaded

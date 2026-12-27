@@ -96,8 +96,8 @@ final class HtmlHighlighter implements Highlighter {
             while (this.index < this.text.length()) {
                 switch (this.mode) {
                     case CONTENT -> content();
-                    case COMMENT -> comment(this.index);
-                    case BOGUS -> bogus();
+                    case COMMENT -> comment("-->", this.index);
+                    case BOGUS -> comment(">", this.index);
                     case TAG -> tag();
                     case VALUE -> value();
                     case DOCTYPE -> doctype();
@@ -115,61 +115,62 @@ final class HtmlHighlighter implements Highlighter {
 
         private void content() {
             final var start = this.index;
-            final var c = this.text.charAt(start);
-            if (c == '&') {
+            if (this.text.charAt(start) == '&') {
                 reference();
             } else if (!Markup.opensMarkup(this.text, start)) {
-                var end = start + 1;
-                while (end < this.text.length() && this.text.charAt(end) != '&'
-                        && !Markup.opensMarkup(this.text, end)) {
-                    end++;
-                }
-                this.index = end;
+                text();
             } else if (this.text.startsWith("<!--", start)) {
                 this.mode = Mode.COMMENT;
-                if (this.text.startsWith(">", start + 4) || this.text.startsWith("->", start + 4)) {
-                    // <!--> and <!---> end at once
-                    final var end = this.text.indexOf('>', start + 4) + 1;
-                    add(start, end, TokenType.COMMENT);
-                    this.index = end;
-                    this.mode = Mode.CONTENT;
-                } else {
-                    comment(start + 4);
-                }
+                // <!--> and <!---> end at once
+                final var ended = this.text.startsWith(">", start + 4) || this.text.startsWith("->", start + 4);
+                comment(ended ? ">" : "-->", start + 4);
             } else if (this.text.regionMatches(true, start, "<!doctype", 0, 9)) {
-                add(start, start + 9, TokenType.KEYWORD);
-                this.index = start + 9;
+                take(start + 9, TokenType.KEYWORD);
                 this.mode = Mode.DOCTYPE;
             } else if (this.text.charAt(start + 1) == '!' || this.text.charAt(start + 1) == '?') {
                 this.mode = Mode.BOGUS;
-                bogus();
+                comment(">", start);
             } else {
-                final var open = this.text.charAt(start + 1) == '/' ? 2 : 1;
-                var end = start + open;
-                while (end < this.text.length() && !Markup.isSpace(this.text.charAt(end))
-                        && this.text.charAt(end) != '/' && this.text.charAt(end) != '>') {
-                    end++;
-                }
-                add(start, start + open, TokenType.PUNCTUATION);
-                add(start + open, end, TokenType.NAME);
-                final var name = Elements.key(this.text.substring(start + open, end));
-                this.element = open == 1 && (Elements.RAW_TEXT.contains(name)
-                        || Elements.ESCAPABLE_RAW_TEXT.contains(name) || this.foreign.changes(name)) ? name : "";
-                if (open == 2) {
-                    this.foreign = this.foreign.leave(name);
-                }
-                this.equals = false;
-                this.index = end;
-                this.mode = Mode.TAG;
+                tagStart();
             }
+        }
+
+        // text up to the next reference or markup, which stays plain
+        private void text() {
+            this.index++;
+            while (this.index < this.text.length() && this.text.charAt(this.index) != '&'
+                    && !Markup.opensMarkup(this.text, this.index)) {
+                this.index++;
+            }
+        }
+
+        // the start of a tag with its name
+        private void tagStart() {
+            final var endTag = this.text.charAt(this.index + 1) == '/';
+            final var nameStart = this.index + (endTag ? 2 : 1);
+            var end = nameStart;
+            while (end < this.text.length() && !Markup.isSpace(this.text.charAt(end))
+                    && this.text.charAt(end) != '/' && this.text.charAt(end) != '>') {
+                end++;
+            }
+            take(nameStart, TokenType.PUNCTUATION);
+            take(end, TokenType.NAME);
+            final var name = Elements.key(this.text.substring(nameStart, end));
+            final var matters = Elements.RAW_TEXT.contains(name) || Elements.ESCAPABLE_RAW_TEXT.contains(name)
+                    || this.foreign.changes(name);
+            this.element = !endTag && matters ? name : "";
+            if (endTag) {
+                this.foreign = this.foreign.leave(name);
+            }
+            this.equals = false;
+            this.mode = Mode.TAG;
         }
 
         // a reference ending with a semicolon; any other `&` is just a character in HTML
         private void reference() {
             final var reference = References.at(this.text, this.index);
             if (reference.isPresent()) {
-                add(this.index, reference.get().end(), TokenType.ESCAPE);
-                this.index = reference.get().end();
+                take(reference.get().end(), TokenType.ESCAPE);
             } else {
                 this.index++;
             }
@@ -177,21 +178,9 @@ final class HtmlHighlighter implements Highlighter {
 
         // the rest of a comment from the index up to its end, searched for from the given index, so that the "-" of
         // the opening "<!--" does not count
-        private void comment(final int from) {
-            final var found = this.text.indexOf("-->", from);
-            final var stop = found < 0 ? this.text.length() : found + 3;
-            add(this.index, stop, TokenType.COMMENT);
-            this.index = stop;
-            if (found >= 0) {
-                this.mode = Mode.CONTENT;
-            }
-        }
-
-        private void bogus() {
-            final var found = this.text.indexOf('>', this.index);
-            final var stop = found < 0 ? this.text.length() : found + 1;
-            add(this.index, stop, TokenType.COMMENT);
-            this.index = stop;
+        private void comment(final String end, final int from) {
+            final var found = this.text.indexOf(end, from);
+            take(found < 0 ? this.text.length() : found + end.length(), TokenType.COMMENT);
             if (found >= 0) {
                 this.mode = Mode.CONTENT;
             }
@@ -203,50 +192,57 @@ final class HtmlHighlighter implements Highlighter {
             if (Markup.isSpace(c)) {
                 this.index++;
             } else if (this.equals && c != '>') {
-                // a value without quotes may start with a `/`
-                this.equals = false;
-                if (c == '"' || c == '\'') {
-                    this.valueAt = start;
-                    this.quote = c;
-                    this.index++;
-                    this.mode = Mode.VALUE;
-                } else {
-                    var end = start;
-                    while (end < this.text.length() && !Markup.isSpace(this.text.charAt(end))
-                            && this.text.charAt(end) != '>') {
-                        end++;
-                    }
-                    add(start, end, TokenType.STRING);
-                    this.index = end;
-                }
+                valueStart(c);
             } else if (c == '>' || this.text.startsWith("/>", start)) {
-                final var end = c == '>' ? start + 1 : start + 2;
-                add(start, end, TokenType.PUNCTUATION);
-                this.index = end;
-                // `/>` ends an element only in SVG and MathML
-                if (c == '>' || !this.foreign.inside() && !Elements.FOREIGN.contains(this.element)) {
-                    opened();
-                } else {
-                    this.mode = Mode.CONTENT;
-                }
-            } else if (c == '/') {
-                this.index++;
-            } else if (c == '=') {
-                add(start, start + 1, TokenType.OPERATOR);
-                this.equals = true;
-                this.index++;
-            } else if (c == '"' || c == '\'' || c == '<') {
-                add(start, start + 1, TokenType.ERROR);
-                this.index++;
+                tagEnd(c == '/');
             } else {
-                var end = start + 1;
-                while (end < this.text.length() && !Markup.isSpace(this.text.charAt(end))
-                        && "/>=".indexOf(this.text.charAt(end)) < 0) {
-                    end++;
+                switch (c) {
+                    case '/' -> this.index++;
+                    case '=' -> {
+                        take(start + 1, TokenType.OPERATOR);
+                        this.equals = true;
+                    }
+                    case '"', '\'', '<' -> take(start + 1, TokenType.ERROR);
+                    default -> attributeName();
                 }
-                add(start, end, TokenType.ATTRIBUTE);
-                this.index = end;
             }
+        }
+
+        // the value of an attribute: the opening quote, or all of it without quotes, when it may start with a `/`
+        private void valueStart(final char c) {
+            this.equals = false;
+            if (c == '"' || c == '\'') {
+                this.valueAt = this.index;
+                this.quote = c;
+                this.index++;
+                this.mode = Mode.VALUE;
+                return;
+            }
+            var end = this.index;
+            while (end < this.text.length() && !Markup.isSpace(this.text.charAt(end))
+                    && this.text.charAt(end) != '>') {
+                end++;
+            }
+            take(end, TokenType.STRING);
+        }
+
+        private void tagEnd(final boolean selfClosing) {
+            take(this.index + (selfClosing ? 2 : 1), TokenType.PUNCTUATION);
+            // `/>` ends an element only in SVG and MathML
+            if (selfClosing && (this.foreign.inside() || Elements.FOREIGN.contains(this.element))) {
+                this.mode = Mode.CONTENT;
+            } else {
+                opened();
+            }
+        }
+
+        private void attributeName() {
+            var end = this.index + 1;
+            while (end < this.text.length() && !Markup.isSpace(this.text.charAt(end))
+                    && "/>=".indexOf(this.text.charAt(end)) < 0) {
+                end++;
+            }
+            take(end, TokenType.ATTRIBUTE);
         }
 
         // after the start tag of an element that is still open: its content follows
@@ -297,14 +293,11 @@ final class HtmlHighlighter implements Highlighter {
             final var start = this.index;
             final var c = this.text.charAt(start);
             if (c == '>') {
-                add(start, start + 1, TokenType.PUNCTUATION);
-                this.index++;
+                take(start + 1, TokenType.PUNCTUATION);
                 this.mode = Mode.CONTENT;
             } else if (c == '"' || c == '\'') {
                 final var close = this.text.indexOf(c, start + 1);
-                final var end = close < 0 ? this.text.length() : close + 1;
-                add(start, end, TokenType.STRING);
-                this.index = end;
+                take(close < 0 ? this.text.length() : close + 1, TokenType.STRING);
             } else if (Markup.isSpace(c)) {
                 this.index++;
             } else {
@@ -314,8 +307,7 @@ final class HtmlHighlighter implements Highlighter {
                     end++;
                 }
                 final var word = this.text.substring(start, end);
-                add(start, end, word.equalsIgnoreCase("html") ? TokenType.NAME : TokenType.KEYWORD);
-                this.index = end;
+                take(end, word.equalsIgnoreCase("html") ? TokenType.NAME : TokenType.KEYWORD);
             }
         }
 
@@ -324,26 +316,33 @@ final class HtmlHighlighter implements Highlighter {
         private void raw() {
             final var end = Markup.rawEnd(this.text, this.index, this.element);
             if (this.mode == Mode.RCDATA) {
-                var i = this.index;
-                while (i < end) {
-                    final var amp = this.text.indexOf('&', i);
-                    if (amp < 0 || amp >= end) {
-                        break;
-                    }
-                    final var reference = References.at(this.text, amp);
-                    if (reference.isPresent() && reference.get().end() <= end) {
-                        add(amp, reference.get().end(), TokenType.ESCAPE);
-                        i = reference.get().end();
-                    } else {
-                        i = amp + 1;
-                    }
-                }
+                references(end);
             }
             this.index = end;
             if (end < this.text.length()) {
                 this.mode = Mode.CONTENT;
                 this.element = "";
             }
+        }
+
+        // the references up to an index
+        private void references(final int end) {
+            var amp = this.text.indexOf('&', this.index);
+            while (amp >= 0 && amp < end) {
+                final var reference = References.at(this.text, amp);
+                var next = amp + 1;
+                if (reference.isPresent() && reference.get().end() <= end) {
+                    next = reference.get().end();
+                    add(amp, next, TokenType.ESCAPE);
+                }
+                amp = this.text.indexOf('&', next);
+            }
+        }
+
+        // colours the characters from the index up to an end and goes on there
+        private void take(final int end, final TokenType type) {
+            add(this.index, end, type);
+            this.index = end;
         }
 
         private void add(final int start, final int end, final TokenType type) {

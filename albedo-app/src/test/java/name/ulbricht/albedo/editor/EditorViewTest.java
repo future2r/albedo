@@ -2,6 +2,7 @@ package name.ulbricht.albedo.editor;
 
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -83,14 +84,13 @@ final class EditorViewTest {
             return view;
         });
         final var repainted = new ArrayList<Integer>();
-        onFx(() -> {
+        runOnFx(() -> {
             editor.area().getModel().addListener(change -> {
                 if (!change.isEdit()) {
                     repainted.add(change.getStart().index());
                 }
             });
             editor.area().insertText(TextPos.ZERO, "/*", StyleAttributeMap.EMPTY);
-            return null;
         });
         eventually("the lines below are shown again", () -> repainted.contains(1));
         assertEquals(List.of("D x"), onFx(() -> segments(editor, 3)), "now inside the comment");

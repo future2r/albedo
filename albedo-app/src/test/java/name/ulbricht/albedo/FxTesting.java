@@ -37,6 +37,27 @@ public final class FxTesting {
         return result.get(TIMEOUT, TimeUnit.SECONDS);
     }
 
+    /// Runs code without a result on the JavaFX thread, like [#onFx(Callable)].
+    ///
+    /// @param code the code
+    /// @throws Exception what the code threw, or a timeout
+    public static void runOnFx(final Code code) throws Exception {
+        onFx(() -> {
+            code.run();
+            return null;
+        });
+    }
+
+    /// Code without a result that may fail.
+    @FunctionalInterface
+    public interface Code {
+
+        /// Runs the code.
+        ///
+        /// @throws Exception if it fails
+        void run() throws Exception;
+    }
+
     /// Waits for a future that completes on the JavaFX thread.
     ///
     /// @param <T> the type of the result

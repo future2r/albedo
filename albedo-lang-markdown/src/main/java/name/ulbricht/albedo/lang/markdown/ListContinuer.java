@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.lang.markdown;
 
 import java.util.Optional;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import name.ulbricht.albedo.spi.Continuer;
@@ -27,35 +28,49 @@ final class ListContinuer implements Continuer {
         if (BREAK.matcher(before + after).matches()) {
             return Optional.empty();
         }
-        final var empty = after.isBlank();
         final var item = ITEM.matcher(before);
         if (item.matches()) {
-            final var quoted = !item.group(2).isEmpty();
-            final var outer = quoted ? item.group(1) + item.group(2) : "";
-            final var indent = quoted ? item.group(3) : item.group(1);
-            final var marker = item.group(4);
-            if (empty && item.group(6).isBlank()) {
-                return Optional.of(Continuation.replace(indent.isEmpty() ? outer
-                        : outer + outdent(indent) + marker + (item.group(5) == null ? "" : item.group(5))));
-            }
-            final var number = NUMBER.matcher(marker);
-            final var following = number.matches() ? Long.toString(Long.parseLong(number.group(1)) + 1) : "";
-            if (following.length() > MAX_DIGITS) {
-                return Optional.empty();
-            }
-            final var next = number.matches() ? following + number.group(2) + number.group(3) : marker;
-            final var task = item.group(5) != null ? "[ ] " : "";
-            return Optional.of(Continuation.next(outer + indent + next + task));
+            return afterItem(item, item.group(6).isBlank() && after.isBlank());
         }
         final var quote = QUOTE.matcher(before);
         if (quote.matches()) {
-            final var prefix = quote.group(1);
-            if (empty && quote.group(2).isBlank()) {
-                return Optional.of(Continuation.replace(""));
-            }
-            return Optional.of(Continuation.next(prefix.endsWith(" ") ? prefix : prefix + " "));
+            return Optional.of(afterQuote(quote.group(1), quote.group(2).isBlank() && after.isBlank()));
         }
         return Optional.empty();
+    }
+
+    private static Optional<Continuation> afterItem(final Matcher item, final boolean empty) {
+        final var quoted = !item.group(2).isEmpty();
+        final var outer = quoted ? item.group(1) + item.group(2) : "";
+        final var indent = quoted ? item.group(3) : item.group(1);
+        final var marker = item.group(4);
+        final var box = item.group(5);
+        if (empty && indent.isEmpty()) {
+            return Optional.of(Continuation.replace(outer));
+        }
+        if (empty) {
+            return Optional.of(Continuation.replace(outer + outdent(indent) + marker + (box == null ? "" : box)));
+        }
+        return nextMarker(marker)
+                .map(next -> Continuation.next(outer + indent + next + (box == null ? "" : "[ ] ")));
+    }
+
+    /// Returns the marker of the next item, or empty if its number would have too many digits.
+    private static Optional<String> nextMarker(final String marker) {
+        final var number = NUMBER.matcher(marker);
+        if (!number.matches()) {
+            return Optional.of(marker);
+        }
+        final var next = Long.toString(Long.parseLong(number.group(1)) + 1);
+        return next.length() > MAX_DIGITS ? Optional.empty()
+                : Optional.of(next + number.group(2) + number.group(3));
+    }
+
+    private static Continuation afterQuote(final String prefix, final boolean empty) {
+        if (empty) {
+            return Continuation.replace("");
+        }
+        return Continuation.next(prefix.endsWith(" ") ? prefix : prefix + " ");
     }
 
     /// Returns an indentation one level further out: a tab or two spaces less.

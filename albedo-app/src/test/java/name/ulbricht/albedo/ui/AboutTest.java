@@ -1,6 +1,7 @@
 package name.ulbricht.albedo.ui;
 
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -53,10 +54,7 @@ final class AboutTest {
                 .toList());
         assertEquals(Messages.format("about.summary.builtIn", 0), texts.getLast());
         final var link = (Hyperlink) onFx(() -> pane.getContent().lookup(".about-link"));
-        onFx(() -> {
-            link.fire();
-            return null;
-        });
+        runOnFx(() -> link.fire());
         assertTrue(opened.get(), "the link shows the plugins");
     }
 }

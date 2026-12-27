@@ -29,10 +29,11 @@ public final class Brackets {
         if (pairs.isEmpty() || line < 0 || line >= count) {
             return Optional.empty();
         }
+        final var scanner = new Scanner(lines, count, counts);
         final var text = lines.apply(line);
         for (final var at : new int[] {column - 1, column}) {
             if (at >= 0 && at < text.length() && counts.test(line, at)) {
-                final var found = partner(lines, count, pairs, line, at, text.charAt(at), counts);
+                final var found = scanner.partner(pairs, line, at, text.charAt(at));
                 if (found.isPresent()) {
                     return found;
                 }
@@ -56,6 +57,7 @@ public final class Brackets {
         if (pairs.isEmpty() || line < 0 || line >= count) {
             return Optional.empty();
         }
+        final var scanner = new Scanner(lines, count, counts);
         final var depths = new int[pairs.size()];
         for (var index = line; index >= Math.max(0, line - MAX_LINES); index--) {
             final var text = lines.apply(index);
@@ -67,7 +69,7 @@ public final class Brackets {
                         depths[which]++;
                     } else if (character == pair.open() && counts.test(index, at)) {
                         if (depths[which] == 0) {
-                            final var found = scan(lines, count, pair, index, at, true, counts);
+                            final var found = scanner.forwards(pair, index, at);
                             // a bracket without partner yet, while the user types, encloses nothing
                             if (found.isPresent()) {
                                 return found;
@@ -82,32 +84,42 @@ public final class Brackets {
         return Optional.empty();
     }
 
-    private static Optional<Pair> partner(final IntFunction<String> lines, final int count,
-            final List<BracketPair> pairs, final int line, final int column, final char bracket,
-            final Position counts) {
-        for (final var pair : pairs) {
-            if (bracket == pair.open()) {
-                return scan(lines, count, pair, line, column, true, counts);
-            }
-            if (bracket == pair.close()) {
-                return scan(lines, count, pair, line, column, false, counts);
-            }
-        }
-        return Optional.empty();
-    }
+    /// Looks for the partner of a bracket in the lines of a text.
+    private record Scanner(IntFunction<String> lines, int count, Position counts) {
 
-    private static Optional<Pair> scan(final IntFunction<String> lines, final int count, final BracketPair pair,
-            final int line, final int column, final boolean forward, final Position counts) {
-        final var same = forward ? pair.open() : pair.close();
-        final var other = forward ? pair.close() : pair.open();
-        var depth = 0;
-        final var last = forward ? Math.min(count - 1, line + MAX_LINES) : Math.max(0, line - MAX_LINES);
-        for (var index = line; forward ? index <= last : index >= last; index += forward ? 1 : -1) {
-            final var text = lines.apply(index);
-            var at = index == line ? column + (forward ? 1 : -1) : forward ? 0 : text.length() - 1;
-            for (; at >= 0 && at < text.length(); at += forward ? 1 : -1) {
-                final var character = text.charAt(at);
-                if ((character == same || character == other) && counts.test(index, at)) {
+        Optional<Pair> partner(final List<BracketPair> pairs, final int line, final int column,
+                final char bracket) {
+            for (final var pair : pairs) {
+                if (bracket == pair.open()) {
+                    return forwards(pair, line, column);
+                }
+                if (bracket == pair.close()) {
+                    return scan(pair.close(), pair.open(), -1, line, column);
+                }
+            }
+            return Optional.empty();
+        }
+
+        Optional<Pair> forwards(final BracketPair pair, final int line, final int column) {
+            return scan(pair.open(), pair.close(), 1, line, column);
+        }
+
+        // goes on from a bracket character by character, step 1 forwards or -1 backwards, to the other bracket
+        private Optional<Pair> scan(final char same, final char other, final int step, final int line,
+                final int column) {
+            var depth = 0;
+            for (var distance = 0; distance <= MAX_LINES; distance++) {
+                final var index = line + step * distance;
+                if (index < 0 || index >= this.count) {
+                    break;
+                }
+                final var text = this.lines.apply(index);
+                final var firstOfLine = step > 0 ? 0 : text.length() - 1;
+                for (var at = index == line ? column + step : firstOfLine; at >= 0 && at < text.length(); at += step) {
+                    final var character = text.charAt(at);
+                    if (character != same && character != other || !this.counts.test(index, at)) {
+                        continue;
+                    }
                     if (character == same) {
                         depth++;
                     } else if (depth == 0) {
@@ -117,8 +129,8 @@ public final class Brackets {
                     }
                 }
             }
+            return Optional.empty();
         }
-        return Optional.empty();
     }
 
     /// Tells whether a character counts as a bracket.

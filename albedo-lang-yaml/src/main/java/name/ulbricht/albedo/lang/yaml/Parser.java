@@ -143,6 +143,16 @@ final class Parser {
 
     // anchors and tags before a node
     private record Properties(int start, int end, String anchor) {
+
+        // where a node with its properties starts, which are null if it has none
+        static int start(final Properties properties, final Lex node) {
+            return properties != null ? properties.start() : node.start();
+        }
+
+        // the anchor of a node; empty if it has none
+        static String anchor(final Properties properties) {
+            return properties != null ? properties.anchor() : "";
+        }
     }
 
     // what stands between two commas of a flow collection; key and value are null where none is written
@@ -308,43 +318,40 @@ final class Parser {
     }
 
     private Node valueHere(final int n, final int line, final Context context) {
-        final var head = peek();
         if (keyAhead()) {
-            if (head.line() == line && context == Context.VALUE) {
-                mappingHere(head);
-                return null;
-            }
-            if (head.line() == line || head.column() > n) {
-                return mapping(head.column(), null);
-            }
-            return null;
+            return mappingAhead(n, line, context);
         }
         final var properties = properties(true);
         if (!inDocument()) {
             return empty(properties);
         }
         final var start = peek();
-        final var collection = start.kind() == Lexeme.Kind.ENTRY || start.kind() == Lexeme.Kind.KEY || keyAhead();
-        if (start.line() == line) {
-            if (collection && context == Context.VALUE) {
-                mappingHere(start);
-                return empty(properties);
-            }
-            if (start.kind() == Lexeme.Kind.ENTRY) {
-                return sequence(start.column(), properties);
-            }
-            return collection ? mapping(start.column(), properties) : node(n, properties);
+        final var sequence = start.kind() == Lexeme.Kind.ENTRY;
+        final var mapping = start.kind() == Lexeme.Kind.KEY || keyAhead();
+        final var sameLine = start.line() == line;
+        if (sameLine && context == Context.VALUE && (sequence || mapping)) {
+            mappingHere(start);
+            return empty(properties);
         }
-        if (start.column() > n) {
-            if (start.kind() == Lexeme.Kind.ENTRY) {
-                return sequence(start.column(), properties);
-            }
-            return collection ? mapping(start.column(), properties) : node(n, properties);
+        // the items of a sequence may stand right below its key
+        final var belowKey = start.column() == n && sequence && context == Context.VALUE;
+        if (!sameLine && start.column() <= n && !belowKey) {
+            return empty(properties);
         }
-        if (start.column() == n && start.kind() == Lexeme.Kind.ENTRY && context == Context.VALUE) {
-            return sequence(n, properties);
+        if (sequence) {
+            return sequence(start.column(), properties);
         }
-        return empty(properties);
+        return mapping ? mapping(start.column(), properties) : node(n, properties);
+    }
+
+    // the mapping that starts with the key ahead, or `null` if it is no value here
+    private Node mappingAhead(final int n, final int line, final Context context) {
+        final var head = peek();
+        if (head.line() == line && context == Context.VALUE) {
+            mappingHere(head);
+            return null;
+        }
+        return head.line() == line || head.column() > n ? mapping(head.column(), null) : null;
     }
 
     // a mapping or a sequence on the line of a key, as in `a: b: c`
@@ -383,7 +390,7 @@ final class Parser {
     }
 
     private Node.Mapping mapping(final int column, final Properties properties) {
-        final var start = properties != null ? properties.start() : peek().start();
+        final var start = Properties.start(properties, peek());
         final var entries = new ArrayList<Node.Entry>();
         final var removals = new ArrayList<List<Fix.Replacement>>();
         var first = true;
@@ -398,48 +405,50 @@ final class Parser {
                 }
             }
             first = false;
-            final Node key;
-            final Node value;
-            var end = head.end();
-            if (keyAhead()) {
-                key = key();
-                final var colon = next();
-                end = colon.end();
-                value = value(column, colon.line(), Context.VALUE);
-            } else if (head.kind() == Lexeme.Kind.KEY) {
-                final var question = next();
-                final var explicit = value(column, question.line(), Context.EXPLICIT);
-                key = explicit != null ? explicit
-                        : new Node.Scalar(question.end(), question.end(), "", Node.Style.EMPTY, "");
-                end = key.end();
-                final var colon = peek();
-                if (colon != null && colon.kind() == Lexeme.Kind.VALUE
-                        && (!colon.first() || colon.column() == column)) {
-                    next();
-                    end = colon.end();
-                    value = value(column, colon.line(), Context.EXPLICIT);
-                } else {
-                    value = null;
-                }
-            } else {
+            final var entry = entry(column);
+            if (entry == null) {
                 expectedKey(head);
                 skipLine();
                 continue;
             }
-            if (value != null) {
-                end = value.end();
-            }
-            entries.add(new Node.Entry(key, value, head.start(), end, head.first()));
-            removals.add(head.first() ? lines(line(head.start()), line(end - 1)) : null);
+            entries.add(entry);
+            removals.add(entry.first() ? lines(line(entry.start()), line(entry.end() - 1)) : null);
         }
         duplicates(entries, removals);
-        final var anchor = properties != null ? properties.anchor() : "";
         final var end = entries.isEmpty() ? start : Math.max(start, entries.getLast().end());
-        return new Node.Mapping(start, end, anchor, false, entries);
+        return new Node.Mapping(start, end, Properties.anchor(properties), false, entries);
+    }
+
+    // an entry of a block mapping; null, and nothing read, if no key starts here
+    private Node.Entry entry(final int column) {
+        final var head = peek();
+        if (keyAhead()) {
+            final var key = key();
+            final var colon = next();
+            final var value = value(column, colon.line(), Context.VALUE);
+            return new Node.Entry(key, value, head.start(), value != null ? value.end() : colon.end(), head.first());
+        }
+        return head.kind() == Lexeme.Kind.KEY ? explicitEntry(column) : null;
+    }
+
+    // an entry whose key follows a `?`; its value, after a `:` of its own, may be missing
+    private Node.Entry explicitEntry(final int column) {
+        final var question = next();
+        final var written = value(column, question.line(), Context.EXPLICIT);
+        final var key = written != null ? written
+                : new Node.Scalar(question.end(), question.end(), "", Node.Style.EMPTY, "");
+        final var colon = peek();
+        if (colon == null || colon.kind() != Lexeme.Kind.VALUE || colon.first() && colon.column() != column) {
+            return new Node.Entry(key, null, question.start(), key.end(), question.first());
+        }
+        next();
+        final var value = value(column, colon.line(), Context.EXPLICIT);
+        return new Node.Entry(key, value, question.start(), value != null ? value.end() : colon.end(),
+                question.first());
     }
 
     private Node.Sequence sequence(final int column, final Properties properties) {
-        final var start = properties != null ? properties.start() : peek().start();
+        final var start = Properties.start(properties, peek());
         final var items = new ArrayList<Node.Item>();
         var first = true;
         while (inDocument()) {
@@ -460,9 +469,8 @@ final class Parser {
             final var value = value(column, dash.line(), Context.ITEM);
             items.add(new Node.Item(value, dash.start(), value != null ? value.end() : dash.end()));
         }
-        final var anchor = properties != null ? properties.anchor() : "";
         final var end = items.isEmpty() ? start : items.getLast().end();
-        return new Node.Sequence(start, end, anchor, false, items);
+        return new Node.Sequence(start, end, Properties.anchor(properties), false, items);
     }
 
     // reports and skips what cannot start the next entry of a block collection: a piece behind others on its line, or
@@ -493,8 +501,8 @@ final class Parser {
             case DOUBLE -> Node.Style.DOUBLE;
             default -> Node.Style.PLAIN;
         };
-        return new Node.Scalar(properties != null ? properties.start() : scalar.start(), scalar.end(),
-                properties != null ? properties.anchor() : "", style, Scalars.value(this.text, scalar.lexeme()));
+        return new Node.Scalar(Properties.start(properties, scalar), scalar.end(), Properties.anchor(properties),
+                style, Scalars.value(this.text, scalar.lexeme()));
     }
 
     // whether the next pieces on their line, after anchors and tags, are a key and its `:`
@@ -516,7 +524,7 @@ final class Parser {
         while ((is(Lexeme.Kind.ANCHOR) || is(Lexeme.Kind.TAG))
                 && !(block && properties != null && peek().first() && keyAhead())) {
             final var property = next();
-            var anchor = properties != null ? properties.anchor() : "";
+            var anchor = Properties.anchor(properties);
             if (property.kind() == Lexeme.Kind.ANCHOR) {
                 anchor = this.text.substring(property.start() + 1, property.end());
                 final var defined = this.anchors.put(anchor, property.line());
@@ -525,8 +533,7 @@ final class Parser {
                             Texts.format("warning.anchor", anchor, String.valueOf(defined + 1)));
                 }
             }
-            properties = new Properties(properties != null ? properties.start() : property.start(), property.end(),
-                    anchor);
+            properties = new Properties(Properties.start(properties, property), property.end(), anchor);
         }
         return properties;
     }
@@ -554,26 +561,31 @@ final class Parser {
         final var first = next();
         final var value = new StringBuilder(this.text.substring(first.start(), first.end()));
         var last = first;
-        while (true) {
-            final var more = peek();
-            if (more == null || more.kind() != Lexeme.Kind.PLAIN || more.lexeme().key() || !more.first()
-                    || more.line() == last.line() || this.commented[last.line()]
-                    || !flow && (more.column() <= n || !alone(this.index))) {
-                break;
-            }
-            var between = last.line() + 1;
-            while (between < more.line() && !this.commented[between]) {
-                between++;
-            }
-            if (between < more.line()) {
-                break;
-            }
-            next();
-            value.append(' ').append(this.text, more.start(), more.end());
-            last = more;
+        while (goesOn(last, n, flow)) {
+            last = next();
+            value.append(' ').append(this.text, last.start(), last.end());
         }
-        return new Node.Scalar(properties != null ? properties.start() : first.start(), last.end(),
-                properties != null ? properties.anchor() : "", Node.Style.PLAIN, value.toString());
+        return new Node.Scalar(Properties.start(properties, first), last.end(), Properties.anchor(properties),
+                Node.Style.PLAIN, value.toString());
+    }
+
+    // whether the next piece goes on with a plain scalar, whose last piece so far is given
+    private boolean goesOn(final Lex last, final int n, final boolean flow) {
+        final var more = peek();
+        if (more == null || more.kind() != Lexeme.Kind.PLAIN || more.lexeme().key() || !more.first()
+                || more.line() == last.line()) {
+            return false;
+        }
+        if (!flow && (more.column() <= n || !alone(this.index))) {
+            return false;
+        }
+        // a comment ends the scalar
+        for (var line = last.line(); line < more.line(); line++) {
+            if (this.commented[line]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     // whether a piece is the only one on its line
@@ -599,21 +611,21 @@ final class Parser {
         final var single = first.kind() == Lexeme.Kind.SINGLE;
         if (last.lexeme().open()) {
             this.lost = true;
-            error(first.start(), 1, Texts.get("error.string"), Fix.insert(Texts.get("fix.closeQuote"), first.end(),
-                    single ? "'" : dangling(first) ? "\\\"" : "\""));
+            error(first.start(), 1, Texts.get("error.string"),
+                    Fix.insert(Texts.get("fix.closeQuote"), first.end(), single ? "'" : closingQuote(first)));
         }
-        return new Node.Scalar(properties != null ? properties.start() : first.start(), last.end(),
-                properties != null ? properties.anchor() : "", single ? Node.Style.SINGLE : Node.Style.DOUBLE,
-                value.toString());
+        return new Node.Scalar(Properties.start(properties, first), last.end(), Properties.anchor(properties),
+                single ? Node.Style.SINGLE : Node.Style.DOUBLE, value.toString());
     }
 
-    // whether a piece ends with a backslash that would escape a quote after it; the fix escapes it before the quote
-    private boolean dangling(final Lex piece) {
+    // the double quote that closes a piece; a backslash at its end that would escape the quote is escaped before it
+    private String closingQuote(final Lex piece) {
         var backslash = piece.end();
         while (backslash > piece.start() && this.text.charAt(backslash - 1) == '\\') {
             backslash--;
         }
-        return (piece.end() - backslash) % 2 == 1;
+        final var dangling = (piece.end() - backslash) % 2 == 1;
+        return dangling ? "\\\"" : "\"";
     }
 
     private Node.Scalar blockScalar(final Properties properties) {
@@ -628,8 +640,8 @@ final class Parser {
             end = line.end();
         }
         final var style = this.text.charAt(header.start()) == '|' ? Node.Style.LITERAL : Node.Style.FOLDED;
-        return new Node.Scalar(properties != null ? properties.start() : header.start(), end,
-                properties != null ? properties.anchor() : "", style, value);
+        return new Node.Scalar(Properties.start(properties, header), end, Properties.anchor(properties), style,
+                value);
     }
 
     private Node flow(final Properties properties) {
@@ -638,82 +650,105 @@ final class Parser {
         }
         this.depth++;
         try {
-            return flowHere(properties);
+            return new FlowCollection().read(properties);
         } finally {
             this.depth--;
         }
     }
 
-    private Node flowHere(final Properties properties) {
-        final var open = next();
-        final var mapping = this.text.charAt(open.start()) == '{';
-        final var closing = mapping ? "}" : "]";
-        final var entries = new ArrayList<Node.Entry>();
-        final var removals = new ArrayList<List<Fix.Replacement>>();
-        final var items = new ArrayList<Node.Item>();
-        var end = open.end();
-        var comma = -1;
-        while (true) {
-            final var head = peek();
-            if (head == null) {
+    /// Reads one flow collection, from its opening bracket on.
+    private final class FlowCollection {
+
+        private final Lex open = next();
+        private final boolean mapping = Parser.this.text.charAt(this.open.start()) == '{';
+        private final String closing = this.mapping ? "}" : "]";
+        // the entries of a mapping, each with what removes it from the text
+        private final List<Node.Entry> entries = new ArrayList<>();
+        private final List<List<Fix.Replacement>> removals = new ArrayList<>();
+        // the items of a sequence
+        private final List<Node.Item> items = new ArrayList<>();
+        // the end of what was read so far
+        private int end = this.open.end();
+        // the start of the last comma, -1 before the first one
+        private int comma = -1;
+
+        Node read(final Properties properties) {
+            while (peek() != null && !is(Lexeme.Kind.CLOSE)) {
+                part();
+            }
+            if (peek() == null) {
                 // inside brackets a `---` starts no document, so only the end of the text gets here
-                this.lost = true;
-                error(open.start(), 1, Texts.format("error.unclosed", mapping ? "{" : "[", closing),
-                        Fix.insert(Texts.format("fix.close", closing), end, closing));
-                break;
+                Parser.this.lost = true;
+                error(this.open.start(), 1,
+                        Texts.format("error.unclosed", this.mapping ? "{" : "[", this.closing),
+                        Fix.insert(Texts.format("fix.close", this.closing), this.end, this.closing));
+            } else {
+                close();
             }
-            if (head.kind() == Lexeme.Kind.CLOSE) {
-                next();
-                end = head.end();
-                if (!this.text.startsWith(closing, head.start())) {
-                    error(head.start(), 1, Texts.format("error.mismatch", closing),
-                            Fix.replace(Texts.format("fix.replace", closing), head.start(), 1, closing));
-                }
-                break;
+            final var start = Properties.start(properties, this.open);
+            final var anchor = Properties.anchor(properties);
+            if (this.mapping) {
+                duplicates(this.entries, this.removals);
+                return new Node.Mapping(start, this.end, anchor, true, this.entries);
             }
+            return new Node.Sequence(start, this.end, anchor, true, this.items);
+        }
+
+        private void close() {
+            final var bracket = next();
+            this.end = bracket.end();
+            if (!Parser.this.text.startsWith(this.closing, bracket.start())) {
+                error(bracket.start(), 1, Texts.format("error.mismatch", this.closing),
+                        Fix.replace(Texts.format("fix.replace", this.closing), bracket.start(), 1, this.closing));
+            }
+        }
+
+        // an entry or an item with the comma after it
+        private void part() {
+            final var head = peek();
             if (head.kind() == Lexeme.Kind.COMMA) {
                 next();
                 error(head.start(), 1, Texts.get("error.emptyEntry"),
                         Fix.delete(Texts.get("fix.removeComma"), head.start(), 1));
-                continue;
+                return;
             }
-            final var before = this.index;
+            final var before = Parser.this.index;
             final var part = flowPart();
-            if (this.index == before) {
+            if (Parser.this.index == before) {
                 unexpected(head);
                 next();
-                continue;
+                return;
             }
-            final var start = part.start();
-            if (mapping) {
-                entries.add(part.entry());
-                removals.add(comma >= 0 ? removal(comma, comma + 1, start, part.end())
-                        : List.of(deletion(start, part.end())));
+            if (this.mapping) {
+                this.entries.add(part.entry());
+                this.removals.add(this.comma >= 0 ? removal(this.comma, this.comma + 1, part.start(), part.end())
+                        : List.of(deletion(part.start(), part.end())));
             } else {
-                items.add(part.item());
+                this.items.add(part.item());
             }
-            end = part.end();
+            this.end = part.end();
+            separator(part);
+        }
+
+        private void separator(final FlowPart part) {
             final var separator = peek();
-            if (separator != null && separator.kind() == Lexeme.Kind.COMMA) {
-                next();
-                end = separator.end();
-                comma = separator.start();
-                if (mapping) {
-                    // the comma goes with the entry before it
-                    removals.set(removals.size() - 1, removal(start, part.end(), comma, spaceAfter(separator)));
-                }
-            } else if (separator != null && separator.kind() != Lexeme.Kind.CLOSE) {
-                error(separator.start(), separator.lexeme().length(), Texts.format("error.flowEnd", closing),
+            if (separator == null || separator.kind() == Lexeme.Kind.CLOSE) {
+                return;
+            }
+            if (separator.kind() != Lexeme.Kind.COMMA) {
+                error(separator.start(), separator.lexeme().length(), Texts.format("error.flowEnd", this.closing),
                         Fix.insert(Texts.get("fix.insertComma"), part.end(), ","));
+                return;
+            }
+            next();
+            this.end = separator.end();
+            this.comma = separator.start();
+            if (this.mapping) {
+                // the comma goes with the entry before it
+                this.removals.set(this.removals.size() - 1,
+                        removal(part.start(), part.end(), this.comma, spaceAfter(separator)));
             }
         }
-        final var start = properties != null ? properties.start() : open.start();
-        final var anchor = properties != null ? properties.anchor() : "";
-        if (mapping) {
-            duplicates(entries, removals);
-            return new Node.Mapping(start, end, anchor, true, entries);
-        }
-        return new Node.Sequence(start, end, anchor, true, items);
     }
 
     // what stands between two commas of a flow collection: a node, or a key with its value; it reads nothing where

@@ -96,40 +96,22 @@ public final class FileSearch {
             TaskService.progress(index, files.size());
             final var file = files.get(index);
             final var text = open.get(file);
-            final List<String> lines;
-            if (text != null) {
-                lines = text.lines();
-            } else {
-                final var read = read(file, skipped);
-                if (read.isEmpty()) {
-                    continue;
-                }
-                lines = read.get();
-            }
-            List<Match> matches;
-            try {
-                // one more than is taken tells that there are more
-                matches = Search.all(lines, pattern, this.maxMatches - found + 1);
-            } catch (StackOverflowError _) {
-                // some expressions need more stack the longer the line is
-                skipped.add(new Skipped(file, Skipped.Reason.LINE_TOO_LONG));
-                continue;
-            }
+            final var lines = text != null ? text.lines() : read(file, skipped).orElse(List.of());
+            final var room = this.maxMatches - found;
+            // one more than is taken tells that there are more
+            final var matches = matches(file, lines, pattern, room + 1, skipped);
             if (matches.isEmpty()) {
                 continue;
             }
-            if (found == this.maxMatches) {
+            truncated = matches.size() > room;
+            if (room == 0) {
                 // the file has matches, but none of them is taken any more
-                truncated = true;
                 break;
             }
-            if (matches.size() > this.maxMatches - found) {
-                matches = matches.subList(0, this.maxMatches - found);
-                truncated = true;
-            }
-            found += matches.size();
+            final var taken = truncated ? matches.subList(0, room) : matches;
+            found += taken.size();
             withMatches++;
-            results.accept(new FileMatches(file, text != null && text.unsaved(), byLine(lines, matches)));
+            results.accept(new FileMatches(file, text != null && text.unsaved(), byLine(lines, taken)));
         }
         TaskService.progress(files.size(), files.size());
         return new Summary(looked, withMatches, found, skipped, truncated);
@@ -162,6 +144,18 @@ public final class FileSearch {
             skipped.add(new Skipped(file, Skipped.Reason.UNREADABLE));
         }
         return Optional.empty();
+    }
+
+    /// Finds the first matches in the lines of a file; one that is left out is added to the skipped files.
+    private static List<Match> matches(final Path file, final List<String> lines, final Pattern pattern,
+            final int most, final List<Skipped> skipped) {
+        try {
+            return Search.all(lines, pattern, most);
+        } catch (StackOverflowError _) {
+            // some expressions need more stack the longer the line is
+            skipped.add(new Skipped(file, Skipped.Reason.LINE_TOO_LONG));
+            return List.of();
+        }
     }
 
     /// Groups the matches by their lines.

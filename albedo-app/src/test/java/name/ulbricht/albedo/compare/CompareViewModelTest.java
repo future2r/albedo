@@ -3,6 +3,7 @@ package name.ulbricht.albedo.compare;
 import static name.ulbricht.albedo.FxTesting.await;
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -103,10 +104,7 @@ final class CompareViewModelTest {
 
     @Test
     void aBlockIsTakenOverAsOneEditThatCanBeUndone() throws Exception {
-        onFx(() -> {
-            this.model.select(0);
-            return null;
-        });
+        runOnFx(() -> this.model.select(0));
         assertTrue(await(onFx(this.model::adopt)));
         assertEquals("one\ntheirs\nthree\nfour\nadded", onFx(() -> this.document.text()));
         eventually("compared again", () -> this.model.comparisonProperty().get().hunks().size() == 1);
@@ -116,10 +114,9 @@ final class CompareViewModelTest {
         eventually("no differences", () -> this.model.comparisonProperty().get().hunks().isEmpty());
         assertEquals("no differences", onFx(() -> this.model.statusProperty().get()));
         assertFalse(await(onFx(this.model::adopt)), "nothing left to take over");
-        onFx(() -> {
+        runOnFx(() -> {
             this.document.area().undo();
             this.document.area().undo();
-            return null;
         });
         assertEquals("one\nmine\nthree\nfour\nadded", onFx(() -> this.document.text()));
     }
@@ -146,10 +143,9 @@ final class CompareViewModelTest {
     void aComparisonThatFailsTakesTheBlocksAwayAndSaysSo() throws Exception {
         // a closed service refuses the work, so the comparison fails
         this.tasks.close();
-        onFx(() -> {
+        runOnFx(() -> {
             this.model.select(0);
             this.model.compare();
-            return null;
         });
         eventually("the failure is shown", () -> this.model.statusProperty().get().equals("comparison failed"));
         assertTrue(onFx(() -> this.model.comparisonProperty().get().hunks().isEmpty()));

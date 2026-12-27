@@ -3,6 +3,7 @@ package name.ulbricht.albedo.status;
 import static name.ulbricht.albedo.FxTesting.await;
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.charset.StandardCharsets;
@@ -93,10 +94,9 @@ final class StatusBarViewModelTest {
             final var entries = onFx(model::markEntries);
             assertEquals(StatusBarViewModel.LISTED + 2, entries.size(), "the first problems, a line and the list");
             assertEquals("Line 2: Word bad", entries.get(1).text());
-            onFx(() -> {
+            runOnFx(() -> {
                 entries.get(1).action().run();
                 entries.getLast().action().run();
-                return null;
             });
             assertEquals(1, onFx(() -> tabs.selectedProperty().get().editor().area().getCaretPosition().index()));
             assertEquals(1, shown.get());
@@ -137,10 +137,7 @@ final class StatusBarViewModelTest {
                     "Open " + config.toAbsolutePath().normalize()),
                     entries.stream().map(MenuEntry::text).toList());
             assertEquals(true, entries.get(4).selected());
-            onFx(() -> {
-                entries.get(1).action().run();
-                return null;
-            });
+            runOnFx(() -> entries.get(1).action().run());
             assertEquals("Spaces: 4", onFx(() -> model.indentProperty().getValue()));
             assertEquals(true, onFx(() -> model.indentEntries().get(1).selected()));
         }
@@ -166,10 +163,7 @@ final class StatusBarViewModelTest {
             assertEquals("fixed_tabs", languages.getLast().text());
             assertEquals(true, languages.getLast().literal(), "an underscore in the name is shown");
 
-            onFx(() -> {
-                tabs.chooseLanguage(tabs.selectedProperty().get(), Optional.empty());
-                return null;
-            });
+            runOnFx(() -> tabs.chooseLanguage(tabs.selectedProperty().get(), Optional.empty()));
             assertEquals(false, onFx(() -> model.indentEntries().getFirst().disabled()));
         }
     }

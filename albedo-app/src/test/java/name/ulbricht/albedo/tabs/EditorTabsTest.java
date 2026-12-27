@@ -3,6 +3,7 @@ package name.ulbricht.albedo.tabs;
 import static name.ulbricht.albedo.FxTesting.await;
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -268,10 +269,9 @@ final class EditorTabsTest {
         assertEquals(LineSeparator.CRLF, onFx(() -> tab.lineSeparatorProperty().get()));
         assertTrue(onFx(() -> tab.mixedSeparatorsProperty().get()));
 
-        onFx(() -> {
+        runOnFx(() -> {
             this.tabs.changeLineSeparator(tab, LineSeparator.LF);
             this.tabs.changeByteOrderMark(tab, true);
-            return null;
         });
         assertFalse(onFx(() -> tab.mixedSeparatorsProperty().get()));
         assertEquals(new Encoding(StandardCharsets.UTF_8, true), onFx(() -> tab.encodingProperty().get()));
@@ -327,12 +327,11 @@ final class EditorTabsTest {
         final var asked = modified("saved.txt", "discarded.txt", "kept.txt");
         final var answers = Map.of("saved.txt", Choice.SAVE, "discarded.txt", Choice.DISCARD, "kept.txt",
                 Choice.CANCEL);
-        onFx(() -> {
+        runOnFx(() -> {
             this.tabs.unsaved(name -> {
                 asked.add(name);
                 return answers.get(name);
             });
-            return null;
         });
         assertFalse(await(onFx(this.tabs::closeAll)));
         assertEquals(List.of("saved.txt", "discarded.txt", "kept.txt"), asked);
@@ -345,7 +344,7 @@ final class EditorTabsTest {
     @Test
     void closingAllAsksAgainForADocumentEditedSinceItsAnswer() throws Exception {
         final var asked = modified("a.txt", "b.txt");
-        onFx(() -> {
+        runOnFx(() -> {
             final var first = this.tabs.tabs().getFirst();
             this.tabs.unsaved(name -> {
                 if (name.equals("b.txt")) {
@@ -354,7 +353,6 @@ final class EditorTabsTest {
                 asked.add(name);
                 return Choice.DISCARD;
             });
-            return null;
         });
         assertTrue(await(onFx(this.tabs::closeAll)));
         assertEquals(List.of("a.txt", "b.txt", "a.txt"), asked);
@@ -369,22 +367,18 @@ final class EditorTabsTest {
             final var tab = onFx(() -> this.tabs.selectedProperty().get());
             final var answers = new ArrayList<>(List.of(Choice.SAVE, Choice.CANCEL));
             whileRunning("task.save", "typed.txt", () -> tab.editor().area().appendText("late"));
-            onFx(() -> {
+            runOnFx(() -> {
                 this.tabs.unsaved(name -> {
                     asked.add(name);
                     return answers.removeFirst();
                 });
-                return null;
             });
             assertFalse(await(onFx(() -> all ? this.tabs.closeAll() : this.tabs.close(tab))));
             assertEquals(List.of("typed.txt", "typed.txt"), asked);
             assertEquals("a!late", onFx(() -> tab.editor().text()));
             assertEquals("a!", Files.readString(this.directory.resolve("typed.txt")));
             assertTrue(onFx(() -> this.tabs.tabs().contains(tab)), "still open");
-            onFx(() -> {
-                this.tabs.unsaved(_ -> Choice.DISCARD);
-                return null;
-            });
+            runOnFx(() -> this.tabs.unsaved(_ -> Choice.DISCARD));
             assertTrue(await(onFx(() -> this.tabs.close(tab))));
         }
     }
@@ -396,10 +390,7 @@ final class EditorTabsTest {
         final var tab = onFx(() -> this.tabs.selectedProperty().get());
         final var answers = new ArrayList<>(List.of(Choice.SAVE, Choice.DISCARD));
         whileRunning("task.save", "twice.txt", () -> this.tabs.close(tab));
-        onFx(() -> {
-            this.tabs.unsaved(_ -> answers.removeFirst());
-            return null;
-        });
+        runOnFx(() -> this.tabs.unsaved(_ -> answers.removeFirst()));
         assertTrue(await(onFx(() -> this.tabs.close(tab))));
         assertEquals(List.of(), answers);
         assertEquals(List.of("other.txt"), onFx(() -> this.tabs.tabs().stream().map(EditorTab::name).toList()));
@@ -433,10 +424,7 @@ final class EditorTabsTest {
     private List<String> modified(final String... names) throws Exception {
         for (final var name : names) {
             final var tab = open(Files.writeString(this.directory.resolve(name), "a"));
-            onFx(() -> {
-                tab.editor().area().appendText("!");
-                return null;
-            });
+            runOnFx(() -> tab.editor().area().appendText("!"));
         }
         return new ArrayList<>();
     }
@@ -455,10 +443,7 @@ final class EditorTabsTest {
     void unsavedChangesAreKeptUntilTheUserDecides() throws Exception {
         final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
         final var tab = open(file);
-        onFx(() -> {
-            tab.editor().area().appendText("mine");
-            return null;
-        });
+        runOnFx(() -> tab.editor().area().appendText("mine"));
         changeOnDisk(file, "theirs\n");
         assertTrue(onFx(tab::isChangedShown), "asked");
         assertEquals("one\nmine", onFx(() -> tab.editor().text()));
@@ -468,10 +453,7 @@ final class EditorTabsTest {
     void aDocumentIsComparedWithItsFileInThePlaceOfItsEditor() throws Exception {
         final var file = Files.writeString(this.directory.resolve("a.txt"), "one\ntwo\n");
         final var tab = open(file);
-        onFx(() -> {
-            tab.editor().area().appendText("mine");
-            return null;
-        });
+        runOnFx(() -> tab.editor().area().appendText("mine"));
         assertTrue(onFx(() -> tab.comparableProperty().getValue()));
         await(onFx(() -> this.tabs.compareWithFile(tab)));
         final var view = onFx(() -> tab.comparison().orElseThrow());
@@ -494,10 +476,7 @@ final class EditorTabsTest {
     void aSecondComparisonTakesTheEditorFromTheFirst() throws Exception {
         final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
         final var tab = open(file);
-        onFx(() -> {
-            tab.editor().area().appendText("mine");
-            return null;
-        });
+        runOnFx(() -> tab.editor().area().appendText("mine"));
         await(onFx(() -> this.tabs.compareWithFile(tab)));
         final var first = onFx(() -> tab.comparison().orElseThrow());
         await(onFx(() -> this.tabs.compareWithFile(tab)));
@@ -554,8 +533,7 @@ final class EditorTabsTest {
     void anUnmodifiedDocumentThatIsReadAgainTwiceAsksNothing() throws Exception {
         final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
         final var tab = open(file);
-        Files.writeString(file, "theirs\n");
-        Files.setLastModifiedTime(file, FileTime.from(Files.getLastModifiedTime(file).toInstant().plusSeconds(2)));
+        writeLater(file, "theirs\n");
         final var folder = Set.of(this.directory.toAbsolutePath());
         final var checks = onFx(() -> List.of(this.tabs.changedOnDisk(folder), this.tabs.changedOnDisk(folder)));
         await(checks.get(0));
@@ -632,10 +610,7 @@ final class EditorTabsTest {
         changeOnDisk(file, "theirs\n");
         onFx(() -> press(content, "changed.keep"));
         assertFalse(onFx(tab::isChangedShown));
-        onFx(() -> {
-            tab.editor().area().undo();
-            return null;
-        });
+        runOnFx(() -> tab.editor().area().undo());
         assertEquals("one\n", onFx(() -> tab.editor().text()));
         assertTrue(onFx(() -> tab.editor().isModified()), "the file holds another text");
     }
@@ -664,19 +639,21 @@ final class EditorTabsTest {
         final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
         final var tab = open(file);
         type(tab, "mine ");
-        Files.writeString(file, "theirs\n");
-        Files.setLastModifiedTime(file, FileTime.from(Files.getLastModifiedTime(file).toInstant().plusSeconds(2)));
+        writeLater(file, "theirs\n");
         assertFalse(save(tab));
         assertEquals("theirs\n", Files.readString(file));
         assertTrue(onFx(tab::isChangedShown));
         assertTrue(save(tab), "the user knows about the change now");
         assertEquals("mine one\n", Files.readString(file));
+    }
 
-        // also while the document is compared with the file as it was
-        type(tab, "again ");
+    @Test
+    void aChangeNobodyNoticedIsNotOverwrittenWhileTheDocumentIsComparedEither() throws Exception {
+        final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
+        final var tab = open(file);
+        type(tab, "mine ");
         await(onFx(() -> this.tabs.compareWithFile(tab)));
-        Files.writeString(file, "theirs\n");
-        Files.setLastModifiedTime(file, FileTime.from(Files.getLastModifiedTime(file).toInstant().plusSeconds(2)));
+        writeLater(file, "theirs\n");
         assertFalse(save(tab));
         assertEquals("theirs\n", Files.readString(file));
     }
@@ -703,10 +680,7 @@ final class EditorTabsTest {
     void theProblemsOfATextStayCurrentWhenItsLineSeparatorChanges() throws Exception {
         final var tab = open(Files.writeString(this.directory.resolve("a.delta"), "text\n"));
         eventually("marked", () -> tab.editor().marksCurrent());
-        onFx(() -> {
-            this.tabs.changeLineSeparator(tab, LineSeparator.CRLF);
-            return null;
-        });
+        runOnFx(() -> this.tabs.changeLineSeparator(tab, LineSeparator.CRLF));
         eventually("marked again", () -> tab.editor().marksCurrent());
     }
 
@@ -727,10 +701,7 @@ final class EditorTabsTest {
     void savingHidesTheQuestionAboutAChangeOnTheDisk() throws Exception {
         final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
         final var tab = open(file);
-        onFx(() -> {
-            tab.editor().area().appendText("mine");
-            return null;
-        });
+        runOnFx(() -> tab.editor().area().appendText("mine"));
         changeOnDisk(file, "theirs\n");
         assertTrue(onFx(tab::isChangedShown));
         assertTrue(save(tab));
@@ -856,10 +827,7 @@ final class EditorTabsTest {
     @Test
     void theFilesTheUserOpensOrSavesUnderANewNameAreTold() throws Exception {
         final var used = new ArrayList<Path>();
-        onFx(() -> {
-            this.tabs.onFileUsed(used::add);
-            return null;
-        });
+        runOnFx(() -> this.tabs.onFileUsed(used::add));
         final var first = Files.writeString(this.directory.resolve("first.txt"), "1");
         final var second = Files.writeString(this.directory.resolve("second.txt"), "2");
         await(onFx(() -> this.tabs.restore(List.of(second), Optional.empty(), Map.of())));
@@ -883,10 +851,7 @@ final class EditorTabsTest {
     void savingIsNoChangeOnTheDisk() throws Exception {
         final var file = Files.writeString(this.directory.resolve("a.txt"), "one\n");
         final var tab = open(file);
-        onFx(() -> {
-            tab.editor().area().appendText("two");
-            return null;
-        });
+        runOnFx(() -> tab.editor().area().appendText("two"));
         assertTrue(save(tab));
         await(onFx(() -> {
             tab.editor().area().appendText("three");
@@ -992,10 +957,7 @@ final class EditorTabsTest {
         assertEquals(StandardCharsets.ISO_8859_1, onFx(() -> tab.document().encoding().charset()),
                 "a new file takes the charset of its language");
 
-        onFx(() -> {
-            this.tabs.chooseLanguage(tab, Optional.empty());
-            return null;
-        });
+        runOnFx(() -> this.tabs.chooseLanguage(tab, Optional.empty()));
         type(tab, "!beta\n");
         // a second new file, typed into later, shows when the detection of the first one has run
         final var witness = onFx(this.tabs::newFile);
@@ -1018,10 +980,7 @@ final class EditorTabsTest {
         eventually("a failing outliner leaves the structure empty",
                 () -> tab.outlineProperty().get().nodes().isEmpty() && !tab.outlineProperty().get().complete());
         assertTrue(onFx(() -> tab.outlineProperty().get().available()));
-        onFx(() -> {
-            this.tabs.chooseLanguage(tab, Optional.empty());
-            return null;
-        });
+        runOnFx(() -> this.tabs.chooseLanguage(tab, Optional.empty()));
         assertFalse(onFx(() -> tab.outlineProperty().get().available()), "plain text has no outliner");
         assertTrue(onFx(() -> {
             this.tabs.chooseLanguage(tab, Optional.of(ALPHA));
@@ -1040,10 +999,7 @@ final class EditorTabsTest {
                 onFx(() -> tab.editor().marksProperty().get()));
         onFx(() -> tab.editor().area().insertText(TextPos.ofLeading(1, 3), " bad", StyleAttributeMap.EMPTY));
         eventually("marked again after typing", () -> tab.editor().marksProperty().get().size() == 3);
-        onFx(() -> {
-            this.tabs.chooseLanguage(tab, Optional.empty());
-            return null;
-        });
+        runOnFx(() -> this.tabs.chooseLanguage(tab, Optional.empty()));
         assertEquals(List.of(), onFx(() -> tab.editor().marksProperty().get()), "plain text has no validator");
     }
 
@@ -1075,10 +1031,9 @@ final class EditorTabsTest {
         eventually("not marked once the neighbour has the word, before it is saved",
                 () -> lonely.editor().marksProperty().get().isEmpty());
         assertEquals("nothing", Files.readString(this.directory.resolve("b.alpha")), "not saved");
-        onFx(() -> {
+        runOnFx(() -> {
             // the neighbour has a single line
             neighbour.editor().deleteLines();
-            return null;
         });
         eventually("marked again when the word is gone", () -> lonely.editor().marksProperty().get().size() == 1);
     }
@@ -1124,11 +1079,10 @@ final class EditorTabsTest {
         assertTrue(onFx(() -> tab.editor().isModified()));
         assertTrue(await(onFx(() -> this.tabs.run(tab, ALPHA.commands().getFirst()))));
         assertEquals("SECOND\nFIRST", onFx(() -> tab.editor().text()));
-        onFx(() -> {
+        runOnFx(() -> {
             // the area undoes through its skin, which it has only in a window
             tab.editor().area().getModel().undo(null);
             tab.editor().area().getModel().undo(null);
-            return null;
         });
         assertEquals("first  \nsecond \n", onFx(() -> tab.editor().text()));
 
@@ -1140,19 +1094,15 @@ final class EditorTabsTest {
     void aFixReplacesTheTextAsOneEditAndPutsTheCaretBehindIt() throws Exception {
         final var tab = open(Files.writeString(this.directory.resolve("fix.alpha"), "one\na bad word"));
         eventually("marked", () -> tab.editor().marksProperty().get().size() == 1);
-        onFx(() -> {
-            tab.editor().moveTo(1, 3);
-            return null;
-        });
+        runOnFx(() -> tab.editor().moveTo(1, 3));
         final var fixes = await(onFx(() -> this.tabs.fixesAtCaret(tab)));
         assertEquals(List.of(Fix.replace("Write good", 6, 3, "good")), fixes);
         assertTrue(await(onFx(() -> this.tabs.applyFix(tab, fixes.getFirst()))));
         assertEquals("one\na good word", onFx(() -> tab.editor().text()));
         assertEquals(TextPos.ofLeading(1, 6), onFx(() -> tab.editor().area().getCaretPosition()));
-        onFx(() -> {
+        runOnFx(() -> {
             // the area undoes through its skin, which it has only in a window
             tab.editor().area().getModel().undo(null);
-            return null;
         });
         assertEquals("one\na bad word", onFx(() -> tab.editor().text()), "one edit");
     }
@@ -1165,10 +1115,7 @@ final class EditorTabsTest {
         type(tab, "x ");
         assertFalse(await(onFx(() -> this.tabs.applyFix(tab, old))), "the text was edited since the check");
         assertEquals("x odd one", onFx(() -> tab.editor().text()));
-        onFx(() -> {
-            tab.editor().moveTo(0, 3);
-            return null;
-        });
+        runOnFx(() -> tab.editor().moveTo(0, 3));
         final var fixes = await(onFx(() -> this.tabs.fixesAtCaret(tab)));
         assertEquals(List.of(Fix.delete("Remove odd", 2, 3)), fixes, "found by a check of the text as it is");
         assertTrue(await(onFx(() -> this.tabs.applyFix(tab, fixes.getFirst()))));
@@ -1181,15 +1128,9 @@ final class EditorTabsTest {
     @Test
     void aCommandSeesTheCaretAndTheSelectionAndMayFillTheClipboard() throws Exception {
         final var copied = new ArrayList<String>();
-        onFx(() -> {
-            this.tabs.clipboard(copied::add);
-            return null;
-        });
+        runOnFx(() -> this.tabs.clipboard(copied::add));
         final var tab = open(Files.writeString(this.directory.resolve("copy.alpha"), "first\nsecond\nthird"));
-        onFx(() -> {
-            tab.editor().select(2, 1, 4);
-            return null;
-        });
+        runOnFx(() -> tab.editor().select(2, 1, 4));
         assertTrue(await(onFx(() -> this.tabs.run(tab, command(ALPHA, "where")))));
         assertEquals(List.of("3:hir"), copied, "the line of the caret and the selected text");
         assertEquals("first\nsecond\nthird", onFx(() -> tab.editor().text()));
@@ -1199,10 +1140,7 @@ final class EditorTabsTest {
     @Test
     void aCommandThatFailsShowsWhyAndMovesTheCaretThere() throws Exception {
         final var errors = new ArrayList<String>();
-        onFx(() -> {
-            this.tabs.errors((header, details) -> errors.add(header + " " + details));
-            return null;
-        });
+        runOnFx(() -> this.tabs.errors((header, details) -> errors.add(header + " " + details)));
         final var tab = open(Files.writeString(this.directory.resolve("refused.alpha"), "calm\nloud!"));
         assertFalse(await(onFx(() -> this.tabs.run(tab, command(ALPHA, "refuse")))));
         assertEquals(List.of(Messages.format("error.command", "Refuse Exclamations", "refused.alpha")
@@ -1214,10 +1152,7 @@ final class EditorTabsTest {
     @Test
     void nothingIsCopiedWhenTheTextWasEditedMeanwhile() throws Exception {
         final var copied = new ArrayList<String>();
-        onFx(() -> {
-            this.tabs.clipboard(copied::add);
-            return null;
-        });
+        runOnFx(() -> this.tabs.clipboard(copied::add));
         final var tab = open(Files.writeString(this.directory.resolve("edited.alpha"), "text"));
         final var started = new CountDownLatch(1);
         final var release = new CountDownLatch(1);
@@ -1228,10 +1163,7 @@ final class EditorTabsTest {
         });
         final var running = onFx(() -> this.tabs.run(tab, slow));
         assertTrue(started.await(10, TimeUnit.SECONDS));
-        onFx(() -> {
-            tab.editor().area().appendText(" more");
-            return null;
-        });
+        runOnFx(() -> tab.editor().area().appendText(" more"));
         release.countDown();
         assertFalse(await(running));
         assertEquals(List.of(), copied);
@@ -1321,18 +1253,21 @@ final class EditorTabsTest {
         await(onFx(() -> bar.replaceOne()));
         assertEquals("one two\nTwo three 2\n", onFx(() -> tab.editor().text()));
         assertEquals("1 of 1", onFx(() -> bar.status()), "the next match is selected");
+    }
 
-        onFx(() -> {
-            bar.query(new Search.Query("t(\\w+)", false, true, true), "<$1>");
-            return null;
+    @Test
+    void theFindBarReplacesEveryMatchOfAnExpression() throws Exception {
+        final var tab = open(Files.writeString(this.directory.resolve("find.alpha"), "one two\nTwo three 2\n"));
+        final var bar = onFx(() -> {
+            this.tabs.find(tab, true);
+            final var shown = tab.findBar().orElseThrow();
+            shown.query(new Search.Query("t(\\w+)", false, true, true), "<$1>");
+            return shown;
         });
         assertTrue(await(onFx(() -> bar.replaceAll())));
         assertEquals("one <wo>\n<wo> <hree> 2\n", onFx(() -> tab.editor().text()));
         assertEquals("3 replaced", onFx(() -> bar.status()));
-        onFx(() -> {
-            tab.hideFindBar();
-            return null;
-        });
+        runOnFx(() -> tab.hideFindBar());
         assertTrue(onFx(() -> tab.findBar().isEmpty()));
     }
 
@@ -1340,11 +1275,7 @@ final class EditorTabsTest {
     void theFindBarFindsTheMatchesOfATextThatIsReadAgain() throws Exception {
         final var file = Files.writeString(this.directory.resolve("again.txt"), "two\n");
         final var tab = open(file);
-        onFx(() -> {
-            this.tabs.find(tab, false);
-            tab.findBar().orElseThrow().query(new Search.Query("two", true, false, false), "");
-            return null;
-        });
+        find(tab, new Search.Query("two", true, false, false));
         eventually("the match is shown", () -> tab.findBar().orElseThrow().status().equals("1 of 1"));
         final var shown = new AtomicBoolean();
         onFx(() -> tab.editor().area().modelProperty().subscribe((_, model) -> Platform.runLater(() ->
@@ -1359,12 +1290,7 @@ final class EditorTabsTest {
     void theMatchIsSelectedEvenIfTheSearchTakesLongerThanTypingPauses() throws Exception {
         // the expression tries every way to split the line before it fails there
         final var tab = open(Files.writeString(this.directory.resolve("slow.txt"), "x".repeat(23) + "\nneedle\n"));
-        final var bar = onFx(() -> {
-            this.tabs.find(tab, false);
-            final var shown = tab.findBar().orElseThrow();
-            shown.query(new Search.Query("(x+x+)+\\1y|needle", true, false, true), "");
-            return shown;
-        });
+        final var bar = find(tab, new Search.Query("(x+x+)+\\1y|needle", true, false, true));
         type(tab, "x");
         await(onFx(() -> bar.next(true)));
         assertEquals("1 of 1", onFx(() -> bar.status()));
@@ -1374,17 +1300,9 @@ final class EditorTabsTest {
     void aSearchStopsWhenTheUserLooksForSomethingElse() throws Exception {
         // the expression tries every way to split the line before it fails
         final var tab = open(Files.writeString(this.directory.resolve("stop.txt"), "x".repeat(40) + "\nneedle\n"));
-        final var bar = onFx(() -> {
-            this.tabs.find(tab, false);
-            final var shown = tab.findBar().orElseThrow();
-            shown.query(new Search.Query("(x+x+)+\\1y", true, false, true), "");
-            return shown;
-        });
+        final var bar = find(tab, new Search.Query("(x+x+)+\\1y", true, false, true));
         final var slow = onFx(() -> bar.next(true));
-        onFx(() -> {
-            bar.query(new Search.Query("needle", true, false, false), "");
-            return null;
-        });
+        runOnFx(() -> bar.query(new Search.Query("needle", true, false, false), ""));
         await(slow);
         eventually("the match is shown", () -> bar.status().equals("1 of 1"));
     }
@@ -1393,17 +1311,9 @@ final class EditorTabsTest {
     void aSearchThatFailsIsShownInTheFindBar() throws Exception {
         // the alternatives in the group need more stack than there is for so long a line
         final var tab = open(Files.writeString(this.directory.resolve("long.alpha"), "ab".repeat(500_000)));
-        final var bar = onFx(() -> {
-            this.tabs.find(tab, false);
-            final var shown = tab.findBar().orElseThrow();
-            shown.query(new Search.Query("ab", true, false, false), "");
-            return shown;
-        });
+        final var bar = find(tab, new Search.Query("ab", true, false, false));
         eventually("the matches are counted", () -> bar.status().equals("1 of 500000"));
-        onFx(() -> {
-            bar.query(new Search.Query("(a|b)*c", true, false, true), "");
-            return null;
-        });
+        runOnFx(() -> bar.query(new Search.Query("(a|b)*c", true, false, true), ""));
         eventually("the failure is shown", () -> bar.status().equals("Search failed"));
         await(onFx(() -> bar.next(true)));
         assertEquals("Search failed", onFx(() -> bar.status()));
@@ -1444,16 +1354,10 @@ final class EditorTabsTest {
         assertEquals(new Indent("\t", 3, Indent.Source.EDITOR_CONFIG), onFx(() -> text.indentProperty().get()));
         assertEquals(3, onFx(() -> text.editor().tabSize()));
 
-        onFx(() -> {
-            this.tabs.chooseIndent(text, Optional.of("  "));
-            return null;
-        });
+        runOnFx(() -> this.tabs.chooseIndent(text, Optional.of("  ")));
         assertEquals(new Indent("  ", 3, Indent.Source.USER), onFx(() -> text.indentProperty().get()));
         assertEquals("  ", onFx(() -> text.editor().editingRules().indent().unit()));
-        onFx(() -> {
-            this.tabs.chooseIndent(text, Optional.empty());
-            return null;
-        });
+        runOnFx(() -> this.tabs.chooseIndent(text, Optional.empty()));
         assertEquals(Indent.Source.EDITOR_CONFIG, onFx(() -> text.indentProperty().get().source()));
     }
 
@@ -1469,11 +1373,10 @@ final class EditorTabsTest {
         assertEquals("\t", onFx(() -> gamma.editor().editingRules().indent().unit()));
         assertEquals(Indent.Source.LANGUAGE, onFx(() -> gamma.indentProperty().get().source()));
         assertFalse(onFx(() -> this.tabs.indentPrescribed(gamma)));
-        onFx(() -> {
+        runOnFx(() -> {
             this.tabs.editorSettings(new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.spaces(2),
                     Optional.empty(), OptionalDouble.empty()));
             this.tabs.chooseIndent(gamma, Optional.of("  "));
-            return null;
         });
         assertEquals("\t", onFx(() -> gamma.editor().editingRules().indent().unit()),
                 "neither the settings nor the user replace it");
@@ -1489,7 +1392,7 @@ final class EditorTabsTest {
     }
 
     @Test
-    void theSettingsComeAfterTheEditorConfigFilesAndBeforeTheLanguage() throws Exception {
+    void theIndentationOfTheSettingsComesAfterTheEditorConfigFilesAndBeforeTheLanguage() throws Exception {
         Files.writeString(this.directory.resolve(".editorconfig"), """
                 root = true
                 [*.txt]
@@ -1498,44 +1401,53 @@ final class EditorTabsTest {
                 """);
         final var alpha = open(Files.writeString(this.directory.resolve("a.alpha"), "a"));
         final var text = open(Files.writeString(this.directory.resolve("b.txt"), "b"));
-        final var untitled = onFx(() -> this.tabs.newFile());
-        eventually("the new file has no EditorConfig files", () -> untitled.indentProperty().get() != null);
-        final var other = LineSeparator.system() == LineSeparator.CR ? LineSeparator.LF : LineSeparator.CR;
-        final var settings = new EditorSettings(Optional.of(other), OptionalInt.of(5), IndentChoice.spaces(3),
-                Optional.of("Serif"), OptionalDouble.of(21));
-        onFx(() -> {
-            this.tabs.editorSettings(settings);
-            return null;
-        });
-
+        runOnFx(() -> this.tabs.editorSettings(new EditorSettings(Optional.empty(), OptionalInt.of(5),
+                IndentChoice.spaces(3), Optional.empty(), OptionalDouble.empty())));
         assertEquals(new Indent("   ", 5, Indent.Source.SETTINGS), onFx(() -> alpha.indentProperty().get()));
         assertEquals("   ", onFx(() -> alpha.editor().editingRules().indent().unit()));
         assertTrue(onFx(() -> this.tabs.indentPrescribed(alpha)), "formatting takes the indentation of the settings");
         assertEquals(new Indent("\t", 3, Indent.Source.EDITOR_CONFIG), onFx(() -> text.indentProperty().get()),
                 "the EditorConfig files come first");
+
+        runOnFx(() -> {
+            this.tabs.chooseIndent(alpha, Optional.of("\t"));
+            this.tabs.editorSettings(EditorSettings.DEFAULTS);
+        });
+        assertEquals(Indent.Source.USER, onFx(() -> alpha.indentProperty().get().source()),
+                "the choice for the document comes first");
+        runOnFx(() -> this.tabs.chooseIndent(alpha, Optional.empty()));
+        assertEquals(new Indent("  ", EditorView.defaultTabSize(), Indent.Source.LANGUAGE),
+                onFx(() -> alpha.indentProperty().get()), "as the language, again");
+    }
+
+    @Test
+    void theFontOfTheSettingsIsUsedInEveryEditor() throws Exception {
+        final var alpha = open(Files.writeString(this.directory.resolve("a.alpha"), "a"));
+        final var text = open(Files.writeString(this.directory.resolve("b.txt"), "b"));
+        runOnFx(() -> this.tabs.editorSettings(new EditorSettings(Optional.empty(), OptionalInt.empty(),
+                IndentChoice.LANGUAGE, Optional.of("Serif"), OptionalDouble.of(21))));
         assertEquals(21.0, onFx(() -> alpha.editor().area().getFont().getSize()));
         assertEquals(Font.font("Serif", 21).getFamily(), onFx(() -> text.editor().area().getFont().getFamily()));
         assertTrue(onFx(() -> alpha.editor().area().getStyle()).contains("-fx-font-size: 21"),
                 "a style sheet does not take the place of the font");
+        runOnFx(() -> this.tabs.editorSettings(EditorSettings.DEFAULTS));
+        assertEquals(EditorView.defaultFont(), onFx(() -> alpha.editor().area().getFont()));
+    }
+
+    @Test
+    void theLineSeparatorOfTheSettingsIsForNewFilesOnly() throws Exception {
+        Files.writeString(this.directory.resolve(".editorconfig"), "root = true\n");
+        final var text = open(Files.writeString(this.directory.resolve("b.txt"), "b"));
+        final var untitled = onFx(() -> this.tabs.newFile());
+        eventually("the new file has no EditorConfig files", () -> untitled.indentProperty().get() != null);
+        final var other = LineSeparator.system() == LineSeparator.CR ? LineSeparator.LF : LineSeparator.CR;
+        runOnFx(() -> this.tabs.editorSettings(new EditorSettings(Optional.of(other), OptionalInt.empty(),
+                IndentChoice.LANGUAGE, Optional.empty(), OptionalDouble.empty())));
         assertEquals(other, onFx(() -> untitled.lineSeparatorProperty().get()),
                 "a new file takes the line separator of the settings");
         assertEquals(LineSeparator.LF, onFx(() -> text.lineSeparatorProperty().get()), "a file keeps its own");
         assertEquals(other, onFx(() -> this.tabs.newFile().lineSeparatorProperty().get()));
-
-        onFx(() -> {
-            this.tabs.chooseIndent(alpha, Optional.of("\t"));
-            this.tabs.editorSettings(EditorSettings.DEFAULTS);
-            return null;
-        });
-        assertEquals(Indent.Source.USER, onFx(() -> alpha.indentProperty().get().source()),
-                "the choice for the document comes first");
-        onFx(() -> {
-            this.tabs.chooseIndent(alpha, Optional.empty());
-            return null;
-        });
-        assertEquals(new Indent("  ", EditorView.defaultTabSize(), Indent.Source.LANGUAGE),
-                onFx(() -> alpha.indentProperty().get()), "as the language, again");
-        assertEquals(EditorView.defaultFont(), onFx(() -> alpha.editor().area().getFont()));
+        runOnFx(() -> this.tabs.editorSettings(EditorSettings.DEFAULTS));
         assertEquals(LineSeparator.system(), onFx(() -> untitled.lineSeparatorProperty().get()));
     }
 
@@ -1543,11 +1455,10 @@ final class EditorTabsTest {
     void aLineSeparatorTheUserChoseStays() throws Exception {
         final var untitled = onFx(() -> this.tabs.newFile());
         final var other = LineSeparator.system() == LineSeparator.CR ? LineSeparator.LF : LineSeparator.CR;
-        onFx(() -> {
+        runOnFx(() -> {
             this.tabs.changeLineSeparator(untitled, LineSeparator.system());
             this.tabs.editorSettings(new EditorSettings(Optional.of(other), OptionalInt.empty(),
                     IndentChoice.LANGUAGE, Optional.empty(), OptionalDouble.empty()));
-            return null;
         });
         assertEquals(LineSeparator.system(), onFx(() -> untitled.lineSeparatorProperty().get()));
     }
@@ -1560,10 +1471,9 @@ final class EditorTabsTest {
                 indent_style = space
                 """);
         final var alpha = open(Files.writeString(this.directory.resolve("a.alpha"), "a"));
-        onFx(() -> {
+        runOnFx(() -> {
             this.tabs.editorSettings(new EditorSettings(Optional.empty(), OptionalInt.of(6), IndentChoice.TABS,
                     Optional.empty(), OptionalDouble.empty()));
-            return null;
         });
         assertEquals(new Indent("      ", 6, Indent.Source.EDITOR_CONFIG), onFx(() -> alpha.indentProperty().get()));
     }
@@ -1583,10 +1493,7 @@ final class EditorTabsTest {
         assertEquals("a\nb\t c\n", Files.readString(file));
         assertEquals("a\nb\t c\n", onFx(() -> tab.editor().text()));
         assertFalse(onFx(() -> tab.editor().isModified()));
-        onFx(() -> {
-            tab.editor().area().getModel().undo(null);
-            return null;
-        });
+        runOnFx(() -> tab.editor().area().getModel().undo(null));
         assertEquals("a  \nb\t c ", onFx(() -> tab.editor().text()), "the clean-up is one edit");
     }
 
@@ -1598,11 +1505,10 @@ final class EditorTabsTest {
         assertEquals("one  \ntwo", Files.readString(file), "not by default");
 
         formatOnSave();
-        onFx(() -> {
+        runOnFx(() -> {
             this.tabs.formatOptions(language -> FormatSettings.defaults().with(TestLanguage.UPPER,
                     language.equals(ALPHA)));
             tab.editor().area().select(TextPos.ofLeading(0, 1), TextPos.ofLeading(1, 2));
-            return null;
         });
         assertTrue(save(tab));
         assertEquals("ONE\nTWO", Files.readString(file), "with the options the user chose");
@@ -1611,10 +1517,7 @@ final class EditorTabsTest {
         final var selection = onFx(() -> tab.editor().area().getSelection());
         assertEquals(List.of(TextPos.ofLeading(0, 1), TextPos.ofLeading(1, 2)),
                 List.of(selection.getAnchor(), selection.getCaret()));
-        onFx(() -> {
-            tab.editor().area().getModel().undo(null);
-            return null;
-        });
+        runOnFx(() -> tab.editor().area().getModel().undo(null));
         assertEquals("one  \ntwo", onFx(() -> tab.editor().text()), "formatting is one edit");
     }
 
@@ -1675,10 +1578,9 @@ final class EditorTabsTest {
     }
 
     private void formatOnSave() throws Exception {
-        onFx(() -> {
+        runOnFx(() -> {
             this.tabs.editorSettings(new EditorSettings(Optional.empty(), OptionalInt.empty(), IndentChoice.LANGUAGE,
                     Optional.empty(), OptionalDouble.empty(), true, true));
-            return null;
         });
     }
 
@@ -1693,10 +1595,7 @@ final class EditorTabsTest {
             return other;
         });
         // opening the document asked for the focus of its editor first
-        onFx(() -> {
-            field.requestFocus();
-            return null;
-        });
+        runOnFx(() -> field.requestFocus());
         assertEquals(field, onFx(() -> field.getScene().getFocusOwner()));
         assertTrue(save(tab));
         assertEquals("one\ntwo", onFx(() -> tab.editor().text()));
@@ -1729,20 +1628,14 @@ final class EditorTabsTest {
                 [*.alpha]
                 indent_style = tab
                 """);
-        onFx(() -> {
-            this.tabs.editorConfigFolder(() -> Optional.of(this.directory));
-            return null;
-        });
+        runOnFx(() -> this.tabs.editorConfigFolder(() -> Optional.of(this.directory)));
         final var tab = onFx(() -> this.tabs.newFile());
         eventually("the EditorConfig files are read", () -> !tab.document().editorConfig().isEmpty());
         assertEquals(new Encoding(StandardCharsets.ISO_8859_1, false), onFx(() -> tab.encodingProperty().get()));
         assertEquals(LineSeparator.CRLF, onFx(() -> tab.lineSeparatorProperty().get()));
         assertEquals(Indent.Source.LANGUAGE, onFx(() -> tab.indentProperty().get().source()));
 
-        onFx(() -> {
-            this.tabs.chooseLanguage(tab, Optional.of(ALPHA));
-            return null;
-        });
+        runOnFx(() -> this.tabs.chooseLanguage(tab, Optional.of(ALPHA)));
         eventually("a new extension matches other sections",
                 () -> tab.indentProperty().get().source() == Indent.Source.EDITOR_CONFIG);
         assertEquals("\t", onFx(() -> tab.indentProperty().get().unit()));
@@ -1776,10 +1669,25 @@ final class EditorTabsTest {
 
     /// Writes a file as someone else would, a little later than Albedo saw it, and reports the change.
     private void changeOnDisk(final Path file, final String text) throws Exception {
+        writeLater(file, text);
+        await(onFx(() -> this.tabs.changedOnDisk(Set.of(file.toAbsolutePath().getParent()))));
+    }
+
+    /// Writes a file as someone else would, a little later than Albedo saw it, without telling about the change.
+    private static void writeLater(final Path file, final String text) throws Exception {
         final var time = Files.getLastModifiedTime(file).toInstant();
         Files.writeString(file, text);
         Files.setLastModifiedTime(file, FileTime.from(time.plusSeconds(2)));
-        await(onFx(() -> this.tabs.changedOnDisk(Set.of(file.toAbsolutePath().getParent()))));
+    }
+
+    /// Shows the find bar of a document without the fields for replacing and looks for something.
+    private FindBarView find(final EditorTab tab, final Search.Query query) throws Exception {
+        return onFx(() -> {
+            this.tabs.find(tab, false);
+            final var bar = tab.findBar().orElseThrow();
+            bar.query(query, "");
+            return bar;
+        });
     }
 
     private static void type(final EditorTab tab, final String text) throws Exception {

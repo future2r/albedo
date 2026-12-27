@@ -153,7 +153,11 @@ final class CompareViewModel {
             return;
         }
         final var index = this.current.get();
-        select(forward ? (index + 1) % count : index <= 0 ? count - 1 : index - 1);
+        if (forward) {
+            select((index + 1) % count);
+        } else {
+            select(index <= 0 ? count - 1 : index - 1);
+        }
     }
 
     /// Makes a block the one the user looks at and shows it on both sides; the document gets the caret.

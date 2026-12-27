@@ -140,10 +140,14 @@ public final class ProblemsViewModel {
         final var found = open.stream().map(tab -> new FileProblems(tab, tab.name(), tab.pathProperty().get(),
                 Mark.problems(tab.editor().marksProperty().get()))).filter(file -> !file.marks().isEmpty()).toList();
         this.files.set(found);
-        this.summary.set(found.isEmpty() ? "" : Messages.format("status.marks", count(found, Severity.ERROR),
-                count(found, Severity.WARNING)));
-        this.placeholder.set(found.isEmpty() ? Messages.get(open.isEmpty() ? "problems.noDocument" : "problems.none")
-                : "");
+        if (found.isEmpty()) {
+            this.summary.set("");
+            this.placeholder.set(Messages.get(open.isEmpty() ? "problems.noDocument" : "problems.none"));
+        } else {
+            this.summary.set(Messages.format("status.marks", count(found, Severity.ERROR),
+                    count(found, Severity.WARNING)));
+            this.placeholder.set("");
+        }
     }
 
     private static long count(final List<FileProblems> files, final Severity severity) {

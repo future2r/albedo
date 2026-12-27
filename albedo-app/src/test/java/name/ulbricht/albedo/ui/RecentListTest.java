@@ -2,6 +2,7 @@ package name.ulbricht.albedo.ui;
 
 import static name.ulbricht.albedo.FxTesting.await;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -43,10 +44,9 @@ final class RecentListTest {
         final var kept = Files.writeString(this.directory.resolve("kept.txt"), "kept");
         final var gone = Files.writeString(this.directory.resolve("gone.txt"), "gone");
         final var list = onFx(() -> files());
-        onFx(() -> {
+        runOnFx(() -> {
             list.add(gone);
             list.add(kept);
-            return null;
         });
         Files.delete(gone);
         // the check reads the disk, which the JavaFX thread must not
@@ -54,10 +54,7 @@ final class RecentListTest {
         assertEquals(List.of(new Entry(kept, false), new Entry(gone, true)), onFx(() -> List.copyOf(list.entries())));
 
         final var added = this.directory.resolve("added.txt");
-        onFx(() -> {
-            list.add(added);
-            return null;
-        });
+        runOnFx(() -> list.add(added));
         assertEquals(List.of(new Entry(added, false), new Entry(kept, false), new Entry(gone, true)),
                 onFx(() -> List.copyOf(list.entries())), "a change keeps the marks");
 
@@ -71,17 +68,13 @@ final class RecentListTest {
         final var file = this.directory.resolve("notes.txt");
         final var other = this.directory.resolve("other.txt");
         final var list = onFx(() -> files());
-        onFx(() -> {
+        runOnFx(() -> {
             list.add(file);
             list.add(other);
             list.missing(this.directory.resolve("sub").resolve("..").resolve("notes.txt"));
-            return null;
         });
         assertEquals(List.of(new Entry(other, false), new Entry(file, true)), onFx(() -> List.copyOf(list.entries())));
-        onFx(() -> {
-            list.add(file);
-            return null;
-        });
+        runOnFx(() -> list.add(file));
         assertEquals(List.of(new Entry(file, false), new Entry(other, false)), onFx(() -> List.copyOf(list.entries())),
                 "the file was found again, so it is used");
     }
@@ -91,10 +84,7 @@ final class RecentListTest {
         final var kept = Files.writeString(this.directory.resolve("kept.txt"), "kept");
         final var gone = this.directory.resolve("gone.txt");
         final var list = onFx(() -> files());
-        onFx(() -> {
-            list.add(kept);
-            return null;
-        });
+        runOnFx(() -> list.add(kept));
         // the entry is added before the result of the check reaches the JavaFX thread
         await(onFx(() -> {
             final var check = list.check();
@@ -140,27 +130,22 @@ final class RecentListTest {
         final var a = this.directory.resolve("a.txt");
         final var b = this.directory.resolve("b.txt");
         final var list = onFx(() -> files());
-        onFx(() -> {
+        runOnFx(() -> {
             list.add(a);
             list.add(b);
             list.remove(new Entry(a, true));
-            return null;
         });
         assertEquals(List.of(new Entry(b, false)), onFx(() -> List.copyOf(files().entries())));
-        onFx(() -> {
-            list.clear();
-            return null;
-        });
+        runOnFx(() -> list.clear());
         assertEquals(List.of(), onFx(() -> List.copyOf(files().entries())));
     }
 
     @Test
     void aNameThatChangedOnlyInCaseIsShown() throws Exception {
         final var list = onFx(() -> files());
-        onFx(() -> {
+        runOnFx(() -> {
             list.add(this.directory.resolve("readme.txt"));
             list.moved(this.directory.resolve("readme.txt"), this.directory.resolve("README.txt"));
-            return null;
         });
         assertEquals(List.of("README.txt"), onFx(() -> list.entries().stream()
                 .map(entry -> entry.path().getFileName().toString()).toList()));
@@ -178,20 +163,16 @@ final class RecentListTest {
         final var folder = this.directory.resolve("folder");
         final var file = folder.resolve("a.txt");
         final var recent = onFx(() -> new RecentViewModel(new SettingsStore(this.node), this.tasks));
-        onFx(() -> {
+        runOnFx(() -> {
             recent.files().add(file);
             recent.folders().add(folder);
             recent.moved(folder, this.directory.resolve("renamed"));
-            return null;
         });
         assertEquals(List.of(new Entry(this.directory.resolve("renamed").resolve("a.txt"), false)),
                 onFx(() -> List.copyOf(recent.files().entries())));
         assertEquals(List.of(new Entry(this.directory.resolve("renamed"), false)),
                 onFx(() -> List.copyOf(recent.folders().entries())));
-        onFx(() -> {
-            recent.deleted(this.directory.resolve("renamed"));
-            return null;
-        });
+        runOnFx(() -> recent.deleted(this.directory.resolve("renamed")));
         assertEquals(List.of(), onFx(() -> List.copyOf(recent.files().entries())));
         assertEquals(List.of(), onFx(() -> List.copyOf(recent.folders().entries())));
     }

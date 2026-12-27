@@ -4,6 +4,7 @@ import java.nio.charset.Charset;
 import java.nio.charset.IllegalCharsetNameException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import java.util.regex.Pattern;
 
@@ -49,10 +50,14 @@ final class Prolog {
     }
 
     private static boolean names(final String name, final Charset charset) {
+        return known(name).filter(charset::equals).isPresent();
+    }
+
+    private static Optional<Charset> known(final String name) {
         try {
-            return Charset.isSupported(name) && Charset.forName(name).equals(charset);
+            return Charset.isSupported(name) ? Optional.of(Charset.forName(name)) : Optional.empty();
         } catch (IllegalCharsetNameException _) {
-            return false;
+            return Optional.empty();
         }
     }
 
@@ -63,39 +68,35 @@ final class Prolog {
     /// @return the charset the declaration names, if it is known to Java and writes the declaration as ASCII does;
     /// for UTF-16 without a declaration of a charset UTF-16 in the order of its bytes
     static Optional<Charset> charset(final byte[] head) {
-        final Charset sixteen;
-        if (head.length >= 4 && head[0] == '<' && head[1] == 0 && head[2] == '?' && head[3] == 0) {
-            sixteen = StandardCharsets.UTF_16LE;
-        } else if (head.length >= 4 && head[0] == 0 && head[1] == '<' && head[2] == 0 && head[3] == '?') {
-            sixteen = StandardCharsets.UTF_16BE;
-        } else {
-            sixteen = null;
+        final var order = utf16(head);
+        if (order.isPresent()) {
+            // the bytes already tell the charset and its order; a declared "UTF-16" would ask for a byte order mark
+            return order;
         }
-        final var text = new String(head, sixteen == null ? StandardCharsets.ISO_8859_1 : sixteen);
+        final var text = new String(head, StandardCharsets.ISO_8859_1);
         if (!text.startsWith("<?xml")) {
-            return Optional.ofNullable(sixteen);
-        }
-        if (sixteen != null) {
-            // the bytes already tell the charset and its order; "UTF-16" would ask for a byte order mark
-            return Optional.of(sixteen);
+            return Optional.empty();
         }
         final var end = text.indexOf("?>");
         final var matcher = ENCODING.matcher(end < 0 ? text : text.substring(0, end + 2));
-        if (!matcher.find()) {
-            return Optional.empty();
-        }
-        final Charset named;
-        try {
-            if (!Charset.isSupported(matcher.group(2))) {
-                return Optional.empty();
+        return matcher.find() ? known(matcher.group(2)).filter(Prolog::writesAscii) : Optional.empty();
+    }
+
+    // the charset of a text in UTF-16 that starts with "<?"
+    private static Optional<Charset> utf16(final byte[] head) {
+        for (final var charset : List.of(StandardCharsets.UTF_16LE, StandardCharsets.UTF_16BE)) {
+            final var start = "<?".getBytes(charset);
+            if (head.length >= start.length && Arrays.equals(head, 0, start.length, start, 0, start.length)) {
+                return Optional.of(charset);
             }
-            named = Charset.forName(matcher.group(2));
-        } catch (IllegalCharsetNameException _) {
-            return Optional.empty();
         }
-        // the declaration was read as ASCII: a charset that writes it otherwise, such as UTF-16 or UTF-32, is wrong
+        return Optional.empty();
+    }
+
+    // the declaration was read as ASCII: a charset that writes it otherwise, such as UTF-16 or UTF-32, is wrong
+    private static boolean writesAscii(final Charset charset) {
         final var start = "<?xml";
-        return named.canEncode() && Arrays.equals(start.getBytes(named), start.getBytes(StandardCharsets.US_ASCII))
-                ? Optional.of(named) : Optional.empty();
+        return charset.canEncode()
+                && Arrays.equals(start.getBytes(charset), start.getBytes(StandardCharsets.US_ASCII));
     }
 }

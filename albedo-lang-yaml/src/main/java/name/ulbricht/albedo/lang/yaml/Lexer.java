@@ -145,13 +145,12 @@ final class Lexer {
         }
 
         Line read() {
-            var mode = this.state.mode();
+            final var mode = this.state.mode();
             if (mode == Mode.BLOCK) {
                 final var block = block();
                 if (block != null) {
                     return block;
                 }
-                mode = Mode.NORMAL;
             }
             if (mode == Mode.SINGLE || mode == Mode.DOUBLE) {
                 skipWhite();
@@ -171,18 +170,21 @@ final class Lexer {
                 return new Line(this.lexemes, this.next, false);
             }
             final var continued = continued();
-            final int plain;
+            return new Line(this.lexemes, new State(Mode.NORMAL, awaiting(), -1, this.flow.toString(), this.deeper,
+                    nextPlain(continued)), continued);
+        }
+
+        // the State.plain of the next line
+        private int nextPlain(final boolean continued) {
             if (this.lexemes.isEmpty()) {
                 // a blank line keeps a plain scalar going
-                plain = this.state.mode() == Mode.NORMAL ? this.state.plain() : NO_PLAIN;
-            } else if (inFlow() || this.lexemes.getLast().kind() != Lexeme.Kind.PLAIN
-                    || this.lexemes.getLast().key()) {
-                plain = NO_PLAIN;
-            } else {
-                plain = continued ? this.state.plain() : this.parent;
+                return this.state.mode() == Mode.NORMAL ? this.state.plain() : NO_PLAIN;
             }
-            return new Line(this.lexemes, new State(Mode.NORMAL, awaiting(), -1, this.flow.toString(), this.deeper,
-                    plain), continued);
+            final var last = this.lexemes.getLast();
+            if (inFlow() || last.kind() != Lexeme.Kind.PLAIN || last.key()) {
+                return NO_PLAIN;
+            }
+            return continued ? this.state.plain() : this.parent;
         }
 
         // the indentation of the node whose value the next line may start
@@ -264,41 +266,37 @@ final class Lexer {
         }
 
         private void indentation() {
-            var index = this.start;
-            while (index < this.end && this.text.charAt(index) == ' ') {
-                index++;
+            this.position = this.start;
+            while (this.position < this.end && this.text.charAt(this.position) == ' ') {
+                this.position++;
             }
-            if (index < this.end && this.text.charAt(index) == '\t') {
-                var after = index;
-                while (after < this.end && white(this.text.charAt(after))) {
-                    after++;
-                }
-                if (after < this.end && this.text.charAt(after) != '#' && !inFlow()) {
-                    this.lexemes.add(new Lexeme(Lexeme.Kind.TAB, index, after));
-                }
-                index = after;
+            if (this.position < this.end && this.text.charAt(this.position) == '\t') {
+                tabs();
             }
-            this.position = index;
             // until a key or an indicator starts a node on this line
             this.parent = this.state.mode() == Mode.NORMAL ? this.state.parent() : -1;
-            if (index != this.start || inFlow()) {
-                return;
+            if (this.position == this.start && !inFlow()) {
+                markerOrDirective();
             }
+        }
+
+        // a tab in the indentation is a mistake, unless nothing but a comment follows or brackets are open
+        private void tabs() {
+            final var first = this.position;
+            skipWhite();
+            if (this.position < this.end && this.text.charAt(this.position) != '#' && !inFlow()) {
+                this.lexemes.add(new Lexeme(Lexeme.Kind.TAB, first, this.position));
+            }
+        }
+
+        private void markerOrDirective() {
             if (marker("---")) {
-                this.lexemes.add(new Lexeme(Lexeme.Kind.DOCUMENT_START, index, index + 3));
-                this.position = index + 3;
+                add(Lexeme.Kind.DOCUMENT_START, this.start, this.start + 3);
                 this.parent = -1;
             } else if (marker("...")) {
-                this.lexemes.add(new Lexeme(Lexeme.Kind.DOCUMENT_END, index, index + 3));
-                this.position = index + 3;
-            } else if (index < this.end && this.text.charAt(index) == '%') {
-                final var comment = commentStart(index);
-                var last = comment;
-                while (last > index && white(this.text.charAt(last - 1))) {
-                    last--;
-                }
-                this.lexemes.add(new Lexeme(Lexeme.Kind.DIRECTIVE, index, last));
-                this.position = last;
+                add(Lexeme.Kind.DOCUMENT_END, this.start, this.start + 3);
+            } else if (this.start < this.end && this.text.charAt(this.start) == '%') {
+                add(Lexeme.Kind.DIRECTIVE, this.start, skipWhiteBack(this.start, commentStart(this.start)));
             }
         }
 
@@ -350,22 +348,8 @@ final class Lexer {
                         plain(Lexeme.Kind.PLAIN);
                     }
                 }
-                case '-' -> {
-                    if (!inFlow() && white(following)) {
-                        this.parent = at - this.start;
-                        add(Lexeme.Kind.ENTRY, at, at + 1);
-                    } else {
-                        plain(Lexeme.Kind.PLAIN);
-                    }
-                }
-                case '?' -> {
-                    if (separated) {
-                        this.parent = at - this.start;
-                        add(Lexeme.Kind.KEY, at, at + 1);
-                    } else {
-                        plain(Lexeme.Kind.PLAIN);
-                    }
-                }
+                case '-' -> nodeOrPlain(!inFlow() && white(following), Lexeme.Kind.ENTRY);
+                case '?' -> nodeOrPlain(separated, Lexeme.Kind.KEY);
                 case ':' -> {
                     if (separated || inFlow() && afterQuoted()) {
                         value(at);
@@ -387,6 +371,16 @@ final class Lexer {
                 case '\'' -> quoted(true, at + 1, Lexeme.Kind.SINGLE);
                 case '@', '`', '%' -> plain(Lexeme.Kind.RESERVED);
                 default -> plain(Lexeme.Kind.PLAIN);
+            }
+        }
+
+        // an indicator that starts a node, or a plain scalar that only starts with the same character
+        private void nodeOrPlain(final boolean node, final Lexeme.Kind kind) {
+            if (node) {
+                this.parent = this.position - this.start;
+                add(kind, this.position, this.position + 1);
+            } else {
+                plain(Lexeme.Kind.PLAIN);
             }
         }
 
@@ -485,11 +479,7 @@ final class Lexer {
             skipWhite();
             final var comment = commentStart(this.position);
             if (comment > this.position) {
-                var last = comment;
-                while (white(this.text.charAt(last - 1))) {
-                    last--;
-                }
-                add(Lexeme.Kind.JUNK, this.position, last);
+                add(Lexeme.Kind.JUNK, this.position, skipWhiteBack(this.position, comment));
             }
             if (comment < this.end) {
                 add(Lexeme.Kind.COMMENT, comment, this.end);
@@ -499,44 +489,35 @@ final class Lexer {
         }
 
         private void quoted(final boolean single, final int from, final Lexeme.Kind kind) {
-            var index = from;
-            var closed = false;
-            while (index < this.end) {
-                final var character = this.text.charAt(index);
-                if (single && character == '\'') {
-                    if (index + 1 < this.end && this.text.charAt(index + 1) == '\'') {
-                        index += 2;
-                        continue;
-                    }
-                    closed = true;
-                    index++;
-                    break;
-                }
-                if (!single && character == '\\') {
-                    index += 2;
-                    continue;
-                }
-                if (!single && character == '"') {
-                    closed = true;
-                    index++;
-                    break;
-                }
-                index++;
-            }
-            index = Math.min(index, this.end);
+            final var close = closingQuote(single, from);
+            final var closed = close >= 0;
             final var start = kind == Lexeme.Kind.SINGLE || kind == Lexeme.Kind.DOUBLE ? from - 1 : from;
-            var last = index;
-            if (!closed) {
-                while (last > start + 1 && white(this.text.charAt(last - 1))) {
-                    last--;
-                }
-            }
+            final var last = closed ? close + 1 : skipWhiteBack(start + 1, this.end);
             this.lexemes.add(new Lexeme(kind, start, last, false, !closed));
-            this.position = index;
+            this.position = closed ? last : this.end;
             if (!closed) {
                 this.next = new State(single ? Mode.SINGLE : Mode.DOUBLE, -1, -1, this.flow.toString(),
                         this.deeper, NO_PLAIN);
             }
+        }
+
+        // the index of the quote that ends a scalar on this line, or -1
+        private int closingQuote(final boolean single, final int from) {
+            for (var index = from; index < this.end; index++) {
+                final var character = this.text.charAt(index);
+                if (single && character == '\'') {
+                    if (index + 1 == this.end || this.text.charAt(index + 1) != '\'') {
+                        return index;
+                    }
+                    // two quotes stand for one
+                    index++;
+                } else if (!single && character == '"') {
+                    return index;
+                } else if (!single && character == '\\') {
+                    index++;
+                }
+            }
+            return -1;
         }
 
         private void plain(final Lexeme.Kind kind) {
@@ -562,6 +543,15 @@ final class Lexer {
                 }
             }
             add(kind, from, Math.max(last, from + 1));
+        }
+
+        // the index after the last character before an end that is not white, but at least a first index
+        private int skipWhiteBack(final int first, final int from) {
+            var index = from;
+            while (index > first && white(this.text.charAt(index - 1))) {
+                index--;
+            }
+            return index;
         }
 
         private void skipWhite() {

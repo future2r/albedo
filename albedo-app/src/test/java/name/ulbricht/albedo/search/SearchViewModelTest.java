@@ -3,6 +3,7 @@ package name.ulbricht.albedo.search;
 import static name.ulbricht.albedo.FxTesting.await;
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -79,13 +80,12 @@ final class SearchViewModelTest {
     @Test
     void theSettingsComeFromTheStoreAndAreKept() throws Exception {
         assertEquals(FileFilter.DEFAULT_EXCLUDE, onFx(() -> this.model.excludeProperty().get()));
-        onFx(() -> {
+        runOnFx(() -> {
             this.model.regexProperty().set(true);
             this.model.includeProperty().set("*.txt");
             this.model.shownProperty().set(true);
             this.model.textProperty().set("tre+");
             this.model.search();
-            return null;
         });
         assertEquals(new SearchSettings(false, false, true, "*.txt", FileFilter.DEFAULT_EXCLUDE, true),
                 this.settings.searchSettings());
@@ -106,10 +106,7 @@ final class SearchViewModelTest {
 
     @Test
     void wholeWordsLeaveOutLongerWords() throws Exception {
-        onFx(() -> {
-            this.model.wholeWordProperty().set(true);
-            return null;
-        });
+        runOnFx(() -> this.model.wholeWordProperty().set(true));
         search("tree");
         assertEquals("3 matches in 2 files", onFx(() -> this.model.summaryProperty().get()));
     }
@@ -117,10 +114,7 @@ final class SearchViewModelTest {
     @Test
     void aChangedSwitchSearchesAgain() throws Exception {
         search("TREE");
-        onFx(() -> {
-            this.model.matchCaseProperty().set(true);
-            return null;
-        });
+        runOnFx(() -> this.model.matchCaseProperty().set(true));
         eventually("searched again", () -> !this.model.runningProperty().get()
                 && this.model.summaryProperty().get().equals(Messages.get("search.none")));
         assertFalse(onFx(() -> this.model.foundProperty().get()));
@@ -182,10 +176,7 @@ final class SearchViewModelTest {
     void aFileWithALineTooLongForTheExpressionIsToldAbout() throws Exception {
         // the alternatives in the group need more stack than there is for so long a line
         write("a/long.txt", "re".repeat(500_000));
-        onFx(() -> {
-            this.model.regexProperty().set(true);
-            return null;
-        });
+        runOnFx(() -> this.model.regexProperty().set(true));
         search("t(r|e)*e|(r|e)*!");
         assertEquals("4 matches in 2 files · 1 skipped", onFx(() -> this.model.summaryProperty().get()));
         assertTrue(onFx(() -> this.model.skippedProperty().get())
@@ -194,11 +185,10 @@ final class SearchViewModelTest {
 
     @Test
     void anInvalidExpressionSearchesNothing() throws Exception {
-        onFx(() -> {
+        runOnFx(() -> {
             this.model.regexProperty().set(true);
             this.model.textProperty().set("tree(");
             this.model.search();
-            return null;
         });
         assertTrue(onFx(() -> this.model.invalidProperty().get()));
         assertFalse(onFx(() -> this.model.runningProperty().get()));
@@ -232,10 +222,7 @@ final class SearchViewModelTest {
     @Test
     void aResetForgetsTheMatches() throws Exception {
         search("tree");
-        onFx(() -> {
-            this.model.reset();
-            return null;
-        });
+        runOnFx(() -> this.model.reset());
         assertTrue(onFx(() -> this.model.results().isEmpty()));
         assertFalse(onFx(() -> this.model.foundProperty().get()));
     }
@@ -250,10 +237,7 @@ final class SearchViewModelTest {
             scene.getRoot().layout();
             return loaded;
         });
-        onFx(() -> {
-            view.node().setVisible(true);
-            return null;
-        });
+        runOnFx(() -> view.node().setVisible(true));
         search("tree");
         final var rows = onFx(() -> {
             final var root = view.node().getScene().getRoot();
@@ -268,9 +252,8 @@ final class SearchViewModelTest {
     @Test
     void aListenerToTheResultsOutlivesTheGarbageCollector() throws Exception {
         final var changes = new AtomicInteger();
-        onFx(() -> {
+        runOnFx(() -> {
             this.model.results().addListener((ListChangeListener<FileMatches>) _ -> changes.incrementAndGet());
-            return null;
         });
         System.gc();
         search("tree");
@@ -280,19 +263,15 @@ final class SearchViewModelTest {
     @Test
     void openingTakesASelectionWithinOneLine() throws Exception {
         this.selected = Optional.of("two");
-        onFx(() -> {
-            this.model.open();
-            return null;
-        });
+        runOnFx(() -> this.model.open());
         assertEquals("two", onFx(() -> this.model.textProperty().get()));
         assertTrue(onFx(() -> this.model.shownProperty().get()));
     }
 
     private void search(final String text) throws Exception {
-        onFx(() -> {
+        runOnFx(() -> {
             this.model.textProperty().set(text);
             this.model.search();
-            return null;
         });
         eventually("searched", () -> !this.model.runningProperty().get());
     }

@@ -5,7 +5,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 import name.ulbricht.albedo.spi.FormatException;
@@ -50,149 +49,161 @@ final class XmlFormatter implements Formatter {
         if (error.isPresent()) {
             throw new FormatException(error.get().message(), error.get().offset());
         }
-        final var items = Markup.items(text);
-        final var ends = new HashMap<Integer, Integer>();
-        final var kept = kept(text, items, ends);
-        if (settings.get(COMPACT)) {
-            return compact(text, items, kept, ends);
-        }
-        final var unit = settings.indentUnit(INDENT);
-        final var out = new StringBuilder(text.length());
-        var depth = 0;
-        var blank = false;
-        for (var i = 0; i < items.size(); i++) {
-            final var item = items.get(i);
-            if (item.kind() == Markup.Kind.TEXT) {
-                // only white space stands between the items written here; anything else would be lost
-                if (!Markup.isBlank(item.text(text))) {
-                    throw new FormatException(Texts.get("format.text"), item.start());
-                }
-                blank = item.text(text).chars().filter(c -> c == '\n').count() > 1;
-                continue;
-            }
-            if (item.kind() == Markup.Kind.END) {
-                depth--;
-            }
-            if (!out.isEmpty()) {
-                out.append('\n');
-                if (blank && item.kind() != Markup.Kind.END && !opened(items, i)) {
-                    out.append('\n');
-                }
-            }
-            blank = false;
-            out.append(unit.repeat(Math.max(depth, 0)));
-            if (item.kind() == Markup.Kind.START && kept.contains(i)) {
-                final var end = ends.get(i);
-                out.append(text, item.start(), items.get(end).end());
-                i = end;
-            } else {
-                out.append(item.text(text));
-                if (item.kind() == Markup.Kind.START) {
-                    depth++;
-                }
-            }
-        }
-        if (text.endsWith("\n")) {
-            out.append('\n');
-        }
-        return out.toString();
+        final var layout = new Layout(text);
+        final var formatted = settings.get(COMPACT) ? layout.compact() : layout.lines(settings.indentUnit(INDENT));
+        return text.endsWith("\n") ? formatted + "\n" : formatted;
     }
 
-    // the items one after the other, without the white space between them that spans lines; white space within a line
-    // inside an element may separate words, such as between two emphasized ones in a paragraph, so it stays
-    private static String compact(final String text, final List<Markup.Item> items, final Set<Integer> kept,
-            final Map<Integer, Integer> ends) throws FormatException {
-        final var out = new StringBuilder(text.length());
-        var depth = 0;
-        for (var i = 0; i < items.size(); i++) {
-            final var item = items.get(i);
-            switch (item.kind()) {
-                case TEXT -> {
-                    final var space = item.text(text);
-                    if (!Markup.isBlank(space)) {
-                        throw new FormatException(Texts.get("format.text"), item.start());
-                    }
-                    if (depth > 0 && space.indexOf('\n') < 0) {
-                        out.append(space);
-                    }
+    /// Lays out one text.
+    private static final class Layout {
+
+        private final String text;
+
+        private final List<Markup.Item> items;
+
+        // the start tags of the elements that are kept as they are, each with the index of its end tag
+        private final Map<Integer, Integer> kept;
+
+        Layout(final String text) {
+            this.text = text;
+            this.items = Markup.items(text);
+            this.kept = kept(text, this.items);
+        }
+
+        // every item on a line of its own
+        String lines(final String unit) throws FormatException {
+            final var out = new StringBuilder(this.text.length());
+            var depth = 0;
+            var blank = false;
+            for (var i = 0; i < this.items.size(); i++) {
+                final var item = this.items.get(i);
+                if (item.kind() == Markup.Kind.TEXT) {
+                    blank = space(item).chars().filter(c -> c == '\n').count() > 1;
+                    continue;
                 }
-                case END -> {
+                if (item.kind() == Markup.Kind.END) {
                     depth--;
-                    out.append(Markup.normalizeTag(item.text(text)));
                 }
-                case START -> {
-                    out.append(Markup.normalizeTag(item.text(text)));
-                    depth++;
-                    if (kept.contains(i)) {
-                        // the content stays as it is; only its own tags lose their white space
-                        final var end = ends.get(i);
-                        out.append(text, item.end(), items.get(end).start())
-                                .append(Markup.normalizeTag(items.get(end).text(text)));
-                        i = end;
-                        depth--;
+                if (!out.isEmpty()) {
+                    out.append(blank && item.kind() != Markup.Kind.END && !opened(i) ? "\n\n" : "\n");
+                }
+                blank = false;
+                out.append(unit.repeat(Math.max(depth, 0)));
+                final var end = this.kept.get(i);
+                if (end != null) {
+                    out.append(this.text, item.start(), this.items.get(end).end());
+                    i = end;
+                } else {
+                    out.append(item.text(this.text));
+                    if (item.kind() == Markup.Kind.START) {
+                        depth++;
                     }
                 }
-                case EMPTY -> out.append(Markup.normalizeTag(item.text(text)));
-                default -> out.append(item.text(text));
             }
+            return out.toString();
         }
-        if (text.endsWith("\n")) {
-            out.append('\n');
-        }
-        return out.toString();
-    }
 
-    // the start tags whose elements are kept as they are, with the index of each end tag: those with text in them,
-    // those without other items in them, which may hold white space that counts, and those that preserve their space
-    private static Set<Integer> kept(final String text, final List<Markup.Item> items,
-            final Map<Integer, Integer> ends) {
-        final var kept = new HashSet<Integer>();
-        final var structured = new HashSet<Integer>();
-        final var open = new ArrayDeque<Integer>();
-        for (var i = 0; i < items.size(); i++) {
-            final var item = items.get(i);
-            switch (item.kind()) {
-                case START -> {
-                    if (!open.isEmpty()) {
-                        structured.add(open.peek());
+        // the items one after the other, without the white space between them that spans lines; white space within a
+        // line inside an element may separate words, such as between two emphasized ones in a paragraph, so it stays
+        String compact() throws FormatException {
+            final var out = new StringBuilder(this.text.length());
+            var depth = 0;
+            for (var i = 0; i < this.items.size(); i++) {
+                final var item = this.items.get(i);
+                switch (item.kind()) {
+                    case TEXT -> {
+                        final var space = space(item);
+                        if (depth > 0 && space.indexOf('\n') < 0) {
+                            out.append(space);
+                        }
                     }
-                    open.push(i);
-                    if (PRESERVE.matcher(item.text(text)).find()) {
-                        kept.add(i);
+                    case END -> {
+                        depth--;
+                        out.append(normalized(item));
                     }
+                    case START -> {
+                        out.append(normalized(item));
+                        final var end = this.kept.get(i);
+                        if (end == null) {
+                            depth++;
+                        } else {
+                            // the content stays as it is; only its own tags lose their white space
+                            final var endTag = this.items.get(end);
+                            out.append(this.text, item.end(), endTag.start()).append(normalized(endTag));
+                            i = end;
+                        }
+                    }
+                    case EMPTY -> out.append(normalized(item));
+                    default -> out.append(item.text(this.text));
                 }
-                case END -> {
-                    if (!open.isEmpty()) {
-                        final var start = open.pop();
-                        ends.put(start, i);
-                        if (!structured.contains(start)) {
-                            kept.add(start);
+            }
+            return out.toString();
+        }
+
+        private String normalized(final Markup.Item tag) {
+            return Markup.normalizeTag(tag.text(this.text));
+        }
+
+        // the white space between two items; anything else would be lost
+        private String space(final Markup.Item item) throws FormatException {
+            final var space = item.text(this.text);
+            if (!Markup.isBlank(space)) {
+                throw new FormatException(Texts.get("format.text"), item.start());
+            }
+            return space;
+        }
+
+        // whether the item is the first one in an element, right after its start tag
+        private boolean opened(final int index) {
+            var before = index - 1;
+            while (before >= 0 && this.items.get(before).kind() == Markup.Kind.TEXT) {
+                before--;
+            }
+            return before >= 0 && this.items.get(before).kind() == Markup.Kind.START;
+        }
+
+        // the elements that are kept as they are: those with text in them, those without other items in them, which
+        // may hold white space that counts, and those that preserve their space
+        private static Map<Integer, Integer> kept(final String text, final List<Markup.Item> items) {
+            final var kept = new HashMap<Integer, Integer>();
+            final var verbatim = new HashSet<Integer>();
+            final var structured = new HashSet<Integer>();
+            final var open = new ArrayDeque<Integer>();
+            for (var i = 0; i < items.size(); i++) {
+                final var item = items.get(i);
+                switch (item.kind()) {
+                    case START -> {
+                        if (!open.isEmpty()) {
+                            structured.add(open.peek());
+                        }
+                        open.push(i);
+                        if (PRESERVE.matcher(item.text(text)).find()) {
+                            verbatim.add(i);
+                        }
+                    }
+                    case END -> {
+                        if (!open.isEmpty()) {
+                            final var start = open.pop();
+                            if (verbatim.contains(start) || !structured.contains(start)) {
+                                kept.put(start, i);
+                            }
+                        }
+                    }
+                    case TEXT, CDATA -> {
+                        if (!open.isEmpty()
+                                && (item.kind() == Markup.Kind.CDATA || !Markup.isBlank(item.text(text)))) {
+                            verbatim.add(open.peek());
+                        }
+                    }
+                    default -> {
+                        // an empty element, a comment or an instruction: the element has items of its own
+                        if (!open.isEmpty()) {
+                            structured.add(open.peek());
                         }
                     }
                 }
-                case TEXT, CDATA -> {
-                    if (!open.isEmpty()
-                            && (item.kind() == Markup.Kind.CDATA || !Markup.isBlank(item.text(text)))) {
-                        kept.add(open.peek());
-                    }
-                }
-                default -> {
-                    // an empty element, a comment or an instruction: the element has items of its own
-                    if (!open.isEmpty()) {
-                        structured.add(open.peek());
-                    }
-                }
             }
+            return kept;
         }
-        return kept;
-    }
-
-    // whether the item is the first one in an element, right after its start tag
-    private static boolean opened(final List<Markup.Item> items, final int index) {
-        var before = index - 1;
-        while (before >= 0 && items.get(before).kind() == Markup.Kind.TEXT) {
-            before--;
-        }
-        return before >= 0 && items.get(before).kind() == Markup.Kind.START;
     }
 }

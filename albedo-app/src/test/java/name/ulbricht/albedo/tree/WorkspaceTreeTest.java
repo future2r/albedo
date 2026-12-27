@@ -3,6 +3,7 @@ package name.ulbricht.albedo.tree;
 import static name.ulbricht.albedo.FxTesting.await;
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -61,10 +62,7 @@ final class WorkspaceTreeTest {
         assertTrue(this.watcher.isWatched(this.directory));
         assertFalse(this.watcher.isWatched(this.directory.resolve("src")));
 
-        onFx(() -> {
-            child(this.tree.view().getRoot(), "empty").setExpanded(true);
-            return null;
-        });
+        runOnFx(() -> child(this.tree.view().getRoot(), "empty").setExpanded(true));
         eventually("an empty folder has no arrow", () -> child(this.tree.view().getRoot(), "empty").isLeaf());
     }
 
@@ -137,10 +135,7 @@ final class WorkspaceTreeTest {
     }
 
     private void listAgain(final Path folder) throws Exception {
-        onFx(() -> {
-            this.tree.changedOnDisk(Set.of(folder.toAbsolutePath()));
-            return null;
-        });
+        runOnFx(() -> this.tree.changedOnDisk(Set.of(folder.toAbsolutePath())));
     }
 
     private Path selected() {
@@ -163,10 +158,7 @@ final class WorkspaceTreeTest {
         await(onFx(() -> this.tree.open(this.directory)));
         Files.writeString(this.directory.resolve("added.txt"), "");
         Files.delete(this.directory.resolve("README.txt"));
-        onFx(() -> {
-            this.tree.changedOnDisk(Set.of(this.directory.toAbsolutePath()));
-            return null;
-        });
+        runOnFx(() -> this.tree.changedOnDisk(Set.of(this.directory.toAbsolutePath())));
         eventually("the new content", () -> names(this.tree.view().getRoot())
                 .equals(List.of("empty", "src", "added.txt")));
     }
@@ -174,10 +166,7 @@ final class WorkspaceTreeTest {
     @Test
     void closingTheFolderStopsWatching() throws Exception {
         await(onFx(() -> this.tree.open(this.directory)));
-        onFx(() -> {
-            this.tree.close();
-            return null;
-        });
+        runOnFx(() -> this.tree.close());
         assertNull(onFx(() -> this.tree.workspaceProperty().get()));
         eventually("no longer watched", () -> !this.watcher.isWatched(this.directory));
     }
@@ -200,12 +189,11 @@ final class WorkspaceTreeTest {
     @Test
     void aFolderCollapsedAndExpandedWhileItIsListedIsWatched() throws Exception {
         await(onFx(() -> this.tree.open(this.directory)));
-        onFx(() -> {
+        runOnFx(() -> {
             final var src = child(this.tree.view().getRoot(), "src");
             src.setExpanded(true);
             src.setExpanded(false);
             src.setExpanded(true);
-            return null;
         });
         eventually("listed", () -> names(child(this.tree.view().getRoot(), "src")).equals(List.of("main")));
         eventually("watched", () -> this.watcher.isWatched(this.directory.resolve("src")));
@@ -221,19 +209,13 @@ final class WorkspaceTreeTest {
         eventually("the watcher drops the deleted folder", () -> !this.watcher.isWatched(empty));
         Files.createDirectory(empty);
         Files.writeString(empty.resolve("new.txt"), "");
-        onFx(() -> {
-            this.tree.changedOnDisk(Set.of(this.directory.toAbsolutePath()));
-            return null;
-        });
+        runOnFx(() -> this.tree.changedOnDisk(Set.of(this.directory.toAbsolutePath())));
         eventually("listed and watched again", () -> this.watcher.isWatched(empty)
                 && names(child(this.tree.view().getRoot(), "empty")).equals(List.of("new.txt")));
     }
 
     private void expand(final String name, final boolean expanded) throws Exception {
-        onFx(() -> {
-            child(this.tree.view().getRoot(), name).setExpanded(expanded);
-            return null;
-        });
+        runOnFx(() -> child(this.tree.view().getRoot(), name).setExpanded(expanded));
     }
 
     private static List<String> names(final TreeItem<Path> item) {

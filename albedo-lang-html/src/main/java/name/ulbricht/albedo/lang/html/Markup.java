@@ -96,48 +96,51 @@ final class Markup {
     /// @return the items, in the order of the text, without gaps
     static List<Item> items(final String text) {
         final var items = new ArrayList<Item>();
-        final var length = text.length();
         var index = 0;
         var foreign = Foreign.NONE;
-        while (index < length) {
-            final var start = index;
-            if (!opensMarkup(text, start)) {
-                index = nextMarkup(text, start + 1);
-                items.add(plain(Kind.TEXT, start, index, true));
-                continue;
-            }
-            final Item item;
-            if (text.startsWith("<!--", start)) {
-                item = comment(text, start);
-            } else if (text.regionMatches(true, start, "<!doctype", 0, 9)) {
-                final var end = text.indexOf('>', start);
-                item = plain(Kind.DOCTYPE, start, end < 0 ? length : end + 1, end >= 0);
-            } else if (text.startsWith("<!", start) || text.startsWith("<?", start)) {
-                final var end = text.indexOf('>', start);
-                item = plain(Kind.COMMENT, start, end < 0 ? length : end + 1, end >= 0);
-            } else {
-                item = tag(text, start);
-            }
+        while (index < text.length()) {
+            final var item = item(text, index);
             items.add(item);
             index = item.end();
             final var key = Elements.key(item.name());
-            // `/>` ends an element only in SVG and MathML; a script in HTML goes on up to its end tag
-            final var opens = item.kind() == Kind.START && item.ended() && !(item.selfClosing() && (foreign.inside()
-                    || Elements.FOREIGN.contains(key)));
             if (item.kind() == Kind.END) {
                 foreign = foreign.leave(key);
-            } else if (opens) {
+            } else if (opens(item, key, foreign)) {
                 foreign = foreign.enter(key);
-            }
-            if (opens && (Elements.RAW_TEXT.contains(key) || Elements.ESCAPABLE_RAW_TEXT.contains(key))) {
-                final var end = rawEnd(text, index, key);
-                if (end > index) {
-                    items.add(plain(Elements.RAW_TEXT.contains(key) ? Kind.RAW : Kind.RCDATA, index, end, true));
-                    index = end;
+                final var raw = Elements.RAW_TEXT.contains(key);
+                if (raw || Elements.ESCAPABLE_RAW_TEXT.contains(key)) {
+                    final var end = rawEnd(text, index, key);
+                    if (end > index) {
+                        items.add(plain(raw ? Kind.RAW : Kind.RCDATA, index, end, true));
+                        index = end;
+                    }
                 }
             }
         }
         return items;
+    }
+
+    private static Item item(final String text, final int start) {
+        if (!opensMarkup(text, start)) {
+            return plain(Kind.TEXT, start, nextMarkup(text, start + 1), true);
+        }
+        if (text.startsWith("<!--", start)) {
+            return comment(text, start);
+        }
+        if (text.regionMatches(true, start, "<!doctype", 0, 9)) {
+            return declaration(Kind.DOCTYPE, text, start);
+        }
+        if (text.startsWith("<!", start) || text.startsWith("<?", start)) {
+            return declaration(Kind.COMMENT, text, start);
+        }
+        return tag(text, start);
+    }
+
+    // whether an item is the start tag of an element that is open after it; `/>` ends an element only in SVG and
+    // MathML, a script in HTML goes on up to its end tag
+    private static boolean opens(final Item item, final String key, final Foreign foreign) {
+        final var ends = item.selfClosing() && (foreign.inside() || Elements.FOREIGN.contains(key));
+        return item.kind() == Kind.START && item.ended() && !ends;
     }
 
     /// Tells whether a character is white space as HTML knows it.
@@ -213,6 +216,12 @@ final class Markup {
         return index < 0 ? text.length() : index;
     }
 
+    // what goes on up to the next `>`
+    private static Item declaration(final Kind kind, final String text, final int start) {
+        final var end = text.indexOf('>', start);
+        return plain(kind, start, end < 0 ? text.length() : end + 1, end >= 0);
+    }
+
     // a comment: `<!-->` and `<!--->` are comments too, though wrong ones
     private static Item comment(final String text, final int start) {
         final var content = start + 4;
@@ -238,9 +247,7 @@ final class Markup {
         final var name = text.substring(nameStart, i);
         final var attributes = new ArrayList<Attribute>();
         while (true) {
-            while (i < length && isSpace(text.charAt(i))) {
-                i++;
-            }
+            i = skipSpaces(text, i);
             if (i >= length) {
                 return new Item(kind, start, length, name, attributes, false, false);
             }
@@ -261,39 +268,40 @@ final class Markup {
 
     // an attribute from its name on; returns the index after it
     private static int attribute(final String text, final int start, final List<Attribute> attributes) {
-        final var length = text.length();
         // the first character may be anything, even a `=`
-        var i = start + 1;
-        while (i < length && !isSpace(text.charAt(i)) && "/>=".indexOf(text.charAt(i)) < 0) {
-            i++;
+        var nameEnd = start + 1;
+        while (nameEnd < text.length() && !isSpace(text.charAt(nameEnd)) && "/>=".indexOf(text.charAt(nameEnd)) < 0) {
+            nameEnd++;
         }
-        final var name = text.substring(start, i);
-        var j = i;
-        while (j < length && isSpace(text.charAt(j))) {
-            j++;
+        final var name = text.substring(start, nameEnd);
+        final var equals = skipSpaces(text, nameEnd);
+        final var attribute = text.startsWith("=", equals)
+                ? withValue(text, name, start, skipSpaces(text, equals + 1))
+                : new Attribute(name, start, nameEnd, -1, -1);
+        attributes.add(attribute);
+        return attribute.end();
+    }
+
+    // an attribute with the value that starts at an index, in quotes or without
+    private static Attribute withValue(final String text, final String name, final int start, final int valueStart) {
+        if (text.startsWith("\"", valueStart) || text.startsWith("'", valueStart)) {
+            final var open = valueStart + 1;
+            final var close = text.indexOf(text.charAt(valueStart), open);
+            return close < 0 ? new Attribute(name, start, text.length(), open, text.length())
+                    : new Attribute(name, start, close + 1, open, close);
         }
-        if (j >= length || text.charAt(j) != '=') {
-            attributes.add(new Attribute(name, start, i, -1, -1));
-            return i;
+        var end = valueStart;
+        while (end < text.length() && !isSpace(text.charAt(end)) && text.charAt(end) != '>') {
+            end++;
         }
-        j++;
-        while (j < length && isSpace(text.charAt(j))) {
-            j++;
+        return new Attribute(name, start, end, valueStart, end);
+    }
+
+    private static int skipSpaces(final String text, final int from) {
+        var index = from;
+        while (index < text.length() && isSpace(text.charAt(index))) {
+            index++;
         }
-        if (j < length && (text.charAt(j) == '"' || text.charAt(j) == '\'')) {
-            final var close = text.indexOf(text.charAt(j), j + 1);
-            if (close < 0) {
-                attributes.add(new Attribute(name, start, length, j + 1, length));
-                return length;
-            }
-            attributes.add(new Attribute(name, start, close + 1, j + 1, close));
-            return close + 1;
-        }
-        final var valueStart = j;
-        while (j < length && !isSpace(text.charAt(j)) && text.charAt(j) != '>') {
-            j++;
-        }
-        attributes.add(new Attribute(name, start, j, valueStart, j));
-        return j;
+        return index;
     }
 }

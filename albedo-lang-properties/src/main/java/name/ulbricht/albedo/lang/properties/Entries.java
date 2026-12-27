@@ -97,43 +97,38 @@ final class Entries {
         while (index < lines.length) {
             final var line = lines[index];
             final var start = Syntax.skipWhitespace(line, 0);
+            var count = 1;
             if (start == line.length() || joinsNothing(lines, index, start)) {
                 entries.add(new Blank(index));
             } else if (Syntax.startsComment(line.charAt(start))) {
                 entries.add(new Comment(index, line.substring(start)));
             } else {
-                final var first = index;
-                final var pieces = new ArrayList<Piece>();
-                var lineOffset = offset;
-                var current = line;
-                var from = start;
-                while (true) {
-                    final var joined = Syntax.continues(current);
-                    pieces.add(new Piece(lineOffset + from,
-                            current.substring(from, current.length() - (joined ? 1 : 0)), joined));
-                    if (!joined || index + 1 >= lines.length) {
-                        break;
-                    }
-                    lineOffset += current.length() + 1;
-                    index++;
-                    current = lines[index];
-                    from = Syntax.skipWhitespace(current, 0);
-                    if (from == current.length()) {
-                        // an empty line ends the entry
-                        pieces.add(new Piece(lineOffset + from, "", false));
-                        break;
-                    }
-                }
-                offset = lineOffset;
-                line(entries, first, pieces);
-                offset += lines[index].length() + 1;
-                index++;
-                continue;
+                final var pieces = pieces(lines, index, offset);
+                line(entries, index, pieces);
+                count = pieces.size();
             }
-            offset += line.length() + 1;
-            index++;
+            for (final var next = index + count; index < next; index++) {
+                offset += lines[index].length() + 1;
+            }
         }
         return entries;
+    }
+
+    // the pieces of the entry that starts in a line, one for each line it goes on in
+    private static List<Piece> pieces(final String[] lines, final int first, final int offset) {
+        final var pieces = new ArrayList<Piece>();
+        var lineOffset = offset;
+        for (var index = first; index < lines.length; index++) {
+            final var line = lines[index];
+            final var from = Syntax.skipWhitespace(line, 0);
+            final var joined = Syntax.continues(line);
+            pieces.add(new Piece(lineOffset + from, line.substring(from, line.length() - (joined ? 1 : 0)), joined));
+            if (!joined) {
+                break;
+            }
+            lineOffset += line.length() + 1;
+        }
+        return pieces;
     }
 
     // whether a line where an entry could start holds only a backslash; at the end of the text, where no line follows

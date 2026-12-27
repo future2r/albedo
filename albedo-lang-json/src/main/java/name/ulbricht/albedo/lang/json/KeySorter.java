@@ -226,7 +226,12 @@ final class KeySorter {
             units.subList(from, to).sort(Comparator.comparing(Unit::key, NAMES));
             from = to;
         }
-        final var out = new StringBuilder(object.end() - object.start()).append('{').append(head);
+        return "{" + head + fill(object, slots, units) + this.text.substring(boundary, object.end());
+    }
+
+    // writes the members into the places of the object
+    private String fill(final ObjectNode object, final List<Slot> slots, final List<Unit> units) {
+        final var out = new StringBuilder(object.end() - object.start());
         for (var i = 0; i < slots.size(); i++) {
             final var slot = slots.get(i);
             final var unit = units.get(i);
@@ -243,7 +248,7 @@ final class KeySorter {
                 out.append(unit.trailing()).append(slot.comma());
             }
         }
-        return out.append(this.text, boundary, object.end()).toString();
+        return out.toString();
     }
 
     // the white space at the start of the line of a position

@@ -2,6 +2,7 @@ package name.ulbricht.albedo.quickopen;
 
 import static name.ulbricht.albedo.FxTesting.eventually;
 import static name.ulbricht.albedo.FxTesting.onFx;
+import static name.ulbricht.albedo.FxTesting.runOnFx;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -131,10 +132,9 @@ final class QuickOpenViewModelTest {
     @Test
     void aFileIsOpenedAtTheLineAfterItsName() throws Exception {
         this.context.indexed("src/Main.java");
-        onFx(() -> {
+        runOnFx(() -> {
             this.model.open("main:12:3");
             this.model.accept();
-            return null;
         });
         assertEquals(List.of("open " + ROOT.resolve("src/Main.java") + " " + new LinePosition(12, 3)),
                 this.context.calls);
@@ -145,10 +145,9 @@ final class QuickOpenViewModelTest {
     void anOpenDocumentIsShownInsteadOfOpenedAgain() throws Exception {
         this.context.indexed("src/Main.java");
         this.context.open("src/Main.java");
-        onFx(() -> {
+        runOnFx(() -> {
             this.model.open("main");
             this.model.accept();
-            return null;
         });
         assertEquals(List.of("show Main.java"), this.context.calls);
     }
@@ -269,10 +268,9 @@ final class QuickOpenViewModelTest {
 
     @Test
     void closingGivesTheEditorTheFocus() throws Exception {
-        onFx(() -> {
+        runOnFx(() -> {
             this.model.open("");
             this.model.close();
-            return null;
         });
         assertEquals(List.of("refresh", "focus"), this.context.events);
         assertFalse(onFx(() -> this.model.shownProperty().get()));
@@ -280,10 +278,9 @@ final class QuickOpenViewModelTest {
 
     @Test
     void hidingLeavesTheFocusWhereItIs() throws Exception {
-        onFx(() -> {
+        runOnFx(() -> {
             this.model.open("");
             this.model.hide();
-            return null;
         });
         assertEquals(List.of("refresh"), this.context.events);
         assertFalse(onFx(() -> this.model.shownProperty().get()));
@@ -310,16 +307,12 @@ final class QuickOpenViewModelTest {
     void enterWhileTheFilesAreStillFoundOpensTheBestOfThemOnceTheyAreThere() throws Exception {
         this.context.indexed(IntStream.range(0, QuickOpenViewModel.AT_ONCE + 1)
                 .mapToObj(i -> "dir" + i + "/file" + i + ".txt").toArray(String[]::new));
-        onFx(() -> {
-            this.model.open("file1999");
-            return null;
-        });
+        runOnFx(() -> this.model.open("file1999"));
         eventually("the files are rated", () -> !this.model.rows().isEmpty());
-        onFx(() -> {
+        runOnFx(() -> {
             this.model.queryProperty().set("file2000");
             // the rows of the query before are still shown
             this.model.accept();
-            return null;
         });
         eventually("the file is opened", () -> !this.context.calls.isEmpty());
         assertEquals(List.of("open " + ROOT.resolve("dir2000/file2000.txt")), this.context.calls);
@@ -329,10 +322,9 @@ final class QuickOpenViewModelTest {
     void manyFilesAreRatedInTheBackgroundAndOnlyTheLatestQueryIsShown() throws Exception {
         this.context.indexed(IntStream.range(0, QuickOpenViewModel.AT_ONCE + 1)
                 .mapToObj(i -> "dir" + i + "/file" + i + ".txt").toArray(String[]::new));
-        onFx(() -> {
+        runOnFx(() -> {
             this.model.open("file1");
             this.model.queryProperty().set("file2000");
-            return null;
         });
         eventually("the files are rated", () -> !this.model.rows().isEmpty());
         final var rows = onFx(() -> List.copyOf(this.model.rows()));
@@ -345,10 +337,7 @@ final class QuickOpenViewModelTest {
     void whileTheFolderIsIndexedTheFooterSaysSo() throws Exception {
         this.context.index = new FileIndex.Snapshot(Optional.of(ROOT),
                 List.of(new FileIndex.Entry(ROOT.resolve("a.txt"), "a.txt")), false, false);
-        onFx(() -> {
-            this.model.open("a");
-            return null;
-        });
+        runOnFx(() -> this.model.open("a"));
         assertEquals(Messages.format("quickOpen.indexing", 1), onFx(() -> this.model.statusProperty().get()));
     }
 
