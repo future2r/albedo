@@ -127,7 +127,6 @@ final class PluginLoaderTest {
         assertEquals(List.of("first"), registry.plugins().getLast().languages().stream().map(Language::id).toList());
     }
 
-
     @Test
     void aJarThatIsNoModuleIsRefused() throws IOException {
         plugin("good", "plugin.good", "good");
